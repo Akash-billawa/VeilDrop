@@ -14,7 +14,7 @@ env:
 jobs:
   backend:
     name: Backend (SAST + tests)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:16
@@ -90,7 +90,7 @@ jobs:
 
   replication:
     name: DB replication (streaming standby)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       VEILDROP_DATABASE_URL: postgresql://postgres@127.0.0.1:55432/veildrop
     steps:
@@ -121,7 +121,7 @@ jobs:
 
   frontend:
     name: Frontend (lint + crypto vectors)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -148,7 +148,7 @@ jobs:
 
   container:
     name: Container (compose start, admin, rollback)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -251,7 +251,7 @@ jobs:
 
   systemd:
     name: systemd unit (bare metal)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -328,7 +328,7 @@ jobs:
 
   secrets:
     name: Secret scan (gitleaks)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:

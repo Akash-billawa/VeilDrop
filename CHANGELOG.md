@@ -22,6 +22,7 @@ version is served by `GET /health`.
   `/#/investigator/login`. A docs test now fails if the wrong hash returns.
 - **`scripts/replica.ps1` works on PostgreSQL 17.** `pg_basebackup -d <db>`
   failed with "missing \"=\" after ..."; it now passes `dbname=<db>`.
+- **CI runners are pinned to Ubuntu 24.04.** `ubuntu-latest` moved to 26.04, where Playwright 1.60 cannot install Chromium, so the browser audits failed.
 - **The rate-limit route guard works on FastAPI 0.141.** Newer FastAPI keeps included routers inside wrapper entries, so the guard found no routes and failed in CI. It now walks the wrappers.
 - **The startup log reports the real version.** It printed `v0.1.0` while `/health` reported the package version. A test now guards the line.
 - **Read-only investigators no longer see a message composer.** The
