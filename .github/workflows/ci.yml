@@ -245,14 +245,24 @@ jobs:
 
       - name: Serve the stack through the shipped Caddyfile
         run: |
-          docker compose --profile tls up -d
+          # Shared runners can have port 443 taken; map Caddy to 8080/8443 here
+          # without changing the shipped compose file.
+          cat > /tmp/compose-ci-tls.yml <<'EOF'
+          services:
+            caddy:
+              ports:
+                - "8080:80"
+                - "8443:443"
+          EOF
+          compose="docker compose -f docker-compose.yml -f /tmp/compose-ci-tls.yml"
+          $compose --profile tls up -d
           for i in $(seq 1 60); do
-            curl -kfsS https://localhost/health >/dev/null 2>&1 && break
+            curl -kfsS https://localhost:8443/health >/dev/null 2>&1 && break
             sleep 2
           done
-          curl -kfsS https://localhost/health
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost/health)" = 308
-          headers=$(curl -kfsS -D - -o /dev/null https://localhost/health)
+          curl -kfsS https://localhost:8443/health
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/health)" = 308
+          headers=$(curl -kfsS -D - -o /dev/null https://localhost:8443/health)
           echo "$headers" | grep -qi "strict-transport-security"
           echo "$headers" | grep -qi "x-content-type-options"
           if echo "$headers" | grep -qi "^server:"; then
@@ -264,7 +274,7 @@ jobs:
         if: always()
         run: |
           docker compose logs app --tail 100 || true
-          docker compose --profile tls down -v || true
+          docker compose -f docker-compose.yml -f /tmp/compose-ci-tls.yml --profile tls down -v || true
 
   systemd:
     name: systemd unit (bare metal)
