@@ -10,11 +10,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import __version__
 from .config import get_settings
 from .database import close_pool, get_pool, init_db
 from .middleware.logging import JsonFormatter, RequestLogMiddleware
 from .middleware.security import CorrelationMiddleware, SecurityHeadersMiddleware
-from .routers import admin, investigator, reporter
+from .routers import admin, investigator, public, reporter
 from .services import metrics
 from .services.case import expire_stale_cases
 
@@ -57,16 +58,22 @@ async def lifespan(app: FastAPI):
     logger.info("VeilDrop shut down")
 
 
+s = get_settings()
+
+# The interactive docs list every route and schema. They are a developer tool,
+# so they stay closed unless VEILDROP_DOCS_ENABLED=1.
+_docs_url = "/docs" if s.docs_enabled else None
+
 app = FastAPI(
     title="VeilDrop API",
     description="Post-Quantum-Ready Zero-Knowledge Anonymous Reporting & Secure Evidence Exchange Platform",
-    version="0.1.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
+    version=__version__,
+    docs_url=_docs_url,
+    redoc_url="/redoc" if s.docs_enabled else None,
+    openapi_url="/openapi.json" if s.docs_enabled else None,
     lifespan=lifespan,
 )
 
-s = get_settings()
 # Only mount CORS when cross-origin access is actually configured. With no
 # origins the middleware would still answer preflights, advertising the API to
 # origins that are not allowed anything.
@@ -84,6 +91,7 @@ app.add_middleware(RequestLogMiddleware)
 app.add_middleware(CorrelationMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 
+app.include_router(public.router)
 app.include_router(reporter.router)
 app.include_router(investigator.router)
 app.include_router(admin.router)
@@ -97,7 +105,28 @@ async def global_handler(request: Request, exc: Exception):
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "service": "veildrop", "version": "0.1.0", "docs": "/docs"}
+    """Liveness only: the process is up. It does not touch the database, so a
+    broken database does not restart a healthy process."""
+    return {
+        "status": "ok",
+        "service": "veildrop",
+        "version": __version__,
+        "build": get_settings().build_stamp or "dev",
+        "docs": "/docs" if get_settings().docs_enabled else None,
+    }
+
+
+@app.get("/ready")
+async def ready():
+    """Readiness: the app can reach the database and serve requests."""
+    try:
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            await conn.fetchval("SELECT 1")
+    except Exception:
+        logger.exception("Readiness check failed: database unreachable")
+        return JSONResponse(status_code=503, content={"status": "unavailable", "database": "down"})
+    return {"status": "ready", "database": "up", "version": __version__}
 
 
 @app.get("/metrics", include_in_schema=False)

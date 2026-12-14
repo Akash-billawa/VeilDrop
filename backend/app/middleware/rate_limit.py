@@ -17,6 +17,22 @@ _CLEANUP_INTERVAL = 60.0
 _last_cleanup_at: float = 0.0
 
 
+def client_ip(request: Request) -> str:
+    """The address a rate-limit bucket is keyed on.
+
+    X-Forwarded-For is only read when VEILDROP_TRUST_PROXY=1, because any
+    client can send that header. Behind a proxy we want the real client;
+    without one, the header would let a caller pick its own bucket.
+    """
+    if get_settings().trust_proxy:
+        forwarded = request.headers.get("x-forwarded-for", "")
+        if forwarded:
+            first = forwarded.split(",")[0].strip()
+            if first:
+                return first
+    return request.client.host if request.client else "unknown"
+
+
 async def _check(key: str, max_reqs: int, window: float) -> bool:
     pool = await get_pool()
     async with pool.acquire() as conn, conn.transaction():
@@ -92,10 +108,7 @@ def rate_limit(limit_type: str):
 
             max_reqs, window = limits.get(limit_type, (30, 60.0))
 
-            if request:
-                client_key = f"{limit_type}:{request.client.host if request.client else 'unknown'}"
-            else:
-                client_key = f"{limit_type}:unknown"
+            client_key = f"{limit_type}:{client_ip(request)}" if request else f"{limit_type}:unknown"
 
             await _cleanup(window)
 
