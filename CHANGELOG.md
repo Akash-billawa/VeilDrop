@@ -25,6 +25,8 @@ version is served by `GET /health`.
 - **The live RLS role test runs in CI.** It read the admin URL only from a local `backend/.env` file, so it skipped on CI even though the workflow sets `VEILDROP_POSTGRES_ADMIN_URL`. It now checks the environment first.
 - **CI runners are pinned to Ubuntu 24.04.** `ubuntu-latest` moved to 26.04, where Playwright 1.60 cannot install Chromium, so the browser audits failed.
 - **The rate-limit route guard works on FastAPI 0.141.** Newer FastAPI keeps included routers inside wrapper entries, so the guard found no routes and failed in CI. It now walks the wrappers.
+- **The investigator console shows the decrypted report as fields.** It printed the raw JSON object. It now shows Category, Title, Summary and Details, like the reporter view.
+- **Future expiry times no longer say "just now".** The overview rows now show the expiry date (or "in Nd" for the next week) instead of `Expires just now`.
 - **The startup log reports the real version.** It printed `v0.1.0` while `/health` reported the package version. A test now guards the line.
 - **Read-only investigators no longer see a message composer.** The
   investigator console showed the composer to every assigned user, and the

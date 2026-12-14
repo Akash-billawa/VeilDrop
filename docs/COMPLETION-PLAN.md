@@ -663,6 +663,7 @@ Every gate tick needs a row here. Short rows. Command, result, date.
 | 2026-12-15 | W18/§7.7 | D | CI run 49410044902, container job with `--profile tls` | HTTPS 200 through the shipped Caddyfile, HTTP 308 redirect, HSTS + nosniff present, no `Server` header |
 | 2026-12-15 | W42 | D | `e2e-report.py --url :8018`; `e2e-investigator.py --url :8018` | reporter PASS, case `VEIL-F0C0592BD2F3`; investigator 16/16 PASS, case `VEIL-39AB3F0A5722` |
 | 2026-12-15 | W21 | D | uvicorn on :8019; `/health`, `/docs`, `/metrics`, startup log | version `0.9.0` in `/health` and the startup log; `/docs` 404; `/metrics` 404 without a token |
+| 2026-12-15 | W42 | D | UI review with screenshots of every view (desktop + mobile), then `e2e-investigator.py --url :8022` | found and fixed two UI bugs: raw JSON in the decrypted report, `Expires just now` on future dates; 19/19 PASS (case `VEIL-02716289CB77`); screenshots in `~/vd-tools/ui-shots` |
 | — | — | — | — | — |
 
 ---

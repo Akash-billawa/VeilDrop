@@ -729,6 +729,21 @@ window.VeilInvestigator = (() => {
     paintTab(0);
   }
 
+  function formatReportBody(text) {
+    try {
+      const obj = JSON.parse(text);
+      if (obj && typeof obj === "object" && (obj.category || obj.title)) {
+        const fields = [];
+        if (obj.category) fields.push(`<div class="report-field"><span class="report-label">Category</span><span>${esc(obj.category)}</span></div>`);
+        if (obj.title) fields.push(`<div class="report-field"><span class="report-label">Title</span><span>${esc(obj.title)}</span></div>`);
+        if (obj.summary) fields.push(`<div class="report-field"><span class="report-label">Summary</span><span>${esc(obj.summary)}</span></div>`);
+        if (obj.details) fields.push(`<div class="report-field"><span class="report-label">Details</span><span>${esc(obj.details)}</span></div>`);
+        if (fields.length) return `<div class="report-body">${fields.join("")}</div>`;
+      }
+    } catch (_) {}
+    return esc(text);
+  }
+
   function sealedMsgCard(m, isUnlocked) {
     const sender = m.sender_type === "reporter" ? "Reporter" : "Investigator";
     if (isUnlocked && m._plaintext && !(m.burn_after_read && m.sender_type === "reporter" && !m.consumed_at)) {
@@ -740,7 +755,7 @@ window.VeilInvestigator = (() => {
             <span>${U.timeAgo(m.created_at)}</span>
             ${m.burn_after_read ? '<span class="badge badge-warning"><span class="dot"></span> Burn-on-read</span>' : ""}
           </div>
-          <div class="msg-bubble">${esc(m._plaintext)}</div>
+          <div class="msg-bubble">${formatReportBody(m._plaintext)}</div>
           <div class="file-info" style="margin-top:var(--sp-1);align-self:flex-end"><span class="mono">decrypted locally · AES-256-GCM v${m.crypto_version || 1}</span></div>
         </div>`;
     }
