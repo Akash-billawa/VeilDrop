@@ -7,6 +7,18 @@ version is served by `GET /health`.
 
 ### Fixed
 
+- **Rate-limit bypass through `X-Forwarded-For` closed.** uvicorn's default
+  `--proxy-headers` rewrites the client address for any local peer, so
+  `VEILDROP_TRUST_PROXY=0` did not stop a direct caller from picking its own
+  bucket. The Dockerfile and the systemd unit now run uvicorn with
+  `--no-proxy-headers`, and the compose app port is bound to loopback only.
+  `VEILDROP_TRUST_PROXY` is the only switch that reads the header.
+- **Login rate limit is per client again.** The login route did not take a
+  `Request`, so every failed login from every client shared one `auth:unknown`
+  bucket: ten bad logins a minute from anywhere locked everyone out. A test now
+  fails if any `@rate_limit` route forgets the `Request` parameter.
+- **`scripts/replica.ps1` works on PostgreSQL 17.** `pg_basebackup -d <db>`
+  failed with "missing \"=\" after ..."; it now passes `dbname=<db>`.
 - **Read-only investigators no longer see a message composer.** The
   investigator console showed the composer to every assigned user, and the
   send failed with 403. The composer is now hidden for `read` assignments and

@@ -54,8 +54,12 @@ Initialize the database and start the server:
 
 ```bash
 python -c "import asyncio; from app.database import create_pool, init_db; asyncio.run(init_db(asyncio.run(create_pool())))"
-uvicorn app.main:app --host 127.0.0.1 --port 8000
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-proxy-headers
 ```
+
+`--no-proxy-headers` keeps uvicorn from rewriting the client address from
+`X-Forwarded-For`. The app reads that header itself, and only when
+`VEILDROP_TRUST_PROXY=1` is set behind a proxy you control.
 
 The app is available at `http://127.0.0.1:8000`.
 

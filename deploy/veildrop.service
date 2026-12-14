@@ -20,9 +20,11 @@ User=veildrop
 Group=veildrop
 WorkingDirectory=/opt/veildrop/backend
 EnvironmentFile=/opt/veildrop/backend/.env
+# --no-proxy-headers: uvicorn must not rewrite request.client from X-Forwarded-For;
+# the app reads that header itself only when VEILDROP_TRUST_PROXY=1.
 ExecStart=/opt/veildrop/.venv/bin/uvicorn app.main:app \
     --host 127.0.0.1 --port 8000 \
-    --proxy-headers --timeout-graceful-shutdown 20
+    --no-proxy-headers --timeout-graceful-shutdown 20
 Restart=on-failure
 RestartSec=5
 KillSignal=SIGTERM

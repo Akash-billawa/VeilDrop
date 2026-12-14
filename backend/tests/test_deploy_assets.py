@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pathlib
+import re
 
 import yaml
 
@@ -26,6 +27,18 @@ class TestContainer:
         assert "/ready" in text, "healthcheck must use readiness, not liveness"
         assert '"uvicorn"' in text and '"app.main:app"' in text
 
+    def test_app_server_does_not_trust_proxy_headers_itself(self) -> None:
+        """uvicorn --proxy-headers rewrites request.client from any local peer,
+        which bypasses VEILDROP_TRUST_PROXY; the app reads the header itself."""
+        for path in (DOCKERFILE, UNIT):
+            text = path.read_text(encoding="utf-8")
+            assert "--no-proxy-headers" in text, f"{path.name} must disable uvicorn proxy headers"
+            assert " --proxy-headers" not in text.replace("--no-proxy-headers", ""), path.name
+
+    def test_compose_publishes_the_app_on_loopback_only(self) -> None:
+        ports = _compose()["services"]["app"]["ports"]
+        assert all(str(p).startswith("127.0.0.1:") for p in ports), ports
+
     def test_compose_wires_app_to_a_healthy_database(self) -> None:
         services = _compose()["services"]
         assert {"db", "app"} <= set(services)
@@ -41,6 +54,17 @@ class TestContainer:
     def test_docs_are_off_in_the_container(self) -> None:
         services = _compose()["services"]
         assert services["app"]["environment"]["VEILDROP_DOCS_ENABLED"] == "0"
+
+    def test_single_worker_is_pinned_and_documented(self) -> None:
+        """Metrics are per process: no deploy asset may start more than one worker."""
+        for path in (DOCKERFILE, UNIT):
+            text = path.read_text(encoding="utf-8")
+            for match in re.finditer(r"--workers[\"\s,]+(\d+)", text):
+                assert match.group(1) == "1", f"{path.name} starts {match.group(1)} workers"
+        services = _compose()["services"]
+        assert "command" not in services["app"], "compose must not override the single-worker command"
+        ops = (REPO_ROOT / "docs" / "ops.md").read_text(encoding="utf-8")
+        assert "one worker" in ops.lower()
 
 
 class TestProxyAndService:

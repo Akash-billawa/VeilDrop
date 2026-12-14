@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, Header, HTTPException
+from fastapi import APIRouter, Depends, Form, Header, HTTPException, Request
 from pydantic import BaseModel
 
 from ..config import get_settings
@@ -58,7 +58,7 @@ def require_role(min_role: str):
 
 @router.post("/auth/login")
 @rate_limit("auth")
-async def login(req: LoginRequest):
+async def login(req: LoginRequest, request: Request):
     investigator = await auth_svc.authenticate_password(req.username, req.password)
     if not investigator:
         await _audit_safe("auth_failure", severity="warning", details={"username": req.username})
