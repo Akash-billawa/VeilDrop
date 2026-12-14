@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 
 import asyncpg
 import pytest
@@ -152,7 +153,8 @@ class TestRLS:
         case_a, case_b = "VEIL-RLS-A", "VEIL-RLS-B"
         investigator = "11111111-1111-1111-1111-111111111111"
         username = "veildrop_rls_probe"
-        password = "rls-probe-pass-9f4c2a"
+        # Generated per run: no credential literal lives in the repository.
+        password = "rls-probe-" + secrets.token_hex(12)
         try:
             async with admin.acquire() as ac:
                 await ac.execute("DROP ROLE IF EXISTS " + username)
