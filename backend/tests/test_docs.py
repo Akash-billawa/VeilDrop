@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pathlib
+import re
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -52,6 +53,33 @@ class TestChangelog:
 
         text = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         assert f"## {__version__}" in text, f"CHANGELOG has no entry for {__version__}"
+
+
+class TestDocFileReferences:
+    """A doc must not point at a repo path that does not exist."""
+
+    DOCS = (README, ROADMAP, ARCH, REPO_ROOT / "frontend" / "README.md")
+    PREFIXES = ("scripts/", "frontend/", "deploy/", "docs/", ".github/", "backend/")
+
+    def test_backticked_paths_exist(self) -> None:
+        missing = []
+        for doc in self.DOCS:
+            text = doc.read_text(encoding="utf-8")
+            for token in re.findall(r"`([^`\s]+)`", text):
+                if not token.startswith(self.PREFIXES):
+                    continue
+                if any(ch in token for ch in "*<>"):
+                    continue
+                if not (REPO_ROOT / token).exists():
+                    missing.append(f"{doc.name}: {token}")
+        assert not missing, "docs name paths that do not exist: " + ", ".join(missing)
+
+    def test_no_doc_names_the_deleted_demo_data(self) -> None:
+        for doc in self.DOCS:
+            text = doc.read_text(encoding="utf-8")
+            assert "mock-data.js" not in text, f"{doc.name} still names the deleted demo data file"
+        site = (REPO_ROOT / "frontend" / "js" / "site.js").read_text(encoding="utf-8")
+        assert "mock-data" not in site
 
 
 class TestSessionDecision:

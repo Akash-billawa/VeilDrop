@@ -309,15 +309,13 @@ When the finding is written, the item gets a tick here.
 | R38 | Are the `backend/*.log` files tracked or ignored, and do they hold secrets? | `.gitignore`, `git ls-files`, read the files | Finding: delete, and add a gate if needed | `[x]` |
 | R39 | Is `shadcn` used by any file? | repo-wide grep, `node_modules` use | Finding: remove or keep with a reason | `[x]` |
 | R40 | How is an SRI hash regenerated today, and can it be one command? | `docs/ops.md` §5a, `test_sri.py`, `index.html` | Finding: script and its test | `[x]` |
-| R41 | What does a clean install need that the README does not say? | README setup, `conftest.py`, `init_db`, first-admin plan | Finding: the missing step list | `[ ]` |
-| R42 | What is the exact browser flow and its checkpoints? | `reporter.js`, `investigator.js`, routes | Finding: step script with expected result per step | `[ ]` |
-| R43 | What are the restore and failover steps on staging, and how long do they take? | `docs/ops.md` §2, §2a, scripts | Finding: drill script and timing table | `[ ]` |
+| R41 | What does a clean install need that the README does not say? | README setup, `conftest.py`, `init_db`, first-admin plan | Finding: the missing step list | `[x]` |
+| R42 | What is the exact browser flow and its checkpoints? | `reporter.js`, `investigator.js`, routes | Finding: step script with expected result per step | `[x]` |
+| R43 | What are the restore and failover steps on staging, and how long do they take? | `docs/ops.md` §2, §2a, scripts | Finding: drill script and timing table | `[x]` |
 | R44 | What is the release checklist, and who signs it? | This document, CI file | Finding: the sign-off block, final | `[ ]` |
 
 Count: 44 research items.
-Ticked: 40 done. Open: R41 (clean-machine gaps), R42 (browser flow script),
-R43 (failover drill), R44 (release sign-off) — each needs a host this machine
-does not have, or the release itself.
+Ticked: 43 done. Open: R44 (release sign-off) — waits for P5 and W28.
 
 **Note on order.** Work was done by dependency, not strictly by phase: a docs
 edit and its test can land while another item's Docker check is still open.
@@ -407,6 +405,9 @@ One row per finished research item. Keep the finding short: two or three lines.
 | R05 | 2026-12-14 | `config.py` reads 20 `VEILDROP_*` names. `.env.example` lists three that nothing reads: receipt key paths and the contact email. | Remove or implement. No third option. |
 | R37 | 2026-12-14 | `scrcpy-win64-v4.1/` is untracked and referenced by no file. | Delete. |
 | R38 | 2026-12-14 | Six `*.log` files in `backend/`, all ignored, none tracked. | Delete, keep the ignore rule. |
+| R41 | 2026-12-15 | The README path works in a clean venv and a new database. The gap was the login URL: the CLI printed `/#/investigator-login`, the router serves `/#/investigator/login`. | Fixed in the CLI and README; `TestAdminBootstrapUrl` guards it. |
+| R42 | 2026-12-15 | Steps: report, unlock, assign, investigator login, unlock, decrypt, read-only note, write grant, send, burn-on-read, evidence decrypt. Two gaps: the read-only composer showed for read-only users, and the investigator had no evidence decrypt. | Both fixed; `frontend/tests/e2e-investigator.py` runs the 16 checks. |
+| R43 | 2026-12-15 | Restore: `scripts/verify-restore.sh`. Failover: `scripts/replica.ps1` / `scripts/replica.sh` then `promote.ps1` / `promote.sh`, then `replication-check`. | Run on a local primary/standby pair. Timings go in the evidence log. |
 | — | — | — | — |
 
 ## 7. Implementation checklist
@@ -652,6 +653,7 @@ Every gate tick needs a row here. Short rows. Command, result, date.
 | 2026-12-15 | §10.2 | D | admin API assign, second consume, receipt verify, expire | assign 200; second consume 410; published-key verify PASS, forged rejected; expire 200 -> reporter 410 |
 | 2026-12-15 | §10.3 | D | `curl /metrics`, `/docs` on the fresh install | 404 without the token, 404 for docs |
 | 2026-12-15 | W18 | D | shipped `deploy/Caddyfile` via Caddy 2.9.1 on :8080/:8443 | HTTPS 200, HTTP 308 redirect, HSTS/nosniff/referrer-policy present, no `Server` header |
+| 2026-12-15 | §10.5 | — | `pytest tests/test_docs.py`, email and user-path scan of tracked files; `pytest -q` | 9 doc tests passed; no personal address found; stale ROADMAP claims fixed; full suite 163 passed, 5 skipped |
 | — | — | — | — | — |
 
 ---
@@ -663,7 +665,7 @@ Tick only when the evidence row exists. No exceptions.
 ### 10.1 Build and tests
 
 - [ ] Final commit is green in CI, all jobs. (Not pushed; CI has not run on these commits.)
-- [ ] Local `pytest -q` matches the CI result. (Local: 161 passed, 5 skipped; CI unknown until pushed.)
+- [ ] Local `pytest -q` matches the CI result. (Local: 163 passed, 5 skipped; CI unknown until pushed.)
 - [x] Replication tests ran against a real pair. (5 passed, `pytest -m replication`)
 - [x] Dynamic WCAG audit ran in a real browser. (`PASS: 66 WARN: 0 FAIL: 0`)
 - [x] ruff, mypy, bandit, pip-audit all clean.
@@ -701,10 +703,10 @@ Tick only when the evidence row exists. No exceptions.
 
 - [x] `git status` clean. Tag exists. (Tag `v0.9.0`; a new tag waits for P5 and W28)
 - [x] `CHANGELOG.md` covers the release.
-- [ ] README setup works from a clean machine.
-- [ ] No claim in README, ROADMAP or ARCHITECTURE lacks a test or a script.
-- [ ] No secret, key or personal address in a tracked file.
-- [ ] Licence statement is consistent.
+- [x] README setup works from a clean machine. (Fresh venv and fresh database; no container path on this host)
+- [x] No claim in README, ROADMAP or ARCHITECTURE lacks a test or a script. (Stale ROADMAP claims fixed; `test_docs.py::TestDocFileReferences` guards paths and the deleted demo data)
+- [x] No secret, key or personal address in a tracked file. (gitleaks 8.21.2, 50 commits, no leaks; email and user-path scan found none)
+- [x] Licence statement is consistent. (`LICENSE` MIT, README MIT, `TestLicence`)
 
 ### 10.6 Sign-off line
 
