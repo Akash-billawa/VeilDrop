@@ -17,13 +17,6 @@ window.VeilReporter = (() => {
   /* ---------- Live vault API + local reporter state ---------- */
   const API = "";
 
-  function randHex(n) {
-    const bytes = new Uint8Array(n);
-    if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
-    else for (let i = 0; i < n; i++) bytes[i] = Math.floor(Math.random() * 256);
-    return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
-  }
-
   async function apiFetch(path, opts = {}) {
     const res = await fetch(API + path, opts);
     let data = null;
@@ -37,10 +30,21 @@ window.VeilReporter = (() => {
     return data;
   }
 
-  function storeReporter(creds) { try { sessionStorage.setItem("veildrop-reporter", JSON.stringify(creds)); } catch (_) {} }
+  /* Only the case ID and the recovery secret are held, and only for this browser tab.
+     The report title/summary/details are deliberately NOT stored — they are the most
+     sensitive thing the reporter typed, and the workspace recovers them by decrypting
+     the vault copy instead. */
+  function storeReporter(caseId, recovery) {
+    try { sessionStorage.setItem("veildrop-reporter", JSON.stringify({ case_id: caseId, recovery })); } catch (_) {}
+  }
   function loadReporter() { try { return JSON.parse(sessionStorage.getItem("veildrop-reporter") || "null"); } catch (_) { return null; } }
   function storeCaseId(id) { try { sessionStorage.setItem("veildrop-case-id", id); } catch (_) {} }
-  function loadCaseId() { try { return sessionStorage.getItem("veildrop-case-id") || window.VeilMock.reporters.CASE_ID; } catch (_) { return window.VeilMock.reporters.CASE_ID; } }
+  function clearReporter() {
+    try { sessionStorage.removeItem("veildrop-reporter"); sessionStorage.removeItem("veildrop-case-id"); } catch (_) {}
+  }
+  /* Returns null when no case is open — callers must send the reporter to /access
+     rather than falling back to a placeholder case that isn't theirs. */
+  function loadCaseId() { try { return sessionStorage.getItem("veildrop-case-id") || null; } catch (_) { return null; } }
 
   const C = window.VeilCrypto;
 
@@ -59,7 +63,11 @@ window.VeilReporter = (() => {
       for (const m of (caseData.messages || [])) {
         const parsed = m.aad ? C.parseObjectAad(C.hexToBytes(m.aad)) : null;
         let plaintext = null;
-        if (parsed) {
+        /* An investigator's unconsumed burn-on-read message stays sealed until the
+           reporter explicitly reveals it. Decrypting it here would spend the one-time
+           read locally without ever telling the vault, which defeats the guarantee. */
+        const sealedUntilRevealed = m.burn_after_read && m.sender_type === "investigator" && !m.consumed_at;
+        if (parsed && !sealedUntilRevealed) {
           try {
             const pt = await C.decryptObject(dek, parsed.purpose, parsed.objectId, C.hexToBytes(m.ciphertext), C.hexToBytes(m.nonce), C.hexToBytes(m.tag), parsed.version);
             plaintext = C.toUtf8(pt);
@@ -76,14 +84,9 @@ window.VeilReporter = (() => {
     }
   }
 
-  const RECOVERY_WORDS = ["WARROW", "MOLTO", "BRACK", "FIDO", "LOMEN", "DUNE", "KITE", "NOVA", "CALM", "RIFT"];
-  function makeRecovery() {
-    const pick = () => RECOVERY_WORDS[Math.floor(Math.random() * RECOVERY_WORDS.length)];
-    return `${pick()} ${pick()} ${String(Math.floor(Math.random() * 9000) + 1000)} ${pick()} ${pick()} ${pick()}`;
-  }
-
   function retentionLabel(createdAt, expiresAt) {
     const ms = new Date(expiresAt).getTime() - new Date(createdAt).getTime();
+    if (!Number.isFinite(ms)) return U.formatDate(expiresAt);
     const days = Math.round(ms / 864e5);
     return `${days} day${days === 1 ? "" : "s"} · ${U.formatDate(expiresAt)}`;
   }
@@ -264,6 +267,10 @@ window.VeilReporter = (() => {
       el.textContent = e.target.value.length + "/400";
       el.classList.toggle("near", e.target.value.length > 350);
     });
+    // Clear the error state as soon as the reporter starts fixing it.
+    body.querySelector("#f-title").addEventListener("input", (e) => {
+      if (e.target.value.trim()) e.target.closest(".field").classList.remove("invalid");
+    });
     stageNav(body, { back: false, nextLabel: "Continue", nextAction: next });
     body.querySelector("#f-title").closest(".field").insertAdjacentHTML("beforeend", '<p class="field-error">Please give the report a short title.</p>');
   }
@@ -292,10 +299,10 @@ window.VeilReporter = (() => {
         <div class="file-row">
           <span class="file-icon">${U.icon("file")}</span>
           <div class="file-meta">
-            <div class="file-name">${f.name}</div>
-            <div class="file-info"><span>${fmtSize(f.raw ? f.raw.size : 0)}</span>·<span>Encrypted locally</span>·<span>sha256:${f.fp}</span></div>
+            <div class="file-name">${U.esc(f.name)}</div>
+            <div class="file-info"><span>${fmtSize(f.raw ? f.raw.size : 0)}</span>·<span>Encrypted locally</span>·<span>${f.fp === null ? "hashing…" : f.fp ? "sha256:" + U.esc(f.fp) : "hash unavailable"}</span></div>
           </div>
-          <button class="btn-icon sm" data-remove="${i}" aria-label="Remove ${f.name}">${U.icon("trash")}</button>
+          <button class="btn-icon sm" data-remove="${i}" aria-label="Remove ${U.esc(f.name)}">${U.icon("trash")}</button>
         </div>`).join("");
       listEl.querySelectorAll("[data-remove]").forEach((b) => b.addEventListener("click", () => {
         wizardState.files.splice(Number(b.dataset.remove), 1);
@@ -305,11 +312,22 @@ window.VeilReporter = (() => {
     paint();
 
     const dz = body.querySelector("#dropzone");
-    const addFiles = (files) => {
-      [...files].forEach((f) => {
-        const fp = Math.random().toString(16).slice(2, 6);
-        wizardState.files.push({ name: f.name, raw: f, fp });
-      });
+    /* Show the file's real SHA-256, not a random string dressed up as one. */
+    const hashFile = async (entry) => {
+      try {
+        const buf = await entry.raw.arrayBuffer();
+        const digest = await crypto.subtle.digest("SHA-256", buf);
+        entry.fp = C.bytesToHex(new Uint8Array(digest)).slice(0, 16);
+      } catch (_) {
+        entry.fp = "";
+      }
+    };
+    const addFiles = async (files) => {
+      const added = [...files].map((f) => ({ name: f.name, raw: f, fp: null }));
+      if (!added.length) return;
+      wizardState.files.push(...added);
+      paint();
+      await Promise.all(added.map(hashFile));
       paint();
     };
     dz.addEventListener("click", () => {
@@ -323,6 +341,9 @@ window.VeilReporter = (() => {
     ["dragover", "dragenter"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("dragover"); }));
     ["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("dragover"); }));
     dz.addEventListener("drop", (e) => { if (e.dataTransfer) addFiles(e.dataTransfer.files); });
+    confirmEl.addEventListener("change", () => {
+      if (confirmEl.checked) confirmEl.closest(".field").classList.remove("invalid");
+    });
 
     stageNav(body, { back: true, nextLabel: "Continue", nextAction: () => {
       if (!confirmEl.checked) {
@@ -387,7 +408,7 @@ window.VeilReporter = (() => {
 
   function stageReview(body) {
     const fileList = wizardState.files.length
-      ? wizardState.files.map((f) => f.name).join(", ")
+      ? wizardState.files.map((f) => U.esc(f.name)).join(", ")
       : "No files attached";
     const goTo = (n) => () => { wizardState.stage = n; renderStage(wizardMount); };
     body.innerHTML = `
@@ -430,34 +451,77 @@ window.VeilReporter = (() => {
     }});
   }
 
+  /* The progress list is driven by the real phases of the submission, not a timer.
+     If any part of sealing or uploading fails the reporter is told the report was NOT
+     submitted — never handed a fabricated case ID and a recovery secret that unlocks
+     nothing. */
   function stageProtect(body, mount) {
     body.innerHTML = `
       <div class="wizard-body protect">
-        <div class="progress-list" role="status" aria-label="Securing your report">
-          <div class="progress-item active" data-p="1"><span class="progress-marker">1</span><span><span class="progress-label">Preparing report</span><div class="progress-sub">Collecting your details</div></span></div>
+        <div class="progress-list" role="status" aria-live="polite" aria-label="Securing your report">
+          <div class="progress-item" data-p="1"><span class="progress-marker">1</span><span><span class="progress-label">Preparing report</span><div class="progress-sub">Collecting your details</div></span></div>
           <div class="progress-item" data-p="2"><span class="progress-marker">2</span><span><span class="progress-label">Protecting content</span><div class="progress-sub">Encrypting on this device</div></span></div>
           <div class="progress-item" data-p="3"><span class="progress-marker">3</span><span><span class="progress-label">Uploading sealed data</span><div class="progress-sub">Ciphertext only</div></span></div>
           <div class="progress-item" data-p="4"><span class="progress-marker">4</span><span><span class="progress-label">Creating your case</span><div class="progress-sub">Signing receipt</div></span></div>
         </div>
+        <div id="protect-error"></div>
       </div>`;
 
-    const ttl = retentionDays(wizardState.retention);
-    const reportObjectId = "msg-" + C.uuid();
-    const reportPlain = JSON.stringify({
-      category: wizardState.type,
-      title: wizardState.title,
-      summary: wizardState.summary || "",
-      details: wizardState.details || "",
-    });
+    const at = (n) => {
+      for (let i = 1; i <= 4; i++) {
+        const el = body.querySelector(`[data-p="${i}"]`);
+        if (!el) continue;
+        el.classList.toggle("done", i < n);
+        el.classList.toggle("active", i === n);
+      }
+    };
+    const allDone = () => {
+      body.querySelectorAll(".progress-item").forEach((el) => {
+        el.classList.remove("active");
+        el.classList.add("done");
+      });
+    };
 
-    const sealAndSubmit = (async () => {
+    const failed = (message) => {
+      body.querySelectorAll(".progress-item.active").forEach((el) => el.classList.remove("active"));
+      const host = body.querySelector("#protect-error");
+      host.innerHTML = `
+        <div class="alert alert-error" role="alert" style="margin-top:var(--sp-5)">
+          <span class="icon">${U.icon("alert")}</span>
+          <div class="alert-body">
+            <span class="alert-title">Your report was not submitted</span>
+            <span>${U.esc(message)} Nothing was sent to the vault, and no case was created. Your report is still here — you can try again.</span>
+          </div>
+        </div>
+        <div class="wizard-nav">
+          <button class="btn btn-ghost" id="protect-back">Back to review</button>
+          <button class="btn btn-primary" id="protect-retry">Try again</button>
+        </div>`;
+      host.querySelector("#protect-back").addEventListener("click", () => { wizardState.stage = 4; renderStage(wizardMount); });
+      host.querySelector("#protect-retry").addEventListener("click", () => { wizardState.stage = 5; renderStage(wizardMount); });
+    };
+
+    (async () => {
       try {
+        at(1);
+        const ttl = retentionDays(wizardState.retention);
+        const reportObjectId = "msg-" + C.uuid();
+        const reportPlain = JSON.stringify({
+          category: wizardState.type,
+          title: wizardState.title,
+          summary: wizardState.summary || "",
+          details: wizardState.details || "",
+        });
+
+        at(2);
         const dek = C.randomBytes(32);
         const recoverySecret = C.randomBytes(32);
+        const recovery = C.bytesToHex(recoverySecret);
         const kek = await C.deriveKek(recoverySecret);
         const wrappedDek = await C.wrapDek(kek, dek);
         const rep = await C.encryptObject(dek, "report", reportObjectId, C.toBytes(reportPlain));
 
+        at(3);
         const fd = new FormData();
         fd.append("ciphertext", C.bytesToHex(rep.ciphertext));
         fd.append("nonce", C.bytesToHex(rep.nonce));
@@ -472,73 +536,57 @@ window.VeilReporter = (() => {
 
         const res = await apiFetch("/api/v1/reporter/cases", { method: "POST", body: fd });
 
+        /* The case now exists on the vault. From here a failure must not discard it —
+           report which attachments didn't make it and let the reporter retry those. */
+        at(4);
+        const failedFiles = [];
         for (const f of wizardState.files) {
           if (!f.raw) continue;
-          const objectId = "file-" + C.uuid();
-          const bytes = new Uint8Array(await f.raw.arrayBuffer());
-          const blob = await C.encryptFile(dek, objectId, bytes);
-          const efd = new FormData();
-          efd.append("encrypted_data", C.bytesToHex(blob));
-          efd.append("crypto_metadata", JSON.stringify({
-            algorithm: "AES-256-GCM",
-            version: 1,
-            file_id: objectId,
-            original_size: bytes.length,
-          }));
-          efd.append("original_size", String(bytes.length));
-          efd.append("content_type", f.raw.type || "application/octet-stream");
-          await apiFetch(`/api/v1/reporter/cases/${encodeURIComponent(res.case_id)}/evidence`, { method: "POST", body: efd });
+          try {
+            const objectId = "file-" + C.uuid();
+            const bytes = new Uint8Array(await f.raw.arrayBuffer());
+            const blob = await C.encryptFile(dek, objectId, bytes);
+            const efd = new FormData();
+            efd.append("encrypted_data", C.bytesToHex(blob));
+            efd.append("crypto_metadata", JSON.stringify({
+              algorithm: "AES-256-GCM",
+              version: 1,
+              file_id: objectId,
+              original_size: bytes.length,
+            }));
+            efd.append("original_size", String(bytes.length));
+            efd.append("content_type", f.raw.type || "application/octet-stream");
+            await apiFetch(`/api/v1/reporter/cases/${encodeURIComponent(res.case_id)}/evidence`, { method: "POST", body: efd });
+          } catch (_) {
+            failedFiles.push(f.name);
+          }
         }
 
-        return { ok: true, case_id: res.case_id, created_at: res.created_at, expires_at: res.expires_at, recovery: C.bytesToHex(recoverySecret) };
+        allDone();
+        storeReporter(res.case_id, recovery);
+        storeCaseId(res.case_id);
+        renderCaseCreated(mount, res, { recovery, failedFiles });
       } catch (e) {
-        return { ok: false, error: e.message };
+        failed(e && e.message ? e.message + "." : "The vault could not be reached.");
       }
     })();
-
-    const finish = async () => {
-      const res = await Promise.race([
-        sealAndSubmit,
-        new Promise((r) => setTimeout(() => r({ ok: false, timeout: true }), 2500)),
-      ]);
-      const outcome = res && res.ok
-        ? { case_id: res.case_id, created_at: res.created_at, expires_at: res.expires_at, recovery: res.recovery, demo: false }
-        : { case_id: window.VeilMock.reporters.CASE_ID, created_at: new Date().toISOString(), expires_at: null, demo: true };
-
-      const recovery = outcome.demo ? makeRecovery() : outcome.recovery;
-      const burnToken = "burn-" + randHex(4).toUpperCase();
-
-      if (outcome.demo) {
-        storeReporter({ case_id: outcome.case_id, recovery, burnToken, title: wizardState.title, summary: wizardState.summary, details: wizardState.details });
-        storeCaseId(outcome.case_id);
-        renderCaseCreated(mount, outcome, { recovery, burnToken });
-        return;
-      }
-
-      storeReporter({ case_id: outcome.case_id, recovery, burnToken, title: wizardState.title, summary: wizardState.summary, details: wizardState.details });
-      storeCaseId(outcome.case_id);
-      renderCaseCreated(mount, outcome, { recovery, burnToken });
-    };
-
-    let i = 1;
-    const tick = () => {
-      i++;
-      body.querySelector(`[data-p="${i}"]`)?.classList.remove("active");
-      body.querySelector(`[data-p="${i}"]`)?.classList.add("done");
-      if (i < 4) {
-        body.querySelector(`[data-p="${i + 1}"]`)?.classList.add("active");
-        setTimeout(tick, 900);
-      } else {
-        setTimeout(finish, 500);
-      }
-    };
-    setTimeout(tick, 900);
   }
 
   /* ---------- Case created ---------- */
   function renderCaseCreated(mount, outcome, creds) {
-    outcome = outcome || { case_id: window.VeilMock.reporters.CASE_ID, demo: true };
-    creds = creds || { recovery: window.VeilMock.reporters.recovery, burnToken: window.VeilMock.reporters.burnToken };
+    if (!outcome || !outcome.case_id || !creds || !creds.recovery) {
+      mount.innerHTML = `
+        <div class="site"><main class="site-main"><div class="container narrow">
+          <section class="empty" role="alert">
+            <div class="empty-icon">${U.icon("alert")}</div>
+            <h3>No sealed report to show</h3>
+            <p>Credentials are shown once, immediately after a report is sealed. Start a new report to submit one.</p>
+            <a class="btn btn-primary" href="#/submit">Submit a report</a>
+          </section>
+        </div></main></div>`;
+      return;
+    }
+    const failedFiles = (creds.failedFiles || []).filter(Boolean);
     const OBSCURED = "•••• •••• •••• •••• •••• ••••";
     let revealed = false;
     mount.innerHTML = `
@@ -557,18 +605,18 @@ window.VeilReporter = (() => {
         </header>
         <main class="site-main">
           <div class="container narrow">
-            ${outcome.demo ? `
-              <div class="alert alert-warning" style="margin-top:var(--sp-6)">
+            ${failedFiles.length ? `
+              <div class="alert alert-warning" style="margin-top:var(--sp-6)" role="alert">
                 <span class="icon">${U.icon("alert")}</span>
                 <div class="alert-body">
-                  <span class="alert-title">Vault unavailable — demo case</span>
-                  <span>Couldn't reach the live vault, so this is a preview case ID. Start the backend and resubmit for a live sealed case.</span>
+                  <span class="alert-title">${failedFiles.length} attachment${failedFiles.length === 1 ? "" : "s"} did not upload</span>
+                  <span>Your report itself is sealed on the vault. These files were not attached: ${failedFiles.map((n) => U.esc(n)).join(", ")}. You can add them from your case workspace.</span>
                 </div>
               </div>` : ""}
             <div class="success-head">
               <span class="success-icon">${U.icon("shield")}</span>
               <h1>Your report is sealed.</h1>
-              <p>${outcome.demo ? "This is a demo preview." : "Sealed on the vault. Your receipt was signed."} Nothing is stored in your browser, so the only way back is with your credentials. Write them down now.</p>
+              <p>Sealed on the vault and your receipt was signed. Your credentials are held only for this browser tab — close it and the only way back is the secret below. Write it down now.</p>
             </div>
 
             <div class="credential-card">
@@ -579,17 +627,17 @@ window.VeilReporter = (() => {
               <div class="credential-row">
                 <div>
                   <div class="credential-label">Case ID</div>
-                  <div class="credential-value">${outcome.case_id}</div>
+                  <div class="credential-value">${U.esc(outcome.case_id)}</div>
                 </div>
-                <button class="btn-icon" data-copy="${outcome.case_id}" aria-label="Copy case ID">${U.icon("copy")}</button>
+                <button class="btn-icon" data-copy="${U.esc(outcome.case_id)}" aria-label="Copy case ID">${U.icon("copy")}</button>
               </div>
               <div class="credential-row">
                 <div>
                   <div class="credential-label">Recovery secret</div>
-                  <div class="secret-value ${revealed ? "revealed" : ""}" id="recovery-value">${revealed ? U.esc(creds.recovery) : OBSCURED}</div>
+                  <div class="secret-value" id="recovery-value">${OBSCURED}</div>
                 </div>
                 <div class="secret-actions">
-                  <button class="btn-icon" id="reveal-recovery" aria-label="${revealed ? "Hide recovery secret" : "Reveal recovery secret"}">${U.icon(revealed ? "eyeOff" : "eye")}</button>
+                  <button class="btn-icon" id="reveal-recovery" aria-label="Reveal recovery secret">${U.icon("eye")}</button>
                   <button class="btn-icon" data-copy="${U.esc(creds.recovery)}" aria-label="Copy recovery secret">${U.icon("copy")}</button>
                 </div>
               </div>
@@ -623,7 +671,7 @@ window.VeilReporter = (() => {
         </main>
       </div>`;
     U.copyAttr(mount);
-    const credsText = `VeilDrop — report credentials\n\nCase ID: ${outcome.case_id}\nRecovery secret: ${creds.recovery}\nBurn token: ${creds.burnToken}\n\nStore this somewhere safe. It is the only way to return to your report.`;
+    const credsText = `VeilDrop — report credentials\n\nCase ID: ${outcome.case_id}\nRecovery secret: ${creds.recovery}\n\nStore this somewhere safe. It is the only way to return to your report.`;
     const dl = () => {
       const blob = new Blob([credsText], { type: "text/plain" });
       const a = document.createElement("a");
@@ -697,7 +745,7 @@ window.VeilReporter = (() => {
               <div class="divider"></div>
               <div class="stack-xs">
                 <a class="btn btn-ghost btn-block" href="#/submit">${U.icon("plus")} Submit a new report</a>
-                <p class="field-hint" style="text-align:center">Demo preview credentials: case ID <span class="mono">${window.VeilMock.reporters.CASE_ID}</span> · secret <span class="mono">${window.VeilMock.reporters.recovery}</span></p>
+                <p class="field-hint" style="text-align:center">Your credentials are checked against the vault — they are never sent anywhere else.</p>
               </div>
             </div>
             <div class="alert alert-info" style="margin-top:var(--sp-4)">
@@ -745,7 +793,7 @@ window.VeilReporter = (() => {
             return { ok: false, reason: "wrong-secret" };
           }
           storeCaseId(id);
-          storeReporter({ case_id: id, recovery: secret, burnToken: "", title: "", summary: "", details: "" });
+          storeReporter(id, secret);
           window.location.hash = "#/case";
           return { ok: true };
         } catch (e) {
@@ -755,26 +803,25 @@ window.VeilReporter = (() => {
         }
       };
 
-      setTimeout(async () => {
-        const reporter = loadReporter();
-        const demo = window.VeilMock.reporters;
-        const matchesStored = reporter && id === reporter.case_id && secret === reporter.recovery;
-        const matchesDemo = id === demo.CASE_ID && secret.toUpperCase() === demo.recovery;
-        if (matchesStored || matchesDemo) {
-          storeCaseId(id);
-          window.location.hash = "#/case";
-        } else {
-          const result = await unlockLive();
-          if (!result.ok) {
-            if (result.reason === "expired") fail("This case has expired.");
-            else if (result.reason === "wrong-secret") fail("That recovery secret doesn't unlock this case.");
-            else if (result.reason === "no-envelope") fail("This case has no reporter envelope.");
-            else if (result.reason === "not-found") fail("No case matches that ID on the vault.");
-            else if (result.reason === "unreachable") fail("The vault is unreachable. Try again, or use stored credentials.");
-            else fail("We couldn't unlock that case.");
-          }
-        }
-      }, 1400);
+      /* Every unlock is decided by the vault and by whether the secret actually
+         unwraps the case DEK. There is no local shortcut: matching a previously
+         typed secret in this tab would let anyone past the door without the
+         ciphertext ever being tested. */
+      (async () => {
+        const result = await unlockLive();
+        if (result.ok) return;
+        if (result.reason === "expired") fail("This case has expired.");
+        else if (result.reason === "wrong-secret") fail("That recovery secret doesn't unlock this case.");
+        else if (result.reason === "no-envelope") fail("This case has no reporter envelope.");
+        else if (result.reason === "not-found") fail("No case matches that ID on the vault.");
+        else if (result.reason === "unreachable") fail("The vault is unreachable, so your credentials could not be checked. Try again in a moment.");
+        else fail("We couldn't unlock that case.");
+      })();
+    });
+
+    // Drop the error state as soon as the reporter starts correcting it.
+    mount.querySelectorAll("#a-caseid, #a-secret").forEach((el) => {
+      el.addEventListener("input", () => el.closest(".field").classList.remove("invalid"));
     });
   }
 
@@ -783,6 +830,37 @@ window.VeilReporter = (() => {
     const reporter = loadReporter();
     const caseId = loadCaseId();
     const tabs = ["Conversation", "Evidence", "Timeline", "Details"];
+
+    /* No case is open in this tab. Guessing at one would show somebody else's
+       case ID in the header, so send the reporter back to the door instead. */
+    if (!caseId) {
+      mount.innerHTML = `
+        <div class="site">
+          <header class="site-nav" role="banner">
+            <div class="container nav-inner">
+              <a class="brand" href="#/" aria-label="VeilDrop home">
+                <img class="brand-logo" src="img/logo.png" alt="VeilDrop logo" width="44" height="44" />
+                <span class="brand-name">VeilDrop</span>
+              </a>
+              <nav class="nav-actions" aria-label="Primary">
+                <button class="btn-icon" data-theme-toggle aria-label="Switch theme">${U.themeIcon(window.VeilTheme ? window.VeilTheme.current() : "light")}</button>
+                <a class="btn btn-ghost" href="#/">Back to home</a>
+              </nav>
+            </div>
+          </header>
+          <main class="site-main">
+            <div class="container narrow">
+              <section class="empty">
+                <div class="empty-icon">${U.icon("lock")}</div>
+                <h3>No case is open</h3>
+                <p>Your credentials are held only for the browser tab you unlocked in, so a new tab starts locked. Enter your case ID and recovery secret to open your case.</p>
+                <a class="btn btn-primary" href="#/access">Access my case</a>
+              </section>
+            </div>
+          </main>
+        </div>`;
+      return;
+    }
 
     mount.innerHTML = `
       <div class="site">
@@ -803,7 +881,7 @@ window.VeilReporter = (() => {
             <div class="case-head">
               <div>
                 <div class="case-meta">
-                  <span class="badge badge-outline mono" id="case-id">${caseId}</span>
+                  <span class="badge badge-outline mono" id="case-id">${U.esc(caseId)}</span>
                   <span class="badge badge-success" id="case-status"><span class="dot"></span> Loading</span>
                 </div>
                 <h1 id="case-title">Loading case…</h1>
@@ -815,14 +893,14 @@ window.VeilReporter = (() => {
                   <div class="kv-row"><span class="kv-label">Retention</span><span class="kv-value" id="case-retention">—</span></div>
                   <div class="kv-row"><span class="kv-label">Your role</span><span class="kv-value" id="case-role">Reporter</span></div>
                 </div>
-                <a class="btn btn-secondary" href="#/access">Leave case securely</a>
+                <a class="btn btn-secondary" href="#/access" id="leave-case">Leave case securely</a>
               </div>
             </div>
 
             <div id="case-demo-banner"></div>
 
             <div class="tabs" role="tablist" aria-label="Case sections">
-              ${tabs.map((t, i) => `<button class="tab" role="tab" aria-selected="${i === 0}" aria-controls="case-tab" tabindex="${i === 0 ? 0 : -1}" data-tab="${i}">${t}</button>`).join("")}
+              ${tabs.map((t, i) => `<button class="tab" role="tab" id="tab-${i}" aria-selected="${i === 0}" aria-controls="case-tab" tabindex="${i === 0 ? 0 : -1}" data-tab="${i}">${t}</button>`).join("")}
             </div>
             <div class="tab-panel" id="case-tab" role="tabpanel" aria-labelledby="tab-0"></div>
           </div>
@@ -831,7 +909,6 @@ window.VeilReporter = (() => {
 
     const panel = mount.querySelector("#case-tab");
     let data = null;
-    let usingMock = false;
 
     const paintHead = () => {
       const d = data;
@@ -839,24 +916,25 @@ window.VeilReporter = (() => {
       const status = mount.querySelector("#case-status");
       status.className = "badge " + statusBadgeClass(d.status);
       status.innerHTML = `<span class="dot"></span> ${statusLabel(d.status)}`;
+      /* The title and summary come from decrypting the vault's own copy of the
+         report — they are never kept in the browser, so there is no local
+         fallback to fall back to. */
       mount.querySelector("#case-title").textContent = (data._report && data._report.title)
         ? data._report.title
-        : (reporter && reporter.title) ? reporter.title : "Confidential report";
+        : "Confidential report";
       mount.querySelector("#case-sub").textContent = (data._report && data._report.summary)
         ? data._report.summary
-        : (reporter && reporter.summary)
-          ? reporter.summary
-          : "Report contents are sealed under your case envelope. The vault stores only ciphertext — details you wrote exist solely in this browser session.";
+        : "Report contents are sealed under your case envelope. The vault stores only ciphertext — it becomes readable here once your recovery secret unwraps it.";
       mount.querySelector("#case-created").textContent = U.formatDate(d.created_at);
       mount.querySelector("#case-retention").textContent = d.expires_at ? retentionLabel(d.created_at, d.expires_at) : "—";
       const banner = mount.querySelector("#case-demo-banner");
-      if (usingMock) {
+      if (!data._decrypted) {
         banner.innerHTML = `
-          <div class="alert alert-warning">
+          <div class="alert alert-warning" role="alert">
             <span class="icon">${U.icon("alert")}</span>
             <div class="alert-body">
-              <span class="alert-title">Live vault unreachable — demo preview</span>
-              <span>The vault at ${API} didn't respond. Showing sample data. Start the backend and reload for live values.</span>
+              <span class="alert-title">This case could not be decrypted</span>
+              <span>Your recovery secret didn't unwrap this case's key, so message and report contents stay sealed. Re-enter your credentials to try again.</span>
             </div>
           </div>`;
       } else if (!d.envelope) {
@@ -868,6 +946,8 @@ window.VeilReporter = (() => {
               <span>This case is stored as ciphertext. Message contents are only readable with your recovery secret on your device.</span>
             </div>
           </div>`;
+      } else {
+        banner.innerHTML = "";
       }
     };
 
@@ -882,8 +962,8 @@ window.VeilReporter = (() => {
       panel.innerHTML = `<div class="card card-pad">${U.skeleton(5)}</div>`;
       try {
         data = await apiFetch("/api/v1/reporter/cases/" + encodeURIComponent(caseId));
-        usingMock = false;
       } catch (e) {
+        if (!mount.isConnected) return;
         if (e.status === 404 || e.status === 410) {
           panel.innerHTML = `
             <section class="empty" role="alert">
@@ -894,8 +974,18 @@ window.VeilReporter = (() => {
             </section>`;
           return;
         }
-        usingMock = true;
-        data = mockCasePayload(caseId);
+        /* Anything else means we simply don't know the state of this case.
+           Showing sample messages here would be indistinguishable from real
+           correspondence, so show the failure and offer a retry. */
+        panel.innerHTML = `
+          <section class="empty" role="alert">
+            <div class="empty-icon">${U.icon("alert")}</div>
+            <h3>Couldn't load your case</h3>
+            <p>${U.esc(e && e.message ? e.message : "The vault didn't respond.")} Nothing about your case has changed — this is a problem reaching the vault, not with your report.</p>
+            <button class="btn btn-primary" id="case-retry">Try again</button>
+          </section>`;
+        panel.querySelector("#case-retry").addEventListener("click", load);
+        return;
       }
       if (!mount.isConnected || !mount.querySelector("#case-id")) return;
       const secret = (reporter && reporter.recovery) || "";
@@ -915,7 +1005,8 @@ window.VeilReporter = (() => {
         x.setAttribute("aria-selected", String(i === idx));
         x.setAttribute("tabindex", i === idx ? "0" : "-1");
       });
-      tab.setAttribute("id", "tab-" + idx);
+      // Keep the panel's accessible name pointing at the tab that's actually open.
+      panel.setAttribute("aria-labelledby", "tab-" + idx);
       paintTab(idx);
       if (focus) tab.focus();
     };
@@ -927,56 +1018,16 @@ window.VeilReporter = (() => {
       if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); selectTab(tabs[(idx + 1) % tabs.length], true); }
       else if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); selectTab(tabs[(idx - 1 + tabs.length) % tabs.length], true); }
     }));
-    mount.querySelector(".tab")?.setAttribute("id", "tab-0");
+
+    /* "Leave case securely" has to actually drop the credentials, otherwise the
+       next person to open this tab is one click from the case. */
+    mount.querySelector("#leave-case").addEventListener("click", () => {
+      clearReporter();
+      U.toast("Case closed. Your credentials were cleared from this browser.", "success");
+    });
 
     load();
   }
-
-  function mockCasePayload(caseId) {
-    const M = window.VeilMock;
-    const c = M.caseDetails;
-    return {
-      case_id: caseId,
-      status: "open",
-      crypto_version: 1,
-      reporter_meta: null,
-      created_at: c.createdAt,
-      expires_at: c.retention.expiresAt,
-      envelope: {
-        algorithm: "hpke-dhkem-x25519-aes256gcm",
-        key_version: 1,
-        wrapped_dek: "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
-      },
-      messages: M.thread.filter((m) => m.kind !== "internal").map((m) => ({
-        message_id: m.id,
-        sender_type: m.from,
-        ciphertext: randHex(48),
-        nonce: randHex(12),
-        tag: randHex(16),
-        aad: "",
-        crypto_version: 1,
-        burn_after_read: !!m.burn,
-        consumed_at: m.burn && m.consumed ? m.at : null,
-        created_at: m.at,
-      })),
-      evidence: M.evidence.map((e) => ({
-        evidence_id: e.id,
-        object_key: randHex(28) + ".enc",
-        crypto_metadata: { alg: "AES-256-GCM", version: 1, chunk_size: 1048576 },
-        original_size: 4096,
-        encrypted_size: 4128,
-        content_type: e.type === "PDF" ? "application/pdf" : "application/octet-stream",
-        created_at: e.uploadedAt,
-      })),
-      receipt: null,
-    };
-  }
-
-  const DEMO_PLAINTEXTS = (() => {
-    const map = {};
-    (window.VeilMock.thread || []).forEach((m) => { if (m.text) map[m.id] = m.text; });
-    return map;
-  })();
 
   function sealedBadge(m) {
     if (!m.burn_after_read) return "";
@@ -1058,6 +1109,7 @@ window.VeilReporter = (() => {
 
   function paintConversation(panel, data, caseId) {
     const msgs = data.messages || [];
+    const locked = !data._dek;
     panel.innerHTML = `
       <div class="conversation-layout">
         <div class="alert alert-info">
@@ -1077,14 +1129,14 @@ window.VeilReporter = (() => {
             </section>`}
         </div>
         <div class="composer">
-          <textarea id="composer-input" placeholder="Write a message… (sealed on your device before sending)" aria-label="New message"></textarea>
+          <textarea id="composer-input" placeholder="${locked ? "Unlock this case to write a message" : "Write a message… (sealed on your device before sending)"}" aria-label="New message"${locked ? " disabled" : ""}></textarea>
           <div class="composer-toolbar">
             <div class="composer-note">
-              ${U.icon("lock")} <span>Sealed locally · Burn-on-read available</span>
+              ${U.icon("lock")} <span>${locked ? "Case locked — messages can only be sealed with your recovery secret" : "Sealed locally · Burn-on-read available"}</span>
             </div>
             <div style="display:flex;gap:var(--sp-2)">
-              <button class="btn btn-secondary" id="composer-burn" title="Send as burn-on-read">${U.icon("flame")} Burn</button>
-              <button class="btn btn-primary" id="composer-send">Send</button>
+              <button class="btn btn-secondary" id="composer-burn" title="Send as burn-on-read"${locked ? " disabled" : ""}>${U.icon("flame")} Burn</button>
+              <button class="btn btn-primary" id="composer-send"${locked ? " disabled" : ""}>Send</button>
             </div>
           </div>
         </div>
@@ -1095,21 +1147,47 @@ window.VeilReporter = (() => {
       const msg = msgs.find((m) => m.message_id === id);
       if (!msg) return;
       const doReveal = async () => {
-        const plaintext = msg._plaintext || DEMO_PLAINTEXTS[id] || "(preview — plaintext unavailable)";
-        if (data._dek) {
-          try {
-            await apiFetch(`/api/v1/reporter/cases/${encodeURIComponent(caseId)}/messages/${encodeURIComponent(id)}/consume`, { method: "POST" });
-          } catch (_) { /* best-effort; sealed locally regardless */ }
+        if (!data._dek) {
+          U.toast("This case isn't unlocked on this device, so the message can't be decrypted.", "error");
+          return;
         }
+        const label = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "Revealing…";
+        /* Spend the one-time read on the vault FIRST. If that call fails the
+           message is still waiting on the server, so the card has to stay
+           sealed — marking it consumed here would lose the message for good. */
+        try {
+          await apiFetch(`/api/v1/reporter/cases/${encodeURIComponent(caseId)}/messages/${encodeURIComponent(id)}/consume`, { method: "POST" });
+        } catch (e) {
+          btn.disabled = false;
+          btn.textContent = label;
+          U.toast("Couldn't reveal: " + ((e && e.message) || "the vault didn't respond") + ". The message is still sealed.", "error");
+          return;
+        }
+        let plaintext = null;
+        try {
+          const parsed = msg.aad ? C.parseObjectAad(C.hexToBytes(msg.aad)) : null;
+          if (parsed) {
+            const pt = await C.decryptObject(data._dek, parsed.purpose, parsed.objectId, C.hexToBytes(msg.ciphertext), C.hexToBytes(msg.nonce), C.hexToBytes(msg.tag), parsed.version);
+            plaintext = C.toUtf8(pt);
+          }
+        } catch (_) { plaintext = null; }
         msg.consumed_at = new Date().toISOString();
+        msg._plaintext = plaintext;
         const card = btn.closest("[data-burn]");
+        /* The read is already spent server-side, so say so plainly rather than
+           substituting placeholder text that looks like the real message. */
+        const bubble = plaintext === null
+          ? `<div class="msg-bubble"><em>This message was consumed on the vault, but it could not be decrypted here — its envelope doesn't match your case key. The contents are unrecoverable.</em></div>`
+          : `<div class="msg-bubble">${formatReportBody(plaintext)}</div>`;
         card.outerHTML = `
           <div class="msg investigator">
             <div class="msg-meta"><span class="msg-name">Investigator</span><span>·</span><span>just now</span><span class="badge badge-danger"><span class="dot"></span> Consumed</span></div>
-            <div class="msg-bubble">${U.esc(plaintext)}</div>
+            ${bubble}
             <div class="file-info" style="margin-top:var(--sp-1);align-self:flex-end"><span class="mono">burn-on-read · revealed once</span></div>
           </div>`;
-        U.toast("Message revealed. It is now unreadable to everyone.", "warning");
+        U.toast(plaintext === null ? "Message consumed, but it could not be decrypted." : "Message revealed. It is now unreadable to everyone.", "warning");
       };
       doReveal();
     }));
@@ -1140,20 +1218,16 @@ window.VeilReporter = (() => {
       const sendBtn = panel.querySelector("#composer-send");
       U.setLoading(sendBtn, true);
       try {
-        let ciphertext, nonce, tag, aad;
-        if (data._dek) {
-          const objectId = "msg-" + C.uuid();
-          const enc = await C.encryptObject(data._dek, "message", objectId, C.toBytes(text));
-          ciphertext = C.bytesToHex(enc.ciphertext);
-          nonce = C.bytesToHex(enc.nonce);
-          tag = C.bytesToHex(enc.tag);
-          aad = C.bytesToHex(C.objectAad("message", objectId));
-        } else {
-          ciphertext = randHex(64);
-          nonce = randHex(12);
-          tag = randHex(16);
-          aad = "";
-        }
+        /* Without the case DEK there is nothing to seal the message with.
+           Sending random bytes would put an undecryptable message in the
+           investigator's thread that looks exactly like a real one. */
+        if (!data._dek) throw new Error("this case isn't unlocked on this device");
+        const objectId = "msg-" + C.uuid();
+        const enc = await C.encryptObject(data._dek, "message", objectId, C.toBytes(text));
+        const ciphertext = C.bytesToHex(enc.ciphertext);
+        const nonce = C.bytesToHex(enc.nonce);
+        const tag = C.bytesToHex(enc.tag);
+        const aad = C.bytesToHex(C.objectAad("message", objectId));
         const fd = new FormData();
         fd.append("ciphertext", ciphertext);
         fd.append("nonce", nonce);
@@ -1164,11 +1238,12 @@ window.VeilReporter = (() => {
         const res = await apiFetch("/api/v1/reporter/cases/" + encodeURIComponent(caseId) + "/messages", { method: "POST", body: fd });
         const now = new Date().toISOString();
         const msg = { message_id: res.message_id, sender_type: "reporter", ciphertext, nonce, tag, aad, crypto_version: 1, burn_after_read: burn, consumed_at: null, created_at: now };
-        if (data._dek && aad) {
-          msg._parsed = C.parseObjectAad(C.hexToBytes(aad));
-          msg._plaintext = text;
-        }
+        msg._parsed = C.parseObjectAad(C.hexToBytes(aad));
+        msg._plaintext = text;
+        // A case with no prior messages arrives without the array at all.
+        if (!Array.isArray(data.messages)) data.messages = [];
         data.messages.push(msg);
+        msgs.push(msg);
         const thread = panel.querySelector("#sealed-thread");
         if (thread) {
           const empty = thread.querySelector(".empty");
@@ -1190,11 +1265,13 @@ window.VeilReporter = (() => {
       }
     };
 
-    panel.querySelector("#composer-send").addEventListener("click", () => send(false));
-    panel.querySelector("#composer-burn").addEventListener("click", () => send(true));
-    panel.querySelector("#composer-input").addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(false); }
-    });
+    if (!locked) {
+      panel.querySelector("#composer-send").addEventListener("click", () => send(false));
+      panel.querySelector("#composer-burn").addEventListener("click", () => send(true));
+      panel.querySelector("#composer-input").addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(false); }
+      });
+    }
   }
 
   function paintEvidence(panel, data, caseId) {
@@ -1271,10 +1348,12 @@ window.VeilReporter = (() => {
       btn.classList.add("btn-success");
       U.toast("Evidence decrypted and downloaded");
     } catch (err) {
+      // A failed download is retryable — leave the button usable.
       btn.classList.remove("loading");
-      btn.textContent = "Failed";
+      btn.disabled = false;
+      btn.textContent = "Retry download";
       btn.classList.add("btn-danger");
-      U.toast(err.message || "Download failed — wrong recovery secret?");
+      U.toast(err.message || "Download failed — wrong recovery secret?", "error");
     }
   }
 

@@ -45,7 +45,7 @@
         { label: "Access a case", hint: "Enter case ID + secret", href: "/access", icon: "key" },
         { label: "Investigator overview", hint: "Dashboards", href: "/investigator/overview", icon: "activity" },
         { label: "All cases", hint: "List, filter, sort", href: "/investigator/cases", icon: "file" },
-        { label: "Critical queue", hint: "Needs immediate triage", href: "/investigator/critical", icon: "flame" },
+        { label: "Needs attention", hint: "Awaiting action or expiring soon", href: "/investigator/critical", icon: "flame" },
         { label: "Security center", hint: "Posture and policies", href: "/investigator/security", icon: "shield" },
         { label: "Audit log", hint: "Tamper-evident events", href: "/investigator/audit", icon: "clock" },
         { label: "Settings", hint: "Profile and preferences", href: "/investigator/settings", icon: "settings" },
