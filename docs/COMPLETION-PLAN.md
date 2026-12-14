@@ -541,7 +541,7 @@ Gate D for this phase: on a clean host, `docker compose up` serves the SPA over 
 | W24 | Automated restore check | [x] | [x] | [x] | [x] | `verify-restore.sh` PASS, 5 tables matched (49/66/9/40/3 rows) |
 | W25 | Live Prometheus with the rules | [x] | [x] | [x] | [x] | Prometheus 3.1.0 with the shipped config: target `up`, 4 rules healthy, p99 expression 0.00495 s; `VeilDropAuthFailureSpike` FIRED at ratio 0.88 after 5 min of 401s |
 | W26 | Multi-worker metrics or one pinned worker | [x] | [x] | [x] | [x] | `test_deploy_assets::test_single_worker_is_pinned_and_documented`; live scrape of the single-worker app returned counters |
-| W27 | Log shipping and retention | [x] | [ ] | [x] | [ ] | Fluent Bit/Loki sample in ops; not run |
+| W27 | Log shipping and retention | [x] | [x] | [x] | [x] | Live: app JSON logs → Fluent Bit 3.2.3 (tail + loki output) → Loki 3.3.2; 41 records, 0 errors, `{job="veildrop"}` returns `correlation_id`, `status_code`, `duration_ms` |
 | W28 | External uptime check | [x] | [ ] | [x] | [ ] | Documented; needs an external monitor account |
 | W29 | Load test with recorded numbers | [x] | [x] | [x] | [x] | 382 req/s `/health`, 242 req/s `/ready`, numbers in ops §5d |
 | W32 | Ops doc complete for Linux | [x] | [x] | [x] | [x] | §5b container, §5c Linux scripts, §5d capacity |
@@ -583,7 +583,7 @@ Gate D: the section 10 block is fully ticked, the tag exists, and the release no
 | P3 Security core | 6 items × 4 gates | [x] | 2026-12-15 |
 | P4 Feature truth | 5 items × 4 gates | [x] | 2026-12-15 |
 | P5 Deploy | 7 items × 4 gates | [ ] | open: W16–W19-D, W22-D (Docker not installed here) |
-| P6 Operations | 8 items × 4 gates | [ ] | open: W27-B/D (log shipping not run), W28-B/D (needs an external monitor account) |
+| P6 Operations | 8 items × 4 gates | [ ] | open: W28-B/D (needs a public host and an external monitor account) |
 | P7 Build tooling | 1 item × 4 gates | [x] | 2026-12-14 |
 | P8 Verification | 3 items × 4 gates | [x] | 2026-12-15 |
 | P9 Release | 1 item × 4 gates | [ ] | after P8 |
@@ -647,6 +647,7 @@ Every gate tick needs a row here. Short rows. Command, result, date.
 | 2026-12-15 | W09 | C | Drill found: uvicorn `--proxy-headers` rewrote `request.client` from XFF for local peers; login route had no `Request` | `--no-proxy-headers` in Dockerfile and unit, compose port on loopback, login takes `Request`, tests added |
 | 2026-12-15 | W41 | B/D | fresh venv + `veildrop_fresh` DB, `create_admin.py`, `e2e-report.py --url :8017` | migrations v1, 15 tables, `/ready` up, admin login 200, second admin refused, browser PASS `VEIL-D46E17C4EA01` |
 | 2026-12-15 | W41 | C | Drill found: CLI and README printed `/#/investigator-login`, the router serves `/#/investigator/login` | both fixed; `test_docs::TestAdminBootstrapUrl` fails if it comes back |
+| 2026-12-15 | W27 | B/D | app `VEILDROP_LOG_FORMAT=json` → Fluent Bit 3.2.3 → Loki 3.3.2 | 41 records shipped, 0 errors; query returned request logs with `correlation_id`, `status_code`, `duration_ms` |
 | — | — | — | — | — |
 
 ---

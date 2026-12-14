@@ -302,6 +302,10 @@ stdout with whatever the host already runs; with Fluent Bit the whole config is:
 Keep 30 days, and keep the request log fields (`correlation_id`, `status_code`,
 `duration_ms`) searchable. Request bodies and query strings are never logged.
 
+Drilled 2026-12-15 with Fluent Bit 3.2.3 (tail + loki output) into Loki 3.3.2:
+41 records shipped, 0 errors, and `{job="veildrop"}` returned request logs with
+`correlation_id`, `status_code` and `duration_ms` intact.
+
 Alerting rules live in `deploy/prometheus/alerting.rules.yml` and are validated
 by `backend/tests/test_prometheus_rules.py` (structure, severity, and that every
 metric family referenced actually exists in `services/metrics.py`). Point
