@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+"""End-to-end investigator walk in a real browser.
+
+Files a report as a reporter, assigns a test investigator directly in the
+database, then drives the investigator console: login, unlock the conversation
+with the reporter's recovery secret, read the decrypted report, check the
+read-only note, send a message once write access is granted, reveal a
+burn-on-read message exactly once, and decrypt the evidence file. Also checks
+the reporter side: unlock with the secret, read the investigator's message,
+send a burn-on-read message.
+
+Starts the app on 127.0.0.1:8000 if it is not already running.
+
+Usage:
+  python frontend/tests/e2e-investigator.py [--url http://127.0.0.1:8000] [--keep-server]
+Requires: python -m pip install playwright && python -m playwright install chromium
+Uses the backend .env for the database settings. Creates a test investigator
+named `e2e.inv` if it does not exist, and sets its password.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import re
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BACKEND = ROOT.parent / "backend"
+INV_USER = "e2e.inv"
+INV_PASS = "E2e-Inv!Pass#2026"
+TITLE = "E2E interactive report"
+
+
+def server_running(url: str) -> bool:
+    try:
+        with urllib.request.urlopen(f"{url}/health", timeout=2) as resp:
+            return resp.status == 200
+    except OSError:
+        return False
+
+
+def boot_server(url: str) -> subprocess.Popen | None:
+    if server_running(url):
+        return None
+    port = url.rsplit(":", 1)[-1]
+    print(f"[e2e] starting uvicorn on 127.0.0.1:{port} ...")
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "app.main:app",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            port,
+        ],
+        cwd=str(BACKEND),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    for _ in range(60):
+        if server_running(url):
+            return proc
+        time.sleep(0.5)
+    proc.terminate()
+    raise RuntimeError(f"app did not become ready on {url}")
+
+
+def db(prep):
+    """Run a coroutine helper against the backend's database."""
+    sys.path.insert(0, str(BACKEND))
+
+    from app.database import close_pool, create_pool, init_db
+    from app.services import auth
+    from app.services import case as case_svc
+    from app.services import envelope as env_svc
+
+    async def run():
+        pool = await create_pool()
+        try:
+            await init_db(pool)
+            return await prep(pool, auth, case_svc, env_svc)
+        finally:
+            await close_pool()
+
+    return asyncio.run(run())
+
+
+def setup_investigator(case_id: str) -> str:
+    async def prep(pool, auth, case_svc, env_svc) -> str:
+        async with pool.acquire() as conn:
+            inv_id = await conn.fetchval(
+                "SELECT investigator_id FROM investigators WHERE username = $1",
+                INV_USER,
+            )
+        if inv_id is None:
+            inv_id = (
+                await auth.create_investigator(
+                    INV_USER, INV_PASS, "investigator", "E2E Inv"
+                )
+            )["investigator_id"]
+        else:
+            inv_id = str(inv_id)
+            async with pool.acquire() as conn:
+                await conn.execute(
+                    "UPDATE investigators SET password_hash = $1, active = true WHERE username = $2",
+                    auth.hash_password(INV_PASS),
+                    INV_USER,
+                )
+        try:
+            await case_svc.assign_case(case_id, inv_id, "read")
+        except ValueError:
+            pass
+        reporter_env = await env_svc.get_for_recipient(case_id, f"reporter-{case_id}")
+        if reporter_env and not await env_svc.get_for_recipient(case_id, inv_id):
+            await env_svc.create_investigator_envelope(
+                case_id,
+                inv_id,
+                bytes(reporter_env["wrapped_dek"]),
+                reporter_env["algorithm"],
+            )
+        return inv_id
+
+    return db(prep)
+
+
+def grant_write(case_id: str) -> str:
+    async def prep(pool, auth, case_svc, env_svc) -> str:
+        async with pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                UPDATE case_assignments SET permission = 'write'
+                WHERE case_id = $1
+                  AND investigator_id = (SELECT investigator_id FROM investigators WHERE username = $2)
+                RETURNING permission
+                """,
+                case_id,
+                INV_USER,
+            )
+        return str(row["permission"]) if row else "none"
+
+    return db(prep)
+
+
+def submit_report(page, url: str) -> tuple[str, str]:
+    page.goto(f"{url}/#/submit", wait_until="networkidle")
+    page.click(".cat-card")
+    page.fill("#f-title", TITLE)
+    page.fill("#f-summary", "Summary for the interactive run.")
+    page.fill("#f-details", "Details for the interactive run. No personal data.")
+    page.click("[data-wz='next']")
+    with page.expect_file_chooser() as chooser:
+        page.click("#dropzone")
+    chooser.value.set_files(
+        {"name": "probe.txt", "mimeType": "text/plain", "buffer": b"e2e evidence bytes"}
+    )
+    page.wait_for_timeout(400)
+    page.check("#f-ev-confirm")
+    page.click("[data-wz='next']")
+    page.click("[data-ret='30d']")
+    page.click("[data-wz='next']")
+    for _ in range(3):
+        label = page.inner_text("[data-wz='next']")
+        page.click("[data-wz='next']")
+        if "submit" in label.lower():
+            break
+    page.wait_for_timeout(5000)
+    case_id = re.search(r"VEIL-[0-9A-F]{8,}", page.inner_text("body")).group(0)
+    secret = page.get_attribute(
+        "button[aria-label='Copy recovery secret']", "data-copy"
+    )
+    return case_id, secret
+
+
+def open_reporter_case(page, url: str, case_id: str, secret: str) -> None:
+    page.goto(f"{url}/#/access", wait_until="networkidle")
+    page.fill("#a-caseid", case_id)
+    page.fill("#a-secret", secret)
+    page.click("#access-form button[type='submit']")
+    page.wait_for_timeout(3500)
+
+
+def inv_login(page, url: str) -> None:
+    page.goto(f"{url}/#/investigator/login", wait_until="networkidle")
+    page.fill("#i-username", INV_USER)
+    page.fill("#i-password", INV_PASS)
+    page.click("#login-form button[type='submit']")
+    page.wait_for_timeout(3000)
+
+
+def inv_open(page, url: str, case_id: str, secret: str) -> None:
+    page.goto(f"{url}/#/investigator/case/{case_id}", wait_until="networkidle")
+    page.wait_for_timeout(2500)
+    page.fill("#inv-recovery", secret)
+    page.click("#inv-unlock")
+    page.wait_for_timeout(3500)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--url", default="http://127.0.0.1:8000")
+    parser.add_argument("--keep-server", action="store_true")
+    args = parser.parse_args()
+
+    from playwright.sync_api import sync_playwright
+
+    proc = boot_server(args.url)
+    checks: list[tuple[str, bool]] = []
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_context().new_page()
+            case_id, secret = submit_report(page, args.url)
+            print(f"[e2e] report filed: {case_id} secret_len={len(secret or '')}")
+            checks.append(
+                ("credentials page shown", "RECOVERY SECRET" in page.inner_text("body"))
+            )
+            open_reporter_case(page, args.url, case_id, secret)
+            checks.append(
+                (
+                    "reporter unlocks the case with the secret",
+                    TITLE in page.inner_text("body"),
+                )
+            )
+            browser.close()
+
+        setup_investigator(case_id)
+        print(f"[e2e] investigator {INV_USER} assigned read-only to {case_id}")
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            ipage = browser.new_context().new_page()
+            ierrors: list[str] = []
+            ipage.on("pageerror", lambda exc: ierrors.append(str(exc)))
+            inv_login(ipage, args.url)
+            checks.append(("investigator logged in", "login" not in ipage.url))
+            ipage.goto(
+                f"{args.url}/#/investigator/case/{case_id}", wait_until="networkidle"
+            )
+            ipage.wait_for_timeout(2500)
+            checks.append(
+                ("unlock form shown", ipage.query_selector("#inv-recovery") is not None)
+            )
+            inv_open(ipage, args.url, case_id, secret)
+            text = ipage.inner_text("body")
+            checks.append(("investigator decrypts the report", TITLE in text))
+            checks.append(
+                (
+                    "read-only note shown",
+                    "Read-only access" in text
+                    and ipage.query_selector("#inv-msg") is None,
+                )
+            )
+            checks.append(("no page errors (read)", not ierrors))
+            browser.close()
+
+        perm = grant_write(case_id)
+        print(f"[e2e] permission granted: {perm}")
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            ipage = browser.new_context().new_page()
+            ierrors = []
+            ipage.on("pageerror", lambda exc: ierrors.append(str(exc)))
+            inv_login(ipage, args.url)
+            inv_open(ipage, args.url, case_id, secret)
+            checks.append(
+                (
+                    "composer shown after write grant",
+                    ipage.query_selector("#inv-msg") is not None,
+                )
+            )
+            msg = "Investigator message from the interactive run."
+            ipage.fill("#inv-msg", msg)
+            ipage.click("#inv-send")
+            ipage.wait_for_timeout(3000)
+            checks.append(
+                ("investigator sends a message", msg in ipage.inner_text("body"))
+            )
+
+            rpage = browser.new_context().new_page()
+            rerrors: list[str] = []
+            rpage.on("pageerror", lambda exc: rerrors.append(str(exc)))
+            open_reporter_case(rpage, args.url, case_id, secret)
+            checks.append(
+                (
+                    "reporter sees the investigator message",
+                    msg in rpage.inner_text("body"),
+                )
+            )
+            burn_text = "Burn this after one read."
+            rpage.fill("#composer-input", burn_text)
+            rpage.click("#composer-burn")
+            rpage.click("[data-confirm-burn]")
+            rpage.wait_for_timeout(2500)
+
+            ipage.reload(wait_until="networkidle")
+            inv_open(ipage, args.url, case_id, secret)
+            sealed = ipage.query_selector("[data-reveal]") is not None
+            checks.append(("burn message arrives sealed", sealed))
+            if sealed:
+                ipage.click("[data-reveal]")
+                ipage.wait_for_timeout(2500)
+            checks.append(
+                (
+                    "reveal shows the burn text once",
+                    burn_text in ipage.inner_text("body"),
+                )
+            )
+            ipage.reload(wait_until="networkidle")
+            inv_open(ipage, args.url, case_id, secret)
+            checks.append(
+                (
+                    "after reload the burn text is gone",
+                    burn_text not in ipage.inner_text("body"),
+                )
+            )
+
+            ipage.click('.tabs [data-tab="1"]')
+            ipage.wait_for_timeout(1500)
+            ipage.click(".ev-item")
+            ipage.wait_for_timeout(800)
+            checks.append(
+                ("decrypt button enabled after unlock", ipage.is_enabled("#ev-decrypt"))
+            )
+            with ipage.expect_download() as dl:
+                ipage.click("#ev-decrypt")
+            path = dl.value.path()
+            data = Path(path).read_bytes() if path else b""
+            checks.append(
+                ("decrypted evidence matches the upload", data == b"e2e evidence bytes")
+            )
+            print(
+                f"[e2e] evidence downloaded: {len(data)} bytes, name={dl.value.suggested_filename}"
+            )
+            checks.append(("no page errors (write path)", not ierrors and not rerrors))
+            browser.close()
+    finally:
+        if proc is not None and not args.keep_server:
+            proc.terminate()
+
+    ok = True
+    for name, passed in checks:
+        print(f"  {'PASS' if passed else 'FAIL'} {name}")
+        ok = ok and passed
+    print(
+        f"[e2e] {'PASS' if ok else 'FAIL'} ({sum(p for _, p in checks)}/{len(checks)})"
+    )
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
