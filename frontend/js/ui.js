@@ -36,9 +36,12 @@ window.VeilUI = (() => {
 
   const modals = [];
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && modals.length) {
+    if (e.key !== "Escape") return;
+    if (modals.length) {
       e.preventDefault();
       modals[modals.length - 1]();
+    } else {
+      document.querySelectorAll(".toast-root .toast").forEach(dismiss);
     }
   });
   function closeAllModals() {

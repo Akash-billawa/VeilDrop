@@ -312,10 +312,10 @@ When the finding is written, the item gets a tick here.
 | R41 | What does a clean install need that the README does not say? | README setup, `conftest.py`, `init_db`, first-admin plan | Finding: the missing step list | `[x]` |
 | R42 | What is the exact browser flow and its checkpoints? | `reporter.js`, `investigator.js`, routes | Finding: step script with expected result per step | `[x]` |
 | R43 | What are the restore and failover steps on staging, and how long do they take? | `docs/ops.md` §2, §2a, scripts | Finding: drill script and timing table | `[x]` |
-| R44 | What is the release checklist, and who signs it? | This document, CI file | Finding: the sign-off block, final | `[ ]` |
+| R44 | What is the release checklist, and who signs it? | This document, CI file | Finding: the sign-off block, final | `[x]` |
 
 Count: 44 research items.
-Ticked: 43 done. Open: R44 (release sign-off) — waits for P5 and W28.
+Ticked: 44 done. Open: none. The release work item (W44) still waits for W28.
 
 **Note on order.** Work was done by dependency, not strictly by phase: a docs
 edit and its test can land while another item's Docker check is still open.
@@ -408,6 +408,7 @@ One row per finished research item. Keep the finding short: two or three lines.
 | R41 | 2026-12-15 | The README path works in a clean venv and a new database. The gap was the login URL: the CLI printed `/#/investigator-login`, the router serves `/#/investigator/login`. | Fixed in the CLI and README; `TestAdminBootstrapUrl` guards it. |
 | R42 | 2026-12-15 | Steps: report, unlock, assign, investigator login, unlock, decrypt, read-only note, write grant, send, burn-on-read, evidence decrypt. Two gaps: the read-only composer showed for read-only users, and the investigator had no evidence decrypt. | Both fixed; `frontend/tests/e2e-investigator.py` runs the 16 checks. |
 | R43 | 2026-12-15 | Restore: `scripts/verify-restore.sh`. Failover: `scripts/replica.ps1` / `scripts/replica.sh` then `promote.ps1` / `promote.sh`, then `replication-check`. | Run on a local primary/standby pair. Timings go in the evidence log. |
+| R44 | 2026-12-15 | The release checklist is section 10. The signer is the project maintainer. The tag waits for W28. | Sign section 10, then bump and tag 1.0.0. |
 | — | — | — | — |
 
 ## 7. Implementation checklist
@@ -664,6 +665,7 @@ Every gate tick needs a row here. Short rows. Command, result, date.
 | 2026-12-15 | W42 | D | `e2e-report.py --url :8018`; `e2e-investigator.py --url :8018` | reporter PASS, case `VEIL-F0C0592BD2F3`; investigator 16/16 PASS, case `VEIL-39AB3F0A5722` |
 | 2026-12-15 | W21 | D | uvicorn on :8019; `/health`, `/docs`, `/metrics`, startup log | version `0.9.0` in `/health` and the startup log; `/docs` 404; `/metrics` 404 without a token |
 | 2026-12-15 | W42 | D | UI review with screenshots of every view (desktop + mobile), then `e2e-investigator.py --url :8022` | found and fixed two UI bugs: raw JSON in the decrypted report, `Expires just now` on future dates; 19/19 PASS (case `VEIL-02716289CB77`); screenshots in `~/vd-tools/ui-shots` |
+| 2026-12-15 | W42 | C/D | toast overlap reproduced at 1440px: toast 1136-1416 hit the context panel 1116-1416; fixed position and Escape dismiss, then `e2e-investigator.py --url :8025` | overlap false at 1440/1280/1100/1030 and mobile scrolled-to-bottom; z-index 70; Escape removes the toast; 21/21 PASS (case `VEIL-846DDEC22853`); proof `~/vd-tools/ui-shots/50-toast-after.png` |
 | — | — | — | — | — |
 
 ---
