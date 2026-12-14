@@ -87,9 +87,18 @@ class TestDecorator:
 
     def test_every_rate_limited_route_takes_a_request(self) -> None:
         """A handler without `request: Request` lands in one shared `unknown` bucket."""
-        limited = [
-            route for route in app.routes if isinstance(route, APIRoute) and hasattr(route.endpoint, "__wrapped__")
-        ]
+
+        def api_routes(routes):
+            """FastAPI 0.141 keeps included routers as wrappers; older versions flatten them."""
+            for route in routes:
+                if isinstance(route, APIRoute):
+                    yield route
+                else:
+                    inner = getattr(route, "original_router", None)
+                    if inner is not None:
+                        yield from api_routes(inner.routes)
+
+        limited = [route for route in api_routes(app.routes) if hasattr(route.endpoint, "__wrapped__")]
         assert limited, "no rate-limited routes found"
         for route in limited:
             params = inspect.signature(route.endpoint).parameters
