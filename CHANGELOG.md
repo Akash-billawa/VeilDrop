@@ -1,0 +1,70 @@
+# Changelog
+
+All notable changes to VeilDrop. Versions follow semantic versioning; the
+version is served by `GET /health`.
+
+## 0.9.0 — 2026-12-14
+
+Release candidate for the production-readiness pass. The security and deploy
+gaps listed in `docs/COMPLETION-PLAN.md` are closed except where that document
+says otherwise.
+
+### Security
+
+- **Receipts use one stable Ed25519 key** (`VEILDROP_RECEIPT_KEY_PATH`). The
+  keypair is created once with owner-only permissions, registered once in
+  `receipt_keys`, and published by `GET /api/v1/receipts/keys` so a third party
+  can verify a receipt without asking the server. Previously every receipt was
+  signed by a throwaway key and the public half was handed to the caller.
+- **No default admin password.** `scripts/create_admin.py` creates the first
+  `security_admin`, refuses weak passwords, and refuses to run when an active
+  admin already exists. The password that was printed in the README is gone,
+  and `tests/test_no_secrets.py` fails if it comes back.
+- **Interactive API docs are off** unless `VEILDROP_DOCS_ENABLED=1`.
+- **Rate-limit bucketing honours `X-Forwarded-For` only with
+  `VEILDROP_TRUST_PROXY=1`**, so a client cannot pick its own bucket.
+- Added `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy` and
+  `X-Permitted-Cross-Domain-Policies`; a test pins the whole header set.
+- CI runs gitleaks; `SECURITY.md` points at private vulnerability reporting.
+
+### Added
+
+- `GET /ready` (database readiness), `GET /api/v1/config` (non-secret runtime
+  settings for the SPA).
+- Versioned schema migrations: `backend/migrations/NNN_*.sql` plus
+  `schema_migrations`, applied at startup in one transaction each.
+- Container and service packaging: `Dockerfile`, `docker-compose.yml`
+  (app, PostgreSQL, optional Caddy TLS, optional Prometheus), `deploy/Caddyfile`,
+  `deploy/veildrop.service`, `deploy/prometheus/prometheus.yml`.
+- Linux operations scripts: `backup.sh`, `restore.sh`, `verify-restore.sh`,
+  `replica.sh`, `promote.sh`, `replication-check.sh`.
+- `scripts/refresh-sri.cjs`: one command to refresh SRI hashes and bump only the
+  assets that changed. CI checks that `index.html` is current.
+- `scripts/loadtest.py` with recorded capacity numbers in `docs/ops.md`.
+- `CHANGELOG.md`, and `docs/COMPLETION-PLAN.md` (the work plan and gate log).
+
+### Changed
+
+- The contact address comes from `VEILDROP_CONTACT_EMAIL` through
+  `GET /api/v1/config`; the contact form opens a prefilled `mailto:` instead of
+  pretending to send.
+- `backend/.env.example` lists only variables the code reads, and names the
+  receipt key files the app actually uses.
+- README, ROADMAP, ARCHITECTURE, SECURITY and the frontend README now say that
+  passkeys (WebAuthn) are planned, not shipped.
+
+### Removed
+
+- `frontend/js/mock-data.js` and its script tag: no demo case data ships in the
+  production bundle.
+- The unshipped passkey claims from the documents, and the design brief PDF.
+- Workstation tooling and the device-test bundle from version control
+  (`.gitignore` now covers them).
+
+### Fixed
+
+- `pg_restore` used to ignore object errors and still exit 0. `restore.sh` runs
+  with `--exit-on-error`, and `verify-restore.sh` creates the scratch database
+  with the app role as owner (PostgreSQL 15+ needs it).
+- Burn-on-read consume takes the case id, and evidence upload reads the
+  multipart form with the configured size limit.
