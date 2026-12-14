@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import inspect
+
 from app.config import get_settings
-from app.middleware.rate_limit import client_ip
+from app.main import app
+from app.middleware.rate_limit import client_ip, rate_limit
+from fastapi.routing import APIRoute
 from starlette.requests import Request
 
 
@@ -58,3 +62,37 @@ class TestClientIp:
             assert client_ip(req) == "unknown"
         finally:
             get_settings.cache_clear()
+
+
+class TestDecorator:
+    async def test_bucket_key_uses_the_request_client(self, monkeypatch) -> None:
+        seen: dict[str, str] = {}
+
+        async def fake_check(key: str, max_reqs: int, window: float) -> bool:
+            seen["key"] = key
+            return True
+
+        async def fake_cleanup(window: float) -> None:
+            return None
+
+        monkeypatch.setattr("app.middleware.rate_limit._check", fake_check)
+        monkeypatch.setattr("app.middleware.rate_limit._cleanup", fake_cleanup)
+
+        @rate_limit("auth")
+        async def handler(body: dict, request: Request) -> str:
+            return "ok"
+
+        assert await handler({}, _request(client="203.0.113.9")) == "ok"
+        assert seen["key"] == "auth:203.0.113.9"
+
+    def test_every_rate_limited_route_takes_a_request(self) -> None:
+        """A handler without `request: Request` lands in one shared `unknown` bucket."""
+        limited = [
+            route for route in app.routes if isinstance(route, APIRoute) and hasattr(route.endpoint, "__wrapped__")
+        ]
+        assert limited, "no rate-limited routes found"
+        for route in limited:
+            params = inspect.signature(route.endpoint).parameters
+            assert any(p.annotation is Request or "Request" in str(p.annotation) for p in params.values()), (
+                f"{route.path} uses @rate_limit but takes no Request parameter"
+            )

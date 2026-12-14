@@ -17,7 +17,7 @@ All configuration is env-driven via `backend/.env` (see `app/config.py`):
 | `VEILDROP_RECEIPT_KEY_PATH` / `VEILDROP_RECEIPT_VERIFY_KEY_PATH` | `config/receipt_signing_key.pem` / `config/receipt_verify_key.pem` | Ed25519 receipt signing keypair. Created once on first use; **keep and back up** |
 | `VEILDROP_CONTACT_EMAIL` | — (empty ⇒ no mail links) | Address published by the SPA from `GET /api/v1/config` |
 | `VEILDROP_DOCS_ENABLED` | `0` | `1` opens `/docs`, `/redoc`, `/openapi.json`. Keep off in production |
-| `VEILDROP_TRUST_PROXY` | `0` | `1` reads `X-Forwarded-For` for rate-limit bucketing. Only behind a proxy you control |
+| `VEILDROP_TRUST_PROXY` | `0` | `1` reads `X-Forwarded-For` for rate-limit bucketing. Only behind a proxy you control. The shipped Dockerfile and systemd unit run uvicorn with `--no-proxy-headers`, so this setting is the only switch; start uvicorn the same way by hand |
 | `VEILDROP_BUILD` | — (reports `dev`) | Build stamp returned by `/health` (git sha or release id) |
 | `VEILDROP_CRYPTO_VERSION` | `1` | Active crypto suite (`1` = HPKE-X25519, `2` = hybrid ML-KEM registered/inactive) |
 | `VEILDROP_LOG_LEVEL` / `VEILDROP_LOG_FORMAT` | `INFO` / `text` | Set `VEILDROP_LOG_FORMAT=json` for structured logs |
