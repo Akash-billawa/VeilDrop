@@ -526,7 +526,7 @@ Gate D for this phase: one browser session covers each item. For W11, the chosen
 | W20 | Schema migrations | [x] | [x] | [x] | [x] | `test_migrations.py` (5); `schema_migrations` holds version 1 |
 | W16 | Dockerfile | [x] | [x] | [x] | [ ] | `test_deploy_assets`; **not built**: Docker is not installed on this host |
 | W17 | Compose stack | [x] | [x] | [x] | [ ] | `test_deploy_assets` (services, volumes, docs off); not started |
-| W18 | TLS reverse proxy sample | [x] | [x] | [x] | [ ] | Caddyfile checked statically; no TLS run |
+| W18 | TLS reverse proxy sample | [x] | [x] | [x] | [x] | Shipped Caddyfile run with Caddy 2.9.1 (localhost, internal CA): HTTPS 200, HTTP 308 -> HTTPS, HSTS + nosniff + referrer-policy present, `Server` removed |
 | W19 | Service supervision | [x] | [x] | [x] | [ ] | systemd unit checked statically; not installed |
 | W21 | Version and build stamp | [x] | [x] | [x] | [x] | Live `/health`: version 0.9.0, build `dev` |
 | W22 | Deploy and rollback procedure | [x] | [x] | [x] | [ ] | `docs/ops.md` §5b; rehearsal blocked without Docker |
@@ -651,6 +651,7 @@ Every gate tick needs a row here. Short rows. Command, result, date.
 | 2026-12-15 | W23 | D | `replication-check.ps1` on a promoted standby, then on a fresh one | exit 1 `DEGRADED` (not in recovery), then exit 0 `HEALTHY: streaming` |
 | 2026-12-15 | §10.2 | D | admin API assign, second consume, receipt verify, expire | assign 200; second consume 410; published-key verify PASS, forged rejected; expire 200 -> reporter 410 |
 | 2026-12-15 | §10.3 | D | `curl /metrics`, `/docs` on the fresh install | 404 without the token, 404 for docs |
+| 2026-12-15 | W18 | D | shipped `deploy/Caddyfile` via Caddy 2.9.1 on :8080/:8443 | HTTPS 200, HTTP 308 redirect, HSTS/nosniff/referrer-policy present, no `Server` header |
 | — | — | — | — | — |
 
 ---
@@ -682,7 +683,7 @@ Tick only when the evidence row exists. No exceptions.
 ### 10.3 Deploy
 
 - [x] Fresh host starts from the README or `docker compose up`. (README path only: fresh venv + fresh database; the container path is untested)
-- [ ] HTTPS works. HTTP redirects. HSTS present. (Blocked: no Docker and no TLS run on this host)
+- [x] HTTPS works. HTTP redirects. HSTS present. (Shipped Caddyfile, localhost + internal CA; no public certificate issued here)
 - [x] `/health` reports the version and the build stamp.
 - [x] `/metrics` returns 404 without the token, and data with it.
 - [x] `/docs` is closed in production. (404)
