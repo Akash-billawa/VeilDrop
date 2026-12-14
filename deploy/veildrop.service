@@ -1,0 +1,43 @@
+# systemd unit for a bare-metal or VM install (no container).
+#
+#   sudo useradd --system --home /opt/veildrop --shell /usr/sbin/nologin veildrop
+#   sudo mkdir -p /opt/veildrop && sudo chown veildrop:veildrop /opt/veildrop
+#   # deploy the repo to /opt/veildrop, create the venv, write backend/.env
+#   sudo cp deploy/veildrop.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now veildrop
+#
+# One worker on purpose: request counters are per process (docs/ops.md §3).
+
+[Unit]
+Description=VeilDrop API and SPA
+Documentation=file:///opt/veildrop/docs/ops.md
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=veildrop
+Group=veildrop
+WorkingDirectory=/opt/veildrop/backend
+EnvironmentFile=/opt/veildrop/backend/.env
+ExecStart=/opt/veildrop/.venv/bin/uvicorn app.main:app \
+    --host 127.0.0.1 --port 8000 \
+    --proxy-headers --timeout-graceful-shutdown 20
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+# Hardening. The app only writes evidence blobs and the receipt keypair.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ReadWritePaths=/opt/veildrop/backend/data /opt/veildrop/backend/config
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

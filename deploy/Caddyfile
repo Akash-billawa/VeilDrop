@@ -1,0 +1,27 @@
+# Caddy in front of VeilDrop.
+#
+# A real domain gets a real certificate from Let's Encrypt with no extra work:
+# point an A/AAAA record at the host and set VEILDROP_DOMAIN to that name.
+# "localhost" is served from Caddy's internal CA (browser warning expected).
+#
+# The app must run with VEILDROP_TRUST_PROXY=1 so rate limiting sees the real
+# client address in X-Forwarded-For.
+
+{$VEILDROP_DOMAIN:localhost} {
+	encode zstd gzip
+
+	# Health and readiness are useful from outside, but keep the API private.
+	reverse_proxy app:8000
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}
