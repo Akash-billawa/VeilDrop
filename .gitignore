@@ -44,8 +44,29 @@ Thumbs.db
 .idea/
 .vscode/
 
-# Agent scratch state
+# Agent scratch state and editor tooling config. These are personal to a
+# workstation, not part of the product. Keep them on disk; do not commit them.
 .memory.jsonl
+.claude/
+.gemini/
+.kiro/
+.windsurf/
+.featureforge/
+.freebuff/
+.mcp.json
+opencode.json
+GEMINI.md
+AGENTS.md
+.ignore
+
+# Optional local CLI helpers with no shipped build step (no source file uses
+# shadcn; the frontend is plain JS served as-is).
+package.json
+package-lock.json
+node_modules/
+
+# Screen-mirroring tool bundle used during device testing.
+scrcpy-win64-*/
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 graft/
