@@ -259,6 +259,23 @@ def main() -> int:
                 ("report fields rendered", len(ipage.query_selector_all(".report-field")) >= 3)
             )
             checks.append(("no raw JSON in the report", '{"category"' not in text))
+            ipage.evaluate("window.VeilUI.toast('Toast overlap check', 'info')")
+            ipage.wait_for_timeout(300)
+            toast_clear = ipage.evaluate(
+                """() => {
+                  const t = document.querySelector('.toast');
+                  const c = document.querySelector('.context-panel');
+                  if (!t || !c) return false;
+                  const a = t.getBoundingClientRect(), b = c.getBoundingClientRect();
+                  return !(a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top);
+                }"""
+            )
+            checks.append(("toast clears the context panel", bool(toast_clear)))
+            ipage.keyboard.press("Escape")
+            ipage.wait_for_timeout(400)
+            checks.append(
+                ("Escape dismisses the toast", ipage.evaluate("document.querySelectorAll('.toast-root .toast').length") == 0)
+            )
             checks.append(
                 (
                     "read-only note shown",
