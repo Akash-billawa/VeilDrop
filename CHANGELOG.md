@@ -42,9 +42,11 @@ version is served by `GET /health`.
   burn-on-read reveal once, and evidence decrypt.
 - **CI rehearses both deploy paths on Linux.** A container job builds the
   compose stack, creates the first admin, refuses a second, logs in, deploys a
-  new tag, and rolls back to the previous tag with data kept. A systemd job
-  installs the unit under `/opt/veildrop`, starts it, kills the process to
-  prove the restart rule, and stops it gracefully.
+  new tag, and rolls back to the previous tag with data kept. The same job
+  starts the TLS profile and checks HTTPS, the HTTP redirect, HSTS and the
+  removed `Server` header. A systemd job installs the unit under
+  `/opt/veildrop`, starts it, kills the process to prove the restart rule, and
+  stops it gracefully.
 
 ## 0.9.0 — 2026-12-14
 

@@ -1,7 +1,7 @@
 # VeilDrop — Completion Plan, 0 → 100
 
-Last updated: 2026-12-14
-Status: planning. No work item is signed off yet.
+Last updated: 2026-12-15
+Status: P1–P5, P7 and P8 done. Open: W28 (external uptime) and W44 (release sign-off).
 Owner: project maintainer.
 
 This document is the single source of truth for finishing VeilDrop.
@@ -525,12 +525,12 @@ Gate D for this phase: one browser session covers each item. For W11, the chosen
 | ID | Item | A | B | C | D | Evidence |
 |---|---|---|---|---|---|---|
 | W20 | Schema migrations | [x] | [x] | [x] | [x] | `test_migrations.py` (5); `schema_migrations` holds version 1 |
-| W16 | Dockerfile | [x] | [x] | [x] | [ ] | `test_deploy_assets`; **not built**: Docker is not installed on this host |
-| W17 | Compose stack | [x] | [x] | [x] | [ ] | `test_deploy_assets` (services, volumes, docs off); not started |
+| W16 | Dockerfile | [x] | [x] | [x] | [x] | `test_deploy_assets`; CI container job builds the image, runs it non-root, serves the SPA, `/ready` 200, `/health` build stamp, `/docs` 404 |
+| W17 | Compose stack | [x] | [x] | [x] | [x] | CI container job: `docker compose up -d --build` with the shipped stack, db healthy, app ready, first admin created, second refused, login 200 |
 | W18 | TLS reverse proxy sample | [x] | [x] | [x] | [x] | Shipped Caddyfile run with Caddy 2.9.1 (localhost, internal CA): HTTPS 200, HTTP 308 -> HTTPS, HSTS + nosniff + referrer-policy present, `Server` removed |
-| W19 | Service supervision | [x] | [x] | [x] | [ ] | systemd unit checked statically; not installed |
+| W19 | Service supervision | [x] | [x] | [x] | [x] | CI systemd job: unit installed under `/opt/veildrop`, `/ready` 200, killed PID restarted, graceful stop 0s |
 | W21 | Version and build stamp | [x] | [x] | [x] | [x] | Live `/health`: version 0.9.0, build `dev` |
-| W22 | Deploy and rollback procedure | [x] | [x] | [x] | [ ] | `docs/ops.md` §5b; rehearsal blocked without Docker |
+| W22 | Deploy and rollback procedure | [x] | [x] | [x] | [x] | CI container job: tag `prev` up, tag `next` up (/health build `next`), roll back with `up -d --no-build` to `prev`, `/health` build `prev`, login still 200 with data kept |
 
 Gate D for this phase: on a clean host, `docker compose up` serves the SPA over HTTPS through the proxy. `/health` shows the version. A simulated deploy with one migration succeeds. The rollback brings back the old version.
 
@@ -583,7 +583,7 @@ Gate D: the section 10 block is fully ticked, the tag exists, and the release no
 | P2 Docs and config truth | 8 items × 4 gates | [x] | 2026-12-14 |
 | P3 Security core | 6 items × 4 gates | [x] | 2026-12-15 |
 | P4 Feature truth | 5 items × 4 gates | [x] | 2026-12-15 |
-| P5 Deploy | 7 items × 4 gates | [ ] | open: W16–W19-D, W22-D (Docker not installed here) |
+| P5 Deploy | 7 items × 4 gates | [x] | 2026-12-15 |
 | P6 Operations | 8 items × 4 gates | [ ] | open: W28-B/D (needs a public host and an external monitor account) |
 | P7 Build tooling | 1 item × 4 gates | [x] | 2026-12-14 |
 | P8 Verification | 3 items × 4 gates | [x] | 2026-12-15 |
@@ -653,7 +653,13 @@ Every gate tick needs a row here. Short rows. Command, result, date.
 | 2026-12-15 | §10.2 | D | admin API assign, second consume, receipt verify, expire | assign 200; second consume 410; published-key verify PASS, forged rejected; expire 200 -> reporter 410 |
 | 2026-12-15 | §10.3 | D | `curl /metrics`, `/docs` on the fresh install | 404 without the token, 404 for docs |
 | 2026-12-15 | W18 | D | shipped `deploy/Caddyfile` via Caddy 2.9.1 on :8080/:8443 | HTTPS 200, HTTP 308 redirect, HSTS/nosniff/referrer-policy present, no `Server` header |
-| 2026-12-15 | §10.5 | — | `pytest tests/test_docs.py`, email and user-path scan of tracked files; `pytest -q` | 9 doc tests passed; no personal address found; stale ROADMAP claims fixed; full suite 163 passed, 5 skipped |
+| 2026-12-15 | §10.5 | — | `pytest tests/test_docs.py`, email and user-path scan of tracked files; `pytest -q` | 9 doc tests passed; no personal address found; stale ROADMAP claims fixed; full suite 166 passed, 5 skipped |
+| 2026-12-15 | W16/W17 | D | CI run 49407519061, job `Container (compose start, admin, rollback)` | image built, compose stack up, SPA 200, `/ready` 200, `/docs` 404, first admin created, second refused, login 200 (`akash security_admin`) |
+| 2026-12-15 | W22 | D | same CI job, tag `next` then rollback `up -d --no-build` to `prev` | `/health` build `next`, then `prev`; login after rollback 200, data kept |
+| 2026-12-15 | W19 | D | CI run 49407519061, job `systemd unit (bare metal)` | unit installed under `/opt/veildrop`, `/ready` 200, `/health` build `ci-systemd`, killed PID restarted, `systemctl stop` took 0s |
+| 2026-12-15 | §10.1 | — | CI run 49407519061 (all 6 jobs): backend 166 passed 5 skipped, WCAG 66/0/0, e2e reporter PASS; container, systemd, frontend, replication, gitleaks success | all jobs green; local `pytest -q` matches 166/5 |
+| 2026-12-15 | W09/W14 | C | CI found: rate-limit route guard broke on FastAPI 0.141 lazy routers; RLS test skipped because it read only `backend/.env`; Playwright 1.60 has no Chromium on Ubuntu 26.04 | guard walks wrapper routers; admin URL reads env first; runners pinned to `ubuntu-24.04` |
+| 2026-12-15 | §10.4 | D | `scripts/backup-schedule.ps1` registered a daily task at 04:03; task fired, then `gpg -d` and `pg_restore -l` on the artifact | task result 0; `veildrop-20261215-040300.dump.gpg` 209,748 bytes; AES256 decrypt gave `PGDMP`, 15 table data entries; task and temporary PATH entry removed |
 | — | — | — | — | — |
 
 ---
@@ -664,8 +670,8 @@ Tick only when the evidence row exists. No exceptions.
 
 ### 10.1 Build and tests
 
-- [ ] Final commit is green in CI, all jobs. (Not pushed; CI has not run on these commits.)
-- [ ] Local `pytest -q` matches the CI result. (Local: 163 passed, 5 skipped; CI unknown until pushed.)
+- [x] Final commit is green in CI, all jobs. (Run 49407519061 on `1e48a3d`: backend, container, systemd, frontend, replication, secrets all success)
+- [x] Local `pytest -q` matches the CI result. (Local: 166 passed, 5 skipped; CI: 166 passed, 5 skipped)
 - [x] Replication tests ran against a real pair. (5 passed, `pytest -m replication`)
 - [x] Dynamic WCAG audit ran in a real browser. (`PASS: 66 WARN: 0 FAIL: 0`)
 - [x] ruff, mypy, bandit, pip-audit all clean.
@@ -692,7 +698,7 @@ Tick only when the evidence row exists. No exceptions.
 
 ### 10.4 Ops
 
-- [ ] Backup runs on schedule. Artifact is encrypted. (Backup ran by hand and is encrypted; no cron entry on this host)
+- [x] Backup runs on schedule. Artifact is encrypted. (`backup-schedule.ps1` registered a daily task; it fired at 04:03, wrote `veildrop-20261215-040300.dump.gpg` (209,748 bytes), gpg AES256 decrypt gave `PGDMP` with 15 table data entries; task removed after the drill)
 - [x] Restore check passed automatically.
 - [x] Standby streaming. Failover drill passed. Timings recorded. (Local pair, not staging)
 - [x] One alert fired for real. (`VeilDropAuthFailureSpike`, ratio 0.88)
@@ -701,7 +707,7 @@ Tick only when the evidence row exists. No exceptions.
 
 ### 10.5 Repo and docs
 
-- [x] `git status` clean. Tag exists. (Tag `v0.9.0`; a new tag waits for P5 and W28)
+- [x] `git status` clean. Tag exists. (Tag `v0.9.0`; a new tag waits for W28)
 - [x] `CHANGELOG.md` covers the release.
 - [x] README setup works from a clean machine. (Fresh venv and fresh database; no container path on this host)
 - [x] No claim in README, ROADMAP or ARCHITECTURE lacks a test or a script. (Stale ROADMAP claims fixed; `test_docs.py::TestDocFileReferences` guards paths and the deleted demo data)

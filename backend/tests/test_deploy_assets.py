@@ -96,6 +96,7 @@ class TestCIRehearsals:
         assert "docker compose up -d --build" in steps
         assert "create_admin.py" in steps
         assert "--no-build" in steps, "rollback step must reuse the previous tag"
+        assert "--profile tls" in steps, "the TLS profile must be started and checked"
 
     def test_ci_runs_the_systemd_unit_on_linux(self) -> None:
         steps = self._runs("systemd")

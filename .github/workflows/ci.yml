@@ -243,11 +243,28 @@ jobs:
           print("login after rollback OK:", data["username"], data["role"])
           PY
 
+      - name: Serve the stack through the shipped Caddyfile
+        run: |
+          docker compose --profile tls up -d
+          for i in $(seq 1 60); do
+            curl -kfsS https://localhost/health >/dev/null 2>&1 && break
+            sleep 2
+          done
+          curl -kfsS https://localhost/health
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost/health)" = 308
+          headers=$(curl -kfsS -D - -o /dev/null https://localhost/health)
+          echo "$headers" | grep -qi "strict-transport-security"
+          echo "$headers" | grep -qi "x-content-type-options"
+          if echo "$headers" | grep -qi "^server:"; then
+            echo "Caddy must remove the Server header"
+            exit 1
+          fi
+
       - name: Show container logs on failure and tear down
         if: always()
         run: |
           docker compose logs app --tail 100 || true
-          docker compose down -v || true
+          docker compose --profile tls down -v || true
 
   systemd:
     name: systemd unit (bare metal)
