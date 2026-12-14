@@ -22,6 +22,7 @@ version is served by `GET /health`.
   `/#/investigator/login`. A docs test now fails if the wrong hash returns.
 - **`scripts/replica.ps1` works on PostgreSQL 17.** `pg_basebackup -d <db>`
   failed with "missing \"=\" after ..."; it now passes `dbname=<db>`.
+- **The startup log reports the real version.** It printed `v0.1.0` while `/health` reported the package version. A test now guards the line.
 - **Read-only investigators no longer see a message composer.** The
   investigator console showed the composer to every assigned user, and the
   send failed with 403. The composer is now hidden for `read` assignments and
@@ -36,6 +37,11 @@ version is served by `GET /health`.
 - `frontend/tests/e2e-investigator.py` drives the full investigator walk in a
   real browser: login, assign, unlock, read-only note, write grant, send,
   burn-on-read reveal once, and evidence decrypt.
+- **CI rehearses both deploy paths on Linux.** A container job builds the
+  compose stack, creates the first admin, refuses a second, logs in, deploys a
+  new tag, and rolls back to the previous tag with data kept. A systemd job
+  installs the unit under `/opt/veildrop`, starts it, kills the process to
+  prove the restart rule, and stops it gracefully.
 
 ## 0.9.0 — 2026-12-14
 
