@@ -3,6 +3,25 @@
 All notable changes to VeilDrop. Versions follow semantic versioning; the
 version is served by `GET /health`.
 
+## Unreleased
+
+### Fixed
+
+- **Read-only investigators no longer see a message composer.** The
+  investigator console showed the composer to every assigned user, and the
+  send failed with 403. The composer is now hidden for `read` assignments and
+  a short note says why.
+
+### Added
+
+- **Investigators can decrypt evidence in the browser.** After unlocking the
+  conversation with the reporter's recovery secret, the evidence dialog
+  enables "Decrypt & view" and saves the plaintext file. The sealed ciphertext
+  copy is still available.
+- `frontend/tests/e2e-investigator.py` drives the full investigator walk in a
+  real browser: login, assign, unlock, read-only note, write grant, send,
+  burn-on-read reveal once, and evidence decrypt.
+
 ## 0.9.0 — 2026-12-14
 
 Release candidate for the production-readiness pass. The security and deploy

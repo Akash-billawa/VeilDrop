@@ -515,7 +515,7 @@ Gate D for this phase: a forged receipt is rejected. The admin bootstrap refuses
 | W12 | Demo data out of production | [x] | [x] | [x] | [x] | `mock-data.js` deleted; dynamic WCAG run after removal: 66/0/0 |
 | W13 | Contact form: wire it or label it | [x] | [x] | [x] | [x] | Browser: form opens a prefilled mailto; no-address path shows the report link |
 | W14 | Split liveness and readiness | [x] | [x] | [x] | [x] | Live `/ready` 200 with `database: up`; 503 path covered in code |
-| W15 | Evidence upload end to end | [x] | [x] | [x] | [ ] | API round trip 4096 bytes identical; browser wizard attached `probe.txt` and the case was created. Download and decrypt from the case view not driven |
+| W15 | Evidence upload end to end | [x] | [x] | [x] | [x] | API round trip 4096 bytes identical; browser upload, reporter decrypt and investigator decrypt all match the uploaded bytes (`e2e-report.py`, `e2e-investigator.py` 16/16) |
 
 Gate D for this phase: one browser session covers each item. For W11, the chosen path is either seen working with a real authenticator, or every claim is gone from the site and the docs.
 
@@ -561,7 +561,7 @@ Gate D: edit one JS file, run the command, reload the page in a browser. The ass
 | ID | Item | A | B | C | D | Evidence |
 |---|---|---|---|---|---|---|
 | W41 | Fresh install from a clean machine | [ ] | [ ] | [ ] | [ ] | Needs a clean host or container |
-| W42 | Full browser run | [x] | [x] | [x] | [ ] | Reporter flow driven by `frontend/tests/e2e-report.py`: case `VEIL-32E2F91C709C`, credentials page, receipt signed. Investigator, assign, burn not driven |
+| W42 | Full browser run | [x] | [x] | [x] | [x] | Reporter: `e2e-report.py`, case `VEIL-32E2F91C709C`, receipt signed. Investigator: `e2e-investigator.py` 16/16, case `VEIL-F60975A91EF7` — login, assign, read-only note, write grant, send, burn-on-read reveal once, evidence decrypt |
 | W43 | Restore and failover drill on staging | [ ] | [ ] | [ ] | [ ] | Restore drill done; failover needs a primary + standby pair |
 
 Gate D for this phase: the three runs are recorded with steps, results and timings. A stranger can repeat them from the records.
@@ -581,7 +581,7 @@ Gate D: the section 10 block is fully ticked, the tag exists, and the release no
 | P1 Clean baseline | 5 items × 4 gates | [x] | 2026-12-14 |
 | P2 Docs and config truth | 8 items × 4 gates | [x] | 2026-12-14 |
 | P3 Security core | 6 items × 4 gates | [ ] | open: W06-D (gitleaks not run here), W09-D (no proxy here) |
-| P4 Feature truth | 5 items × 4 gates | [ ] | open: W15-D (browser file upload not driven) |
+| P4 Feature truth | 5 items × 4 gates | [x] | 2026-12-15 |
 | P5 Deploy | 7 items × 4 gates | [ ] | open: W16–W19-D, W22-D (Docker not installed here) |
 | P6 Operations | 8 items × 4 gates | [ ] | open: W25-D, W26-B/D, W27-B/D, W28-B/D |
 | P7 Build tooling | 1 item × 4 gates | [x] | 2026-12-14 |
@@ -637,6 +637,8 @@ Every gate tick needs a row here. Short rows. Command, result, date.
 | 2026-12-14 | All | C | ruff, ruff format, mypy, bandit, pytest | clean; `155 passed, 5 skipped` |
 | 2026-12-14 | All | C | `node --check`, crypto tests, WCAG static, SRI check | pass, `9 checks`, `PASS` |
 | 2026-12-14 | W42 | B/D | `frontend/tests/e2e-report.py --url :8013` | case `VEIL-32E2F91C709C`, PASS: filed, credentials shown, receipt signed |
+| 2026-12-15 | W15/W42 | B/D | `frontend/tests/e2e-investigator.py --url :8014` | case `VEIL-F60975A91EF7`, 16/16 PASS: unlock, decrypt, read-only note, write grant, send, burn reveal once, evidence decrypt 18 bytes identical |
+| 2026-12-15 | W15 | C | Bug found by the walk: read-only investigator saw an enabled composer that failed with 403 | composer hidden for `read`, read-only note shown; investigator evidence decrypt wired; SRI refreshed |
 | — | — | — | — | — |
 
 ---
