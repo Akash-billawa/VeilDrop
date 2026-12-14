@@ -1,0 +1,22 @@
+# Prometheus for VeilDrop.
+#   docker compose --profile monitoring up -d prometheus
+# Metrics are token gated; the token is read from a file so it never sits in
+# this config. Create it once:
+#   cp deploy/prometheus/metrics-token.example deploy/prometheus/metrics-token
+# then put the same value in VEILDROP_METRICS_TOKEN in .env.
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alerting.rules.yml
+
+scrape_configs:
+  - job_name: veildrop
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/metrics-token
+    static_configs:
+      - targets: ["app:8000"]

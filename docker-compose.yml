@@ -1,0 +1,90 @@
+# VeilDrop local and small-deployment stack.
+#
+#   cp deploy/env.example .env      # then fill in the values
+#   docker compose up -d --build    # app on http://127.0.0.1:8000
+#   docker compose --profile tls up -d   # add Caddy on 80/443 with TLS
+#
+# The app runs one worker on purpose: request counters live in process memory
+# (see docs/ops.md §3). Scale out only after moving the counters to
+# prometheus_client's multiprocess mode.
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: veildrop
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: veildrop
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U veildrop -d veildrop"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  app:
+    build: .
+    # Tag each build (VEILDROP_TAG=<git sha>) so a rollback is one variable change.
+    image: veildrop-app:${VEILDROP_TAG:-local}
+    environment:
+      VEILDROP_DATABASE_URL: postgresql://veildrop:${POSTGRES_PASSWORD}@db:5432/veildrop
+      VEILDROP_HOST: 0.0.0.0
+      VEILDROP_PORT: "8000"
+      VEILDROP_SESSION_SECRET: ${VEILDROP_SESSION_SECRET:?set VEILDROP_SESSION_SECRET in .env}
+      VEILDROP_CONTACT_EMAIL: ${VEILDROP_CONTACT_EMAIL:-}
+      VEILDROP_METRICS_TOKEN: ${VEILDROP_METRICS_TOKEN:-}
+      VEILDROP_BUILD: ${VEILDROP_BUILD:-local}
+      VEILDROP_LOG_FORMAT: ${VEILDROP_LOG_FORMAT:-json}
+      VEILDROP_CORS_ORIGINS: ${VEILDROP_CORS_ORIGINS:-}
+      VEILDROP_TRUST_PROXY: ${VEILDROP_TRUST_PROXY:-0}
+      VEILDROP_DOCS_ENABLED: "0"
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    volumes:
+      - app-data:/app/data
+      - receipt-keys:/app/config
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    profiles: ["tls"]
+    environment:
+      VEILDROP_DOMAIN: ${VEILDROP_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    profiles: ["monitoring"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./deploy/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  db-data:
+  app-data:
+  receipt-keys:
+  caddy-data:
+  caddy-config:
+  prometheus-data:
