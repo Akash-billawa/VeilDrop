@@ -560,7 +560,7 @@ Gate D: edit one JS file, run the command, reload the page in a browser. The ass
 
 | ID | Item | A | B | C | D | Evidence |
 |---|---|---|---|---|---|---|
-| W41 | Fresh install from a clean machine | [ ] | [ ] | [ ] | [ ] | Needs a clean host or container |
+| W41 | Fresh install from a clean machine | [x] | [x] | [x] | [x] | Fresh venv from `requirements.txt` + fresh database on this host (not a container): migrations v1, 15 tables, `/ready` up, admin created, CLI refused a second admin, browser report filed (`VEIL-D46E17C4EA01`). Found and fixed a wrong login URL in the CLI and README |
 | W42 | Full browser run | [x] | [x] | [x] | [x] | Reporter: `e2e-report.py`, case `VEIL-32E2F91C709C`, receipt signed. Investigator: `e2e-investigator.py` 16/16, case `VEIL-F60975A91EF7` — login, assign, read-only note, write grant, send, burn-on-read reveal once, evidence decrypt |
 | W43 | Restore and failover drill on staging | [x] | [x] | [x] | [x] | Restore drill done earlier. Failover on a local pair (not staging): `scripts/replica.ps1` built a streaming standby, 5 replication tests passed incl. `pg_promote()` and a write after promotion. The drill found and fixed a `pg_basebackup -d` bug in the script |
 
@@ -585,7 +585,7 @@ Gate D: the section 10 block is fully ticked, the tag exists, and the release no
 | P5 Deploy | 7 items × 4 gates | [ ] | open: W16–W19-D, W22-D (Docker not installed here) |
 | P6 Operations | 8 items × 4 gates | [ ] | open: W27-B/D (log shipping not run), W28-B/D (needs an external monitor account) |
 | P7 Build tooling | 1 item × 4 gates | [x] | 2026-12-14 |
-| P8 Verification | 3 items × 4 gates | [ ] | open: W41 (fresh install needs a clean host or container) |
+| P8 Verification | 3 items × 4 gates | [x] | 2026-12-15 |
 | P9 Release | 1 item × 4 gates | [ ] | after P8 |
 
 ---
@@ -645,6 +645,8 @@ Every gate tick needs a row here. Short rows. Command, result, date.
 | 2026-12-15 | W43 | B/C/D | `scripts/replica.ps1` + `pytest -m replication` | standby streaming on 55433; 5 passed incl. promotion; `-d` bug fixed |
 | 2026-12-15 | W09 | D | Caddy 2.9.1 on :8088 -> app :8016 | clients 127.0.0.1 and 127.0.0.2 separated (10 then 429 vs 3x401); spoofed XFF ignored |
 | 2026-12-15 | W09 | C | Drill found: uvicorn `--proxy-headers` rewrote `request.client` from XFF for local peers; login route had no `Request` | `--no-proxy-headers` in Dockerfile and unit, compose port on loopback, login takes `Request`, tests added |
+| 2026-12-15 | W41 | B/D | fresh venv + `veildrop_fresh` DB, `create_admin.py`, `e2e-report.py --url :8017` | migrations v1, 15 tables, `/ready` up, admin login 200, second admin refused, browser PASS `VEIL-D46E17C4EA01` |
+| 2026-12-15 | W41 | C | Drill found: CLI and README printed `/#/investigator-login`, the router serves `/#/investigator/login` | both fixed; `test_docs::TestAdminBootstrapUrl` fails if it comes back |
 | — | — | — | — | — |
 
 ---

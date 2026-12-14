@@ -49,7 +49,7 @@ async def _main(args: argparse.Namespace) -> int:
         await close_pool()
 
     print(f"Created security_admin '{args.username}' (id {result['investigator_id']}).")
-    print("Sign in at /#/investigator-login. Store the password in a password manager.")
+    print("Sign in at /#/investigator/login. Store the password in a password manager.")
     return 0
 
 

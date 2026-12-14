@@ -71,7 +71,7 @@ The app is available at `http://127.0.0.1:8000`.
 
 ### Investigator Flow
 
-1. Sign in at `/#/investigator-login` with the Argon2id credentials an admin created
+1. Sign in at `/#/investigator/login` with the Argon2id credentials an admin created
 2. An admin assigns cases via `POST /api/v1/admin/assignments`
 3. Enter your Recovery Secret to derive decryption keys and read encrypted messages
 
