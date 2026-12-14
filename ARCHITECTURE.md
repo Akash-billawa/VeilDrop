@@ -464,6 +464,10 @@ Request → Authentication → Role Check → Case Assignment → Permission →
 
 **Administrative privilege does not grant cryptographic access to decrypt cases.** The admin can assign an envelope to an investigator who has the corresponding private key, but cannot decrypt without the investigator's private key.
 
+### Admin Envelope Fallback
+
+When a `security_admin` views a case without a direct envelope assignment, the system falls back to the reporter envelope (`reporter-{case_id}`). This allows admins to inspect case metadata (status, messages, evidence records) without requiring a personal HPKE envelope. The fallback is server-side only — the admin still cannot decrypt content without the reporter's recovery secret.
+
 ### Authorization Flow
 
 ```python
@@ -555,6 +559,21 @@ COMMIT;
 ### Atomicity
 
 The `SELECT FOR UPDATE` within a transaction ensures that concurrent requests cannot both consume the same message. Exactly one request succeeds; all others receive `410 Gone`.
+
+### Admin Bypass
+
+`security_admin` can view all cases (including unassigned ones) without a direct envelope assignment. When viewing a case where no investigator envelope exists, the admin endpoint falls back to the reporter envelope (`reporter-{case_id}`), allowing case inspection without cryptographic access to decrypt content.
+
+### Investigator Consume
+
+Investigators can consume burn-on-read messages via `POST /api/v1/investigator/cases/{case_id}/messages/{message_id}/consume`. The endpoint is resilient: if the message was already consumed or not marked burn-on-read, it returns `410 Gone` rather than exposing the ciphertext.
+
+### Frontend Flow
+
+1. Burn-on-read messages display as sealed cards with a "Reveal message" button
+2. On reveal, the client decrypts locally using the case DEK (derived from the recovery secret)
+3. The plaintext is displayed once; the consume endpoint is called best-effort
+4. After consumption, the message is marked `consumed_at` server-side and is no longer retrievable
 
 ### Limitation
 

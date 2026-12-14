@@ -2,7 +2,7 @@
 
 **Post-Quantum-Ready Zero-Knowledge Anonymous Reporting & Secure Evidence Exchange Platform**
 
-Last updated: 2026-08-16
+Last updated: 2026-08-19
 
 ---
 
@@ -83,6 +83,7 @@ VeilDrop lets anonymous reporters submit sensitive reports and evidence that are
 - **Fixed intermittent 500 on case creation (root cause of "Vault unavailable — demo case"):** `backend/app/middleware/rate_limit.py` `_cleanup` ran `DELETE FROM rate_limit_buckets WHERE window_start < now() - $1` with an untyped Python `timedelta` param; Postgres inferred `now() - $1` as `timestamptz - timestamptz = interval`, then `timestamptz < interval` threw `UndefinedFunctionError` → 500. Since cleanup runs once per 60 s, the **first rate-limited request in every minute window** 500'd, so live reporter submissions intermittently fell back to the client-side demo case (`VEIL-77D913D6E815`). Fixed with explicit `$1::interval` cast; verified by hammering the endpoint across three consecutive 60 s windows (all 200, no errors) and the full live loop (reporter create → admin login/assign → investigator list). Note: `rate_limit_case_per_min` default is 5/min per IP; a 429 also triggers the demo fallback.
 - **Admin case list + "Assign to me" for security_admin:** Added `GET /api/v1/admin/cases` endpoint (returns all cases with `is_assigned` / `permission` / `assignment_count` per investigator); added `list_all_cases()` in `case.py` service. Investigator UI (`investigator.js`) now fetches all cases for `security_admin` instead of only assigned ones, adds an **"Unassigned" tab**, and shows an **"Assign to me"** button on unassigned rows (wired to `POST /api/v1/admin/assignments`). Regenerated investigator.js SRI hash (`v=13`).
 - **Investigator decryption + message composer (full E2E loop):** On assignment, the admin endpoint now **auto-copies the reporter's wrapped DEK** into an investigator envelope (same algorithm, same wrapped key — demo shortcut for key distribution). Investigator conversation tab now shows a **recovery-secret unlock input** that derives KEK → unwraps DEK → decrypts all messages client-side (via `C.deriveKek` / `C.unwrapDek` / `C.decryptObject`). Once unlocked, the **message composer** encrypts replies client-side (AES-256-GCM via `C.encryptObject`) and POSTs them as Form data. Burn-on-read messages can be revealed and consumed in-browser. Investigator `POST /cases/{id}/messages` endpoint changed from query params to **Form body** (consistent with reporter endpoint). Regenerated investigator.js SRI hash (`v=15`). Full E2E verified: reporter submit → admin assign (auto-envelope) → investigator unlock + decrypt → investigator reply → reporter sees both messages.
+- **Burn-on-read full loop (admin bypass + consume resilience):** `security_admin` can now view any case (including unassigned) by falling back to the reporter envelope (`reporter-{case_id}`) when no investigator envelope exists. Investigator burn-on-read flow: sealed card → "Reveal message" → client decrypt → best-effort consume POST → `consumed_at` set server-side. Consume endpoint returns `410 Gone` if already consumed or not burn-flagged. Added `VeilCrypto` alias in `investigator.js` for crypto API access. Regenerated investigator.js SRI hash (`v=16`).
 
 ### Verification suites (all green unless noted)
 | Suite | Result |
