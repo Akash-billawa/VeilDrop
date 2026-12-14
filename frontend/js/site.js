@@ -15,7 +15,20 @@
     { href: "#/contact", label: "Contact" },
   ];
 
-  const CONTACT_EMAIL = "poojaryakash55@gmail.com";
+  /* The contact address is deployment data, not source code. It arrives from
+     GET /api/v1/config (window.VeilConfig) so each install publishes its own. */
+  function contactEmail() {
+    const cfg = global.VeilConfig;
+    return (cfg && typeof cfg.contactEmail === "string") ? cfg.contactEmail.trim() : "";
+  }
+
+  function contactButton(subject) {
+    const email = contactEmail();
+    if (!email) {
+      return `<p class="form-note">No contact address is set for this deployment. Use the <a href="#/submit">encrypted report form</a> for anything sensitive.</p>`;
+    }
+    return `<a class="btn btn-ghost" href="mailto:${U.esc(email)}?subject=${encodeURIComponent(subject)}">${U.icon("arrow")} ${U.esc(email)}</a>`;
+  }
 
   /* ---------------- shared shell ---------------- */
 
@@ -315,10 +328,23 @@
         U.toast("Please fix the highlighted fields and try again.", "error");
         return;
       }
-      form.reset();
       const note = root.querySelector("#contact-form-note");
-      if (note) note.textContent = "Thanks for reaching out — this demo doesn't send messages. For a real reply use the email links, or start a live encrypted report.";
-      U.toast("Message noted — thank you.", "success");
+      const email = contactEmail();
+      if (!email) {
+        if (note) note.textContent = "No contact address is set for this deployment, so this form cannot send. Use the encrypted report form instead.";
+        U.toast("No contact address is configured.", "error");
+        return;
+      }
+      const name = document.getElementById("cf-name").value.trim();
+      const from = document.getElementById("cf-email").value.trim();
+      const subject = document.getElementById("cf-subject").value.trim();
+      const message = document.getElementById("cf-message").value.trim();
+      const body = `${message}\n\n— ${name} <${from}>`;
+      window.location.href =
+        `mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      form.reset();
+      if (note) note.textContent = `Your email app should open with the message ready to send to ${email}. Nothing was sent from this page.`;
+      U.toast("Opening your email app…", "success");
     });
   }
 
@@ -868,13 +894,13 @@
 
   function renderContact(mount) {
     mount.innerHTML = shellHTML(`
-      ${pageHero("Contact", "I'd love to hear from you.", "Questions about deploying VeilDrop, feedback on the product, or press inquiries — reach out below.")}
+      ${pageHero("Contact", "Talk to the team.", "Questions about deploying VeilDrop, feedback on the product, or press inquiries — reach out below.")}
       <section class="section section-tinted">
         <div class="container">
           <div class="contact-grid">
             <div class="card card-pad" data-reveal>
               <h2>Send a message</h2>
-              <p class="contact-sub">This is a static demo — messages aren't transmitted anywhere. For anything sensitive, use a <a href="#/submit">live encrypted report</a> instead; email is not end-to-end encrypted.</p>
+              <p class="contact-sub">This form opens your email app with the message ready to send. Email is not end-to-end encrypted — for anything sensitive, use a <a href="#/submit">live encrypted report</a> instead.</p>
               <form id="contact-form" class="contact-form" novalidate>
                 <div class="field">
                   <label for="cf-name">Name <span class="req">*</span></label>
@@ -904,17 +930,17 @@
               <div class="card card-pad" data-reveal>
                 <h3>${U.icon("users")} Deployment</h3>
                 <p>Interested in running VeilDrop for your organization? I'm happy to walk through architecture, threat model, and rollout.</p>
-                <a class="btn btn-ghost" href="mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("VeilDrop deployment inquiry")}">${U.icon("arrow")} ${CONTACT_EMAIL}</a>
+                ${contactButton("VeilDrop deployment inquiry")}
               </div>
               <div class="card card-pad" data-reveal data-delay="80">
                 <h3>${U.icon("shield")} Security disclosures</h3>
                 <p>Found a vulnerability? Please follow responsible disclosure — describe the issue without exposing live data.</p>
-                <a class="btn btn-ghost" href="mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("Security disclosure")}">${U.icon("arrow")} ${CONTACT_EMAIL}</a>
+                ${contactButton("Security disclosure")}
               </div>
               <div class="card card-pad" data-reveal data-delay="160">
                 <h3>${U.icon("activity")} Press &amp; partners</h3>
                 <p>Media and partner inquiries are welcome. I'll respond to verified requests within a few business days.</p>
-                <a class="btn btn-ghost" href="mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("Press / partnership")}">${U.icon("arrow")} ${CONTACT_EMAIL}</a>
+                ${contactButton("Press / partnership")}
               </div>
             </div>
           </div>
@@ -961,7 +987,7 @@
 
   const api = {
     renderHome, renderAbout, renderSecurity, renderFeatures, renderFaq, renderContact,
-    CONTACT_EMAIL, runSelfCheck,
+    contactEmail, runSelfCheck,
   };
   if (global) global.VeilSite = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
