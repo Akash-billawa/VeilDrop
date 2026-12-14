@@ -9,8 +9,15 @@ useDefault = true
 description = "Public test vectors, docs and example env files"
 paths = [
   '''backend/tests/vectors/.*''',
+  # Published NIST AES-GCM test vectors.
+  '''backend/tests/test_spec_vectors\.py''',
   '''frontend/tests/.*''',
+  # Deleted demo data (fake placeholder values) that still lives in git history.
+  '''frontend/js/mock-data\.js''',
   '''docs/.*''',
   '''.*\.md''',
   '''backend/\.env\.example''',
 ]
+# A removed, test-only RLS probe password is still present in old commits.
+regexTarget = "match"
+regexes = ['''rls-probe-pass-9f4c2a''']
