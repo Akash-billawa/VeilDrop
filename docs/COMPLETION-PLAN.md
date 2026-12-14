@@ -661,6 +661,8 @@ Every gate tick needs a row here. Short rows. Command, result, date.
 | 2026-12-15 | W09/W14 | C | CI found: rate-limit route guard broke on FastAPI 0.141 lazy routers; RLS test skipped because it read only `backend/.env`; Playwright 1.60 has no Chromium on Ubuntu 26.04 | guard walks wrapper routers; admin URL reads env first; runners pinned to `ubuntu-24.04` |
 | 2026-12-15 | §10.4 | D | `scripts/backup-schedule.ps1` registered a daily task at 04:03; task fired, then `gpg -d` and `pg_restore -l` on the artifact | task result 0; `veildrop-20261215-040300.dump.gpg` 209,748 bytes; AES256 decrypt gave `PGDMP`, 15 table data entries; task and temporary PATH entry removed |
 | 2026-12-15 | W18/§7.7 | D | CI run 49410044902, container job with `--profile tls` | HTTPS 200 through the shipped Caddyfile, HTTP 308 redirect, HSTS + nosniff present, no `Server` header |
+| 2026-12-15 | W42 | D | `e2e-report.py --url :8018`; `e2e-investigator.py --url :8018` | reporter PASS, case `VEIL-F0C0592BD2F3`; investigator 16/16 PASS, case `VEIL-39AB3F0A5722` |
+| 2026-12-15 | W21 | D | uvicorn on :8019; `/health`, `/docs`, `/metrics`, startup log | version `0.9.0` in `/health` and the startup log; `/docs` 404; `/metrics` 404 without a token |
 | — | — | — | — | — |
 
 ---
