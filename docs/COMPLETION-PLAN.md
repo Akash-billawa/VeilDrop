@@ -515,7 +515,7 @@ Gate D for this phase: a forged receipt is rejected. The admin bootstrap refuses
 | W12 | Demo data out of production | [x] | [x] | [x] | [x] | `mock-data.js` deleted; dynamic WCAG run after removal: 66/0/0 |
 | W13 | Contact form: wire it or label it | [x] | [x] | [x] | [x] | Browser: form opens a prefilled mailto; no-address path shows the report link |
 | W14 | Split liveness and readiness | [x] | [x] | [x] | [x] | Live `/ready` 200 with `database: up`; 503 path covered in code |
-| W15 | Evidence upload end to end | [x] | [x] | [x] | [ ] | Live API round trip: 4096 bytes identical; browser file picker not driven |
+| W15 | Evidence upload end to end | [x] | [x] | [x] | [ ] | API round trip 4096 bytes identical; browser wizard attached `probe.txt` and the case was created. Download and decrypt from the case view not driven |
 
 Gate D for this phase: one browser session covers each item. For W11, the chosen path is either seen working with a real authenticator, or every claim is gone from the site and the docs.
 
@@ -561,7 +561,7 @@ Gate D: edit one JS file, run the command, reload the page in a browser. The ass
 | ID | Item | A | B | C | D | Evidence |
 |---|---|---|---|---|---|---|
 | W41 | Fresh install from a clean machine | [ ] | [ ] | [ ] | [ ] | Needs a clean host or container |
-| W42 | Full browser run | [ ] | [ ] | [ ] | [ ] | Contact page and API flows seen; report wizard and burn flow not driven |
+| W42 | Full browser run | [x] | [x] | [x] | [ ] | Reporter flow driven by `frontend/tests/e2e-report.py`: case `VEIL-32E2F91C709C`, credentials page, receipt signed. Investigator, assign, burn not driven |
 | W43 | Restore and failover drill on staging | [ ] | [ ] | [ ] | [ ] | Restore drill done; failover needs a primary + standby pair |
 
 Gate D for this phase: the three runs are recorded with steps, results and timings. A stranger can repeat them from the records.
@@ -636,6 +636,7 @@ Every gate tick needs a row here. Short rows. Command, result, date.
 | 2026-12-14 | W40 | D | `node scripts/refresh-sri.cjs` | rewrote index.html; `--check` then up to date |
 | 2026-12-14 | All | C | ruff, ruff format, mypy, bandit, pytest | clean; `155 passed, 5 skipped` |
 | 2026-12-14 | All | C | `node --check`, crypto tests, WCAG static, SRI check | pass, `9 checks`, `PASS` |
+| 2026-12-14 | W42 | B/D | `frontend/tests/e2e-report.py --url :8013` | case `VEIL-32E2F91C709C`, PASS: filed, credentials shown, receipt signed |
 | — | — | — | — | — |
 
 ---
