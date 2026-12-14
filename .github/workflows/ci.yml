@@ -139,3 +139,17 @@ jobs:
 
       - name: WCAG 2.2 AA static audit
         run: node frontend/tests/wcag-audit.cjs
+
+      - name: SRI hashes up to date
+        run: node scripts/refresh-sri.cjs --check
+
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

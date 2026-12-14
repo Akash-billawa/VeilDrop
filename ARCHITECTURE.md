@@ -58,7 +58,7 @@ VeilDrop cannot guarantee confidentiality when the endpoint (browser/OS) respons
 | **Network Interception** | End-to-end encrypted content + TLS. | Client encryption + TLS 1.3 |
 | **Cross-Case Access** | 403 Forbidden. | Authentication → Authorization → Assignment → RLS |
 | **Ciphertext Tampering** | AES-GCM authentication failure. | Authenticated encryption with AAD |
-| **Credential Phishing** | WebAuthn resists phishing. Passwords never stored plaintext. | Passkeys/WebAuthn primary; Argon2id fallback |
+| **Credential Phishing** | Passwords never stored plaintext; Argon2id hashing. Phishing-resistant WebAuthn is the target. | Argon2id login today; WebAuthn planned |
 | **XSS** | Cannot extract keys from non-extractable CryptoKey objects. | CSP + safe rendering + no eval |
 | **Long-term Quantum** | Protected by optional ML-KEM extension. | Versioned crypto provider abstraction |
 
@@ -82,8 +82,8 @@ VeilDrop cannot guarantee confidentiality when the endpoint (browser/OS) respons
 ### Investigator
 
 - Organizational account with role-based access.
-- **Primary authentication:** WebAuthn / Passkeys
-- **Controlled fallback:** Argon2id password hashing
+- **Shipped authentication:** Argon2id password hashing with server-side sessions
+- **Target primary (planned):** WebAuthn / Passkeys
 - Roles: `investigator`, `senior_investigator`, `security_admin`
 
 ---
@@ -94,7 +94,7 @@ VeilDrop cannot guarantee confidentiality when the endpoint (browser/OS) respons
 REPORTER BROWSER                          INVESTIGATOR BROWSER
      │                                          │
      │   Client Crypto Layer                    │  Client Crypto Layer
-     │   ├─ Generate Case DEK                   │  ├─ WebAuthn Authentication
+     │   ├─ Generate Case DEK                   │  ├─ Investigator Login
      │   ├─ AES-256-GCM Encrypt                 │  ├─ HPKE Envelope Decrypt
      │   ├─ HKDF Key Derivation                 │  ├─ AES-256-GCM Decrypt
      │   └─ HPKE Envelope Wrap                  │  └─ HKDF Key Derivation
@@ -410,7 +410,12 @@ An offline recovery package (downloadable file) is offered at case creation. Ser
 
 ## 11. Investigator Authentication
 
-### Primary: WebAuthn / Passkeys
+> **Status (2026-12):** the WebAuthn flow below is the target design, not shipped
+> code. Shipped today: Argon2id password login with server-side bearer sessions.
+> The `webauthn` dependency and the `webauthn_credentials` table exist, but no
+> route and no browser call use them yet. Tracked as open item in ROADMAP.md.
+
+### Target: WebAuthn / Passkeys (not implemented)
 
 ```text
 Registration:
@@ -905,7 +910,7 @@ Crypto provider, AES-256-GCM, HKDF, HPKE, signing, test vectors, version registr
 Case creation API, reporter frontend, client-side crypto (Web Crypto API), receipt issuance.
 
 ### Phase 4 — Investigator Identity
-WebAuthn integration, Argon2id password auth, session management, role-based authorization.
+Argon2id password auth, session management, role-based authorization. WebAuthn integration is still open.
 
 ### Phase 5 — Recipient Envelopes
 Investigator HPKE key generation, envelope creation/retrieval, client-side decryption.

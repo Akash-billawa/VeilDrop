@@ -1,0 +1,16 @@
+# gitleaks configuration for VeilDrop.
+# Extends the default rule set. The allowlist covers paths that hold public
+# test vectors or documentation examples, never live credentials.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Public test vectors, docs and example env files"
+paths = [
+  '''backend/tests/vectors/.*''',
+  '''frontend/tests/.*''',
+  '''docs/.*''',
+  '''.*\.md''',
+  '''backend/\.env\.example''',
+]

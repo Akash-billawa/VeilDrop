@@ -2,14 +2,14 @@
 
 Post-quantum-ready zero-knowledge anonymous reporting and secure evidence exchange platform.
 
-All sensitive content is encrypted in the browser before transmission. The server stores only ciphertext. Investigators decrypt content client-side after authenticating via WebAuthn passkeys.
+All sensitive content is encrypted in the browser before transmission. The server stores only ciphertext. Investigators sign in with Argon2id credentials and decrypt content client-side. Passkeys (WebAuthn) are planned, not shipped.
 
 ## Features
 
 - **Client-side encryption** — AES-256-GCM + HKDF + HPKE envelope protocol; keys never leave the browser
 - **Zero-knowledge server** — database stores only ciphertext and wrapped keys; server cannot read reports
 - **Anonymous reporting** — reporters access cases via Case ID + 256-bit Recovery Secret, no account required
-- **WebAuthn / passkey authentication** — investigators authenticate with biometrics or hardware keys
+- **Investigator identity** — Argon2id password login with server-side sessions and role-based access. Passkeys (WebAuthn) are planned, not shipped; see [ROADMAP.md](ROADMAP.md).
 - **Burn-on-read** — messages self-destruct after viewing
 - **Signed receipts** — Ed25519-signed audit trail for every submission
 - **Post-quantum ready** — ML-KEM-768 + X25519 hybrid HPKE registered, activated when browser support lands
@@ -67,24 +67,37 @@ The app is available at `http://127.0.0.1:8000`.
 
 ### Investigator Flow
 
-1. Register a passkey (WebAuthn) or use Argon2id credentials
+1. Sign in at `/#/investigator-login` with the Argon2id credentials an admin created
 2. An admin assigns cases via `POST /api/v1/admin/assignments`
 3. Enter your Recovery Secret to derive decryption keys and read encrypted messages
 
-### Admin Setup
+### First Admin
 
-Default admin credentials (change in production):
+There is no default password and no seeded account. Create the first
+`security_admin` once, on a fresh database:
+
+```bash
+cd backend
+python ../scripts/create_admin.py --username <name> --display-name "<name>"
+```
+
+The script prompts for a password (or reads `VEILDROP_ADMIN_PASSWORD`), requires
+16+ characters with at least three character classes, and refuses to run when an
+active admin already exists. Later admins are created through
+`POST /api/v1/admin/investigators` with an admin session.
+
+### Health and Readiness
 
 ```
-username: admin
-password: VeilDrop-Cb6Z4uYXAQ!x9
-role: security_admin
+GET /health   liveness: process up, reports version and build stamp
+GET /ready    readiness: database reachable, 503 when it is not
+GET /metrics  Prometheus text, needs Authorization: Bearer $VEILDROP_METRICS_TOKEN
 ```
 
 ## Running Tests
 
 ```bash
-# Backend tests (100+ tests)
+# Backend tests (114 tests; the 5 replication tests skip without a standby pair)
 cd backend
 python -m pytest -q
 
@@ -136,4 +149,4 @@ See [ROADMAP.md](ROADMAP.md) for implementation status across all 12 phases.
 
 ## License
 
-Private — All rights reserved.
+MIT. See [LICENSE](LICENSE).

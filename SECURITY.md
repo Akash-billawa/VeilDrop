@@ -12,14 +12,18 @@ If you discover a security vulnerability in VeilDrop, please report it responsib
 
 **Do not open a public GitHub issue for security vulnerabilities.**
 
-Instead, please email the project maintainer with:
+Use GitHub's private vulnerability reporting instead:
 
-1. A description of the vulnerability
-2. Steps to reproduce
-3. Potential impact
-4. Suggested fix (if any)
+1. Open the repository's **Security** tab.
+2. Choose **Report a vulnerability**.
+3. Include a description, steps to reproduce, potential impact, and a suggested fix if you have one.
 
-You should receive a response within 72 hours. We will work with you to understand and address the issue before any public disclosure.
+A private advisory keeps the report out of public view until a fix ships. You
+should receive a response within 72 hours. We will work with you to understand
+and address the issue before any public disclosure.
+
+Do not send live case IDs, recovery secrets, or plaintext evidence in any
+report. Describe the issue with synthetic data.
 
 ## Security Measures
 
@@ -28,7 +32,7 @@ VeilDrop implements the following security controls:
 - **Client-side encryption** — All sensitive content is encrypted in the browser before transmission
 - **Zero-knowledge architecture** — The server never has access to plaintext content or encryption keys
 - **Row-Level Security** — PostgreSQL RLS policies enforce per-role data access
-- **WebAuthn / Passkey authentication** — Phishing-resistant authentication for investigators
+- **Argon2id password hashing** — with server-side, expiring sessions (WebAuthn / passkeys are planned, not shipped)
 - **Rate limiting** — Per-IP rate limiting on all API endpoints
 - **Security headers** — CSP, HSTS, X-Content-Type-Options, and more
 - **SRI integrity** — All frontend assets have Subresource Integrity hashes

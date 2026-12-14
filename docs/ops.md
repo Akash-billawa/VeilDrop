@@ -14,6 +14,11 @@ All configuration is env-driven via `backend/.env` (see `app/config.py`):
 | `VEILDROP_DATABASE_URL` | `postgresql://veildrop:veildrop@localhost:5432/veildrop` | App DB role (table owner) |
 | `VEILDROP_POSTGRES_ADMIN_URL` | — | Superuser URL used by RLS tests and ops tooling |
 | `VEILDROP_SESSION_SECRET` | — (required in prod) | Session signing secret; **rotate on incident** |
+| `VEILDROP_RECEIPT_KEY_PATH` / `VEILDROP_RECEIPT_VERIFY_KEY_PATH` | `config/receipt_signing_key.pem` / `config/receipt_verify_key.pem` | Ed25519 receipt signing keypair. Created once on first use; **keep and back up** |
+| `VEILDROP_CONTACT_EMAIL` | — (empty ⇒ no mail links) | Address published by the SPA from `GET /api/v1/config` |
+| `VEILDROP_DOCS_ENABLED` | `0` | `1` opens `/docs`, `/redoc`, `/openapi.json`. Keep off in production |
+| `VEILDROP_TRUST_PROXY` | `0` | `1` reads `X-Forwarded-For` for rate-limit bucketing. Only behind a proxy you control |
+| `VEILDROP_BUILD` | — (reports `dev`) | Build stamp returned by `/health` (git sha or release id) |
 | `VEILDROP_CRYPTO_VERSION` | `1` | Active crypto suite (`1` = HPKE-X25519, `2` = hybrid ML-KEM registered/inactive) |
 | `VEILDROP_LOG_LEVEL` / `VEILDROP_LOG_FORMAT` | `INFO` / `text` | Set `VEILDROP_LOG_FORMAT=json` for structured logs |
 | `VEILDROP_METRICS_TOKEN` | — (endpoint disabled) | Bearer token for `GET /metrics`; unset ⇒ 404 |
@@ -226,7 +231,15 @@ Set `VEILDROP_LOG_FORMAT=json`. Each record is one JSON object:
 
 ### Health / readiness
 
-- `GET /health` returns `{"status":"ok",...}`.
+- `GET /health` — liveness. Reports `status`, `version`, `build`, and the docs path
+  when docs are enabled. It does **not** touch the database, so a database
+  outage does not restart a healthy process.
+- `GET /ready` — readiness. Runs `SELECT 1`; returns `503` with
+  `{"database":"down"}` when the pool cannot answer.
+- `GET /api/v1/config` — the non-secret settings the SPA needs (contact
+  address, crypto version, release version).
+- `GET /api/v1/receipts/keys` — every Ed25519 public key we have signed a
+  receipt with, so a receipt can be checked without asking the server.
 - Startup runs `expire_stale_cases()`; failures surface in structured logs.
 
 ### Metrics
@@ -271,6 +284,17 @@ and run `promtool check rules` after editing it. Alerts:
 | VeilDropHighErrorRatio | 5xx ratio > 5% for 10m | critical |
 | VeilDropAuthFailureSpike | 401 ratio > 30% for 5m | warning |
 | VeilDropNoTraffic | zero requests for 30m | info (silence when idle) |
+
+### Session tokens
+
+Investigators authenticate with `POST /api/v1/investigator/auth/login` and
+receive a bearer token. The SPA keeps it in `sessionStorage`, so it dies with
+the tab, rather than in `localStorage`, which would outlive the session. The
+trade-off is explicit: JavaScript can read the token, so any script injection
+would read it too. That is why the shipped page has no inline scripts, loads
+only same-origin code, and carries SRI hashes on every asset (enforced by
+`backend/tests/test_sri.py`). A move to an HttpOnly cookie would need CSRF
+tokens and a cookie flow; it is not implemented.
 
 ## 4. Key lifecycle
 
