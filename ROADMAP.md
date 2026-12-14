@@ -8,7 +8,7 @@ Last updated: 2026-08-19
 
 ## 1. What This Project Is
 
-VeilDrop lets anonymous reporters submit sensitive reports and evidence that are **encrypted in the browser before they ever reach the server**, with keys separated from ciphertext. Investigators authenticate via passkeys/WebAuthn and decrypt only what they're assigned. Crypto targets HPKE (DHKEM-X25519 + HKDF-SHA-256 + AES-256-GCM) today, with a registered post-quantum hybrid (ML-KEM-768 + X25519, V2) that is gated on browser ML-KEM support.
+VeilDrop lets anonymous reporters submit sensitive reports and evidence that are **encrypted in the browser before they ever reach the server**, with keys separated from ciphertext. Investigators sign in with Argon2id credentials and decrypt only what they're assigned. Passkeys/WebAuthn are the target primary login and are **not implemented yet**. Crypto targets HPKE (DHKEM-X25519 + HKDF-SHA-256 + AES-256-GCM) today, with a registered post-quantum hybrid (ML-KEM-768 + X25519, V2) that is gated on browser ML-KEM support.
 
 - **Backend:** FastAPI + PostgreSQL (asyncpg), RLS-enabled schema
 - **Frontend:** Vanilla JS SPA (hash router), Web Crypto API, no frameworks, no build tooling
@@ -23,7 +23,7 @@ VeilDrop lets anonymous reporters submit sensitive reports and evidence that are
 | 1 | Foundation — architecture, schema, project structure, config | ✅ Done |
 | 2 | Cryptographic Core — AES-256-GCM, HKDF, HPKE, Ed25519, versioned provider, test vectors | ✅ Done |
 | 3 | Anonymous Reporter — case creation, reporter frontend, client-side crypto, receipts | ✅ Done (live E2E verified) |
-| 4 | Investigator Identity — WebAuthn creds, Argon2id fallback, sessions, RBAC | ✅ Mostly done |
+| 4 | Investigator Identity — Argon2id login, sessions, RBAC | 🟡 Partial: password login, sessions and RBAC shipped; WebAuthn/passkey routes are not built (open item) |
 | 5 | Recipient Envelopes — investigator HPKE keys, envelope create/retrieve, client decrypt | ✅ Done |
 | 6 | Evidence — chunked client encryption, content-addressed upload, secure retrieval | ✅ Done |
 | 7 | Database Defense — RLS policies, least-privilege roles | ✅ RLS enabled on core tables; streaming standby (WAL) provisioned with slot, health check + failover scripts, end-to-end `-m replication` tests |
@@ -113,7 +113,8 @@ VeilDrop lets anonymous reporters submit sensitive reports and evidence that are
 2. **Dynamic WCAG verification** — DONE: `frontend/tests/wcag-dynamic-audit.py` (Playwright) automates the static audit's manual items — 2.4.3/2.4.7 tab order + visible focus per view, 2.4.1 skip link, 4.1.2 FAQ accordion `aria-expanded`, 3.3.1/3.3.2/4.1.3 contact-form errors + live regions, 2.3.3 reduced-motion clamp, 1.4.10 reflow at 320px; PASS 66/0/0. Fixed along the way: `<nav>` landmarks on the submit/access/login/case shells (was `div.nav-actions`), heading-level skips (footer columns h4→h3, "Still curious?"/"Send a message" h3→h2). Wired into CI (playwright pinned in `requirements-dev.txt`).
 3. **Metrics endpoint** — DONE: Prometheus `/metrics` behind `VEILDROP_METRICS_TOKEN` (404 when unset) with `veildrop_http_requests_total` + duration histogram; `deploy/prometheus/alerting.rules.yml` (p99 > 2s, 5xx ratio > 5%, 401 spike, no-traffic) validated by `backend/tests/test_prometheus_rules.py` and documented in `docs/ops.md` §3.
 4. **Backup scheduling** — DONE: `scripts/backup-schedule.ps1` registers a scheduled task running `scripts/backup.ps1` with the passphrase persisted as a DPAPI blob (owner-only ACL, never plaintext); restore drill passed end-to-end against a scratch PG 17 (seed → encrypted backup → gpg decrypt → `pg_restore` → byte-for-byte match → teardown). Runbook in `docs/ops.md` §2.
-5. **Platform choices** (to be confirmed): CI/CD provider, deployment target, real WebAuthn provider config, receipt key management.
+5. **WebAuthn / passkeys** — open. The dependency and the `webauthn_credentials` table exist, but no route and no browser call use them. Build the register/login flow, or drop the claim from the docs.
+6. **Platform choices** (to be confirmed): CI/CD provider, deployment target, receipt key management.
 
 ---
 
