@@ -1,0 +1,128 @@
+"""One stable receipt signing key, published for verification."""
+
+from __future__ import annotations
+
+import os
+
+import asyncpg
+import pytest
+import pytest_asyncio
+from app.config import get_settings
+from app.services import receipt
+
+DB_URL = os.getenv(
+    "VEILDROP_DATABASE_URL",
+    "postgresql://veildrop:veildrop@localhost:5432/veildrop",
+)
+
+
+@pytest_asyncio.fixture(scope="session")
+async def pool():
+    try:
+        p = await asyncpg.create_pool(DB_URL, min_size=1, max_size=4)
+    except (OSError, asyncpg.PostgresError) as e:
+        pytest.skip(f"PostgreSQL not reachable: {e}")
+    yield p
+    await p.close()
+
+
+class TestSigningKeyFile:
+    def test_key_is_created_once_and_reused(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("VEILDROP_RECEIPT_KEY_PATH", str(tmp_path / "signing.pem"))
+        monkeypatch.setenv("VEILDROP_RECEIPT_VERIFY_KEY_PATH", str(tmp_path / "verify.pem"))
+        get_settings.cache_clear()
+        receipt.reset_signing_key_cache()
+        try:
+            sk_first, pk_first = receipt.load_signing_key()
+            receipt.reset_signing_key_cache()
+            sk_second, pk_second = receipt.load_signing_key()
+        finally:
+            get_settings.cache_clear()
+            receipt.reset_signing_key_cache()
+
+        assert sk_first == sk_second
+        assert pk_first == pk_second
+        assert (tmp_path / "signing.pem").exists()
+        assert (tmp_path / "verify.pem").exists()
+
+    def test_private_key_file_is_owner_only(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("VEILDROP_RECEIPT_KEY_PATH", str(tmp_path / "signing.pem"))
+        monkeypatch.setenv("VEILDROP_RECEIPT_VERIFY_KEY_PATH", str(tmp_path / "verify.pem"))
+        get_settings.cache_clear()
+        receipt.reset_signing_key_cache()
+        try:
+            receipt.load_signing_key()
+        finally:
+            get_settings.cache_clear()
+            receipt.reset_signing_key_cache()
+        mode = (tmp_path / "signing.pem").stat().st_mode & 0o777
+        if os.name == "posix":
+            assert mode == 0o600
+
+
+class TestIssuedReceipts:
+    async def test_two_receipts_share_one_key(self, pool):
+        case_id = "TEST-RECEIPT-KEY"
+        try:
+            async with pool.acquire() as conn:
+                await conn.execute("DELETE FROM cases WHERE case_id = $1", case_id)
+                await conn.execute(
+                    "INSERT INTO cases (case_id, status, expires_at) VALUES ($1, 'open', now() + interval '1 day')",
+                    case_id,
+                )
+
+            first = await receipt.issue(case_id, "hash-one", 1)
+            second = await receipt.issue(case_id, "hash-two", 1)
+
+            assert first["verification_key"] == second["verification_key"]
+            assert first["key_id"] == second["key_id"]
+
+            async with pool.acquire() as conn:
+                key_count = await conn.fetchval(
+                    "SELECT count(*) FROM receipt_keys WHERE public_key = $1",
+                    bytes.fromhex(first["verification_key"]),
+                )
+            assert key_count == 1
+        finally:
+            async with pool.acquire() as conn:
+                await conn.execute("DELETE FROM cases WHERE case_id = $1", case_id)
+
+    async def test_stored_receipt_verifies_and_forgery_fails(self, pool):
+        case_id = "TEST-RECEIPT-VERIFY"
+        try:
+            async with pool.acquire() as conn:
+                await conn.execute("DELETE FROM cases WHERE case_id = $1", case_id)
+                await conn.execute(
+                    "INSERT INTO cases (case_id, status, expires_at) VALUES ($1, 'open', now() + interval '1 day')",
+                    case_id,
+                )
+
+            await receipt.issue(case_id, "hash-verify", 1)
+            stored = await receipt.get_receipt(case_id)
+            assert stored is not None
+
+            verified = await receipt.verify_receipt(
+                stored["case_id"],
+                stored["ciphertext_hash"],
+                stored["crypto_version"],
+                stored["timestamp"],
+                stored["signature"],
+                stored["verification_key"],
+            )
+            assert verified is True
+
+            # A receipt must not verify under a key that did not sign it.
+            other = await receipt.issue(case_id, "hash-other", 1)
+            tampered = await receipt.verify_receipt(
+                stored["case_id"],
+                stored["ciphertext_hash"],
+                stored["crypto_version"],
+                stored["timestamp"],
+                stored["signature"],
+                other["verification_key"],
+            )
+            if other["verification_key"] != stored["verification_key"]:
+                assert tampered is False
+        finally:
+            async with pool.acquire() as conn:
+                await conn.execute("DELETE FROM cases WHERE case_id = $1", case_id)

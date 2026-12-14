@@ -47,6 +47,30 @@ class Settings:
 
     upload_dir: str = field(default_factory=lambda: os.getenv("VEILDROP_UPLOAD_DIR", "data/uploads"))
 
+    # Ed25519 receipt signing. The private key stays on the server; the public
+    # half is published so anyone can verify a receipt without asking us.
+    receipt_key_path: str = field(
+        default_factory=lambda: os.getenv("VEILDROP_RECEIPT_KEY_PATH", "config/receipt_signing_key.pem")
+    )
+    receipt_verify_key_path: str = field(
+        default_factory=lambda: os.getenv("VEILDROP_RECEIPT_VERIFY_KEY_PATH", "config/receipt_verify_key.pem")
+    )
+
+    # Public site contact address, rendered by the SPA from GET /api/v1/config.
+    # Empty means the site shows no address and no mailto links.
+    contact_email: str = field(default_factory=lambda: os.getenv("VEILDROP_CONTACT_EMAIL", ""))
+
+    # Interactive API docs are developer tools. Off unless asked for.
+    docs_enabled: bool = field(default_factory=lambda: os.getenv("VEILDROP_DOCS_ENABLED", "0") == "1")
+
+    # Trust X-Forwarded-For from a reverse proxy in front of the app. Off by
+    # default: a direct client can set that header and pick its own rate-limit
+    # bucket.
+    trust_proxy: bool = field(default_factory=lambda: os.getenv("VEILDROP_TRUST_PROXY", "0") == "1")
+
+    # Build stamp shown by /health (git sha or release id). Set at build time.
+    build_stamp: str = field(default_factory=lambda: os.getenv("VEILDROP_BUILD", ""))
+
     crypto_active_version: int = field(default_factory=lambda: int(os.getenv("VEILDROP_CRYPTO_VERSION", "1")))
     argon2_time_cost: int = field(default_factory=lambda: int(os.getenv("VEILDROP_ARGON2_TIME", "3")))
     argon2_memory_cost: int = field(default_factory=lambda: int(os.getenv("VEILDROP_ARGON2_MEMORY", "65536")))

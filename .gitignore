@@ -58,6 +58,7 @@ opencode.json
 GEMINI.md
 AGENTS.md
 .ignore
+.github/copilot-instructions.md
 
 # Optional local CLI helpers with no shipped build step (no source file uses
 # shadcn; the frontend is plain JS served as-is).

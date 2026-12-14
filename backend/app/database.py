@@ -198,6 +198,10 @@ CREATE TABLE IF NOT EXISTS receipt_keys (
     retired_at  TIMESTAMPTZ
 );
 
+-- One row per signing key: the same key must not be registered twice, or a
+-- verifier would see two ids for one key.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_receipt_keys_public ON receipt_keys(public_key);
+
 CREATE TABLE IF NOT EXISTS investigator_sessions (
     session_id      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     investigator_id UUID NOT NULL REFERENCES investigators(investigator_id) ON DELETE CASCADE,
