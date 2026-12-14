@@ -108,6 +108,9 @@ python -m pytest -q -m replication
 cd frontend
 node tests/crypto.test.cjs
 
+# End-to-end reporter flow in a real browser (needs Playwright)
+python tests/e2e-report.py
+
 # WCAG audit
 node tests/wcag-audit.cjs
 ```
