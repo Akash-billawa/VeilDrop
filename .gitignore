@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+deploy/prometheus/metrics-token
 backend/.env
 config/*.local.*
 
