@@ -666,6 +666,7 @@ Every gate tick needs a row here. Short rows. Command, result, date.
 | 2026-12-15 | W21 | D | uvicorn on :8019; `/health`, `/docs`, `/metrics`, startup log | version `0.9.0` in `/health` and the startup log; `/docs` 404; `/metrics` 404 without a token |
 | 2026-12-15 | W42 | D | UI review with screenshots of every view (desktop + mobile), then `e2e-investigator.py --url :8022` | found and fixed two UI bugs: raw JSON in the decrypted report, `Expires just now` on future dates; 19/19 PASS (case `VEIL-02716289CB77`); screenshots in `~/vd-tools/ui-shots` |
 | 2026-12-15 | W42 | C/D | toast overlap reproduced at 1440px: toast 1136-1416 hit the context panel 1116-1416; fixed position and Escape dismiss, then `e2e-investigator.py --url :8025` | overlap false at 1440/1280/1100/1030 and mobile scrolled-to-bottom; z-index 70; Escape removes the toast; 21/21 PASS (case `VEIL-846DDEC22853`); proof `~/vd-tools/ui-shots/50-toast-after.png` |
+| 2026-12-15 | Final audit | — | re-read plan; `pytest -q`, ruff, mypy, WCAG static, SRI check, crypto tests, `e2e-report.py --url :8026`, `e2e-investigator.py --url :8027`, CI run 49419990082 on `aadb483` | 166 passed, 5 skipped; tools clean; report PASS `VEIL-3504301F2134`; investigator 21/21; all 6 CI jobs success; only W28 and W44 stay open |
 | — | — | — | — | — |
 
 ---
@@ -676,7 +677,7 @@ Tick only when the evidence row exists. No exceptions.
 
 ### 10.1 Build and tests
 
-- [x] Final commit is green in CI, all jobs. (Run 49407519061 on `1e48a3d`: backend, container, systemd, frontend, replication, secrets all success)
+- [x] Final commit is green in CI, all jobs. (Run 49419990082 on `aadb483`: backend, container, systemd, frontend, replication, secrets all success)
 - [x] Local `pytest -q` matches the CI result. (Local: 166 passed, 5 skipped; CI: 166 passed, 5 skipped)
 - [x] Replication tests ran against a real pair. (5 passed, `pytest -m replication`)
 - [x] Dynamic WCAG audit ran in a real browser. (`PASS: 66 WARN: 0 FAIL: 0`)
