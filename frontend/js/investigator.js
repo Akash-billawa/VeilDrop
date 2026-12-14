@@ -54,20 +54,25 @@ window.VeilInvestigator = (() => {
     return (c.reporter_meta && c.reporter_meta.category) || "Uncategorized";
   }
 
+  /* The vault's admin router requires at least senior_investigator (require_role
+     ranks investigator < senior_investigator < security_admin), so both roles
+     may read /api/v1/admin/* — not security_admin alone. */
+  const PRIVILEGED_ROLES = ["senior_investigator", "security_admin"];
+  function isPrivileged() {
+    return !!session && PRIVILEGED_ROLES.includes(session.role);
+  }
+
+  /* Only /api/v1/investigator/cases reports per-recipient envelope state; the
+     admin listing omits it, so don't claim "None issued" when we simply can't tell. */
+  function envelopeCell(c) {
+    if (!c.envelope_known) return '<span title="Not reported by the admin case listing">—</span>';
+    return c.envelope ? "Sealed" : "None issued";
+  }
+
   function esc(s) { return U.esc(s); }
 
   function emptyState(html, title, sub) {
     return `<section class="empty"><div class="empty-icon">${html}</div><h3>${title}</h3><p>${sub}</p></section>`;
-  }
-
-  function notAvailable(host, title, sub, why) {
-    host.innerHTML = `
-      <div class="page">
-        <div class="page-head"><div><h1>${esc(title)}</h1><p class="page-sub">${esc(sub)}</p></div></div>
-        <div class="card card-pad">
-          ${emptyState(U.icon("lock"), "Not available in this console", esc(why))}
-        </div>
-      </div>`;
   }
 
   /* ---------- Login ---------- */
@@ -152,7 +157,7 @@ window.VeilInvestigator = (() => {
   const PAGES = {
     overview: { label: "Overview", icon: "activity" },
     cases: { label: "Cases", icon: "file" },
-    critical: { label: "Critical queue", icon: "flame" },
+    critical: { label: "Needs attention", icon: "flame" },
     security: { label: "Security", icon: "shield" },
     audit: { label: "Audit log", icon: "clock" },
     settings: { label: "Settings", icon: "settings" },
@@ -162,7 +167,8 @@ window.VeilInvestigator = (() => {
     session = loadSession();
     if (!session) { window.location.hash = "#/investigator/login"; return; }
 
-    const initials = (session.username || "?").split(".").map((w) => w[0]).join("").toUpperCase().slice(0, 2) || "IN";
+    const initials = (session.username || "").split(/[.\-_\s]+/).filter(Boolean)
+      .map((w) => w[0]).join("").toUpperCase().slice(0, 2) || "IN";
     mount.innerHTML = `
       <div class="shell">
         <div class="sidebar-backdrop" data-sidebar-close></div>
@@ -274,7 +280,11 @@ window.VeilInvestigator = (() => {
     const resolved = cases.filter((c) => c.status === "closed" || c.status === "expired");
 
     const recent = cases.slice().sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 4);
-    const expiring = active.slice().sort((a, b) => new Date(a.expires_at || 0) - new Date(b.expires_at || 0)).slice(0, 4);
+    // Cases with no retention date have no expiry to be "soonest" — exclude them
+    // rather than letting `|| 0` sort them to the top of the list.
+    const expiring = active.filter((c) => c.expires_at)
+      .sort((a, b) => new Date(a.expires_at) - new Date(b.expires_at))
+      .slice(0, 4);
 
     const hr = new Date().getHours();
     const greet = hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
@@ -313,13 +323,13 @@ window.VeilInvestigator = (() => {
 
         <div class="grid g2">
           <div class="card">
-            <div class="card-header"><h3>Recently created</h3><a class="btn btn-ghost btn-sm" data-go="/investigator/cases">All cases</a></div>
+            <div class="card-header"><h3>Recently created</h3><a class="btn btn-ghost btn-sm" href="#/investigator/cases">All cases</a></div>
             <div class="card-body">
               ${recent.length ? recent.map(row).join("") : emptyState(U.icon("file"), "No cases yet", "Cases assigned to you appear here.")}
             </div>
           </div>
           <div class="card">
-            <div class="card-header"><h3>Expiring soonest</h3><a class="btn btn-ghost btn-sm" data-go="/investigator/cases">View all</a></div>
+            <div class="card-header"><h3>Expiring soonest</h3><a class="btn btn-ghost btn-sm" href="#/investigator/cases">View all</a></div>
             <div class="card-body">
               ${expiring.length ? expiring.map(row).join("") : emptyState(U.icon("clock"), "Nothing expiring", "Active cases by nearest retention date.")}
             </div>
@@ -341,18 +351,23 @@ window.VeilInvestigator = (() => {
   async function paintCases(host) {
     host.innerHTML = `<div class="card card-pad">${U.skeleton(5)}</div>`;
     let all;
-    const isAdmin = session && session.role === "security_admin";
+    // The vault gates /api/v1/admin/cases on senior_investigator, so seniors qualify too.
+    let isAdmin = isPrivileged();
     try {
       if (isAdmin) {
-        const res = await apiFetch("/api/v1/admin/cases");
-        all = (res.cases || []).map((c) => ({
-          ...c,
-          is_assigned: c.is_assigned,
-          assignment_count: c.assignment_count || 0,
-        }));
-      } else {
+        try {
+          const res = await apiFetch("/api/v1/admin/cases");
+          // The admin listing does not carry per-recipient envelope state.
+          all = (res.cases || []).filter((c) => c.case_id).map((c) => ({ ...c, envelope_known: false }));
+        } catch (err) {
+          if (err.status !== 403) throw err;
+          isAdmin = false;
+        }
+      }
+      if (!isAdmin) {
         const res = await apiFetch("/api/v1/investigator/cases");
-        all = (res.cases || []).filter((c) => c.case_id).map((c) => ({ ...c, is_assigned: true, assignment_count: 1 }));
+        all = (res.cases || []).filter((c) => c.case_id)
+          .map((c) => ({ ...c, is_assigned: true, assignment_count: 1, envelope_known: true }));
       }
     } catch (err) {
       if (err.status === 401) { signOut(); return; }
@@ -381,10 +396,14 @@ window.VeilInvestigator = (() => {
       if (category !== "all") rows = rows.filter((c) => categoryOf(c) === category);
 
       rows.sort((a, b) => {
-        const va = a[sortKey === "created" ? "created_at" : "expires_at"] || 0;
-        const vb = b[sortKey === "created" ? "created_at" : "expires_at"] || 0;
-        const d = new Date(va) - new Date(vb);
-        return sortDir === "asc" ? d : -d;
+        const key = sortKey === "created" ? "created_at" : "expires_at";
+        const ta = a[key] ? new Date(a[key]).getTime() : null;
+        const tb = b[key] ? new Date(b[key]).getTime() : null;
+        // Missing dates always sort last, in either direction.
+        if (ta === null && tb === null) return 0;
+        if (ta === null) return 1;
+        if (tb === null) return -1;
+        return sortDir === "asc" ? ta - tb : tb - ta;
       });
 
       const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
@@ -394,8 +413,11 @@ window.VeilInvestigator = (() => {
       const tbody = host.querySelector("#cases-tbody");
       const arrow = sortDir === "asc" ? "▲" : "▼";
       host.querySelectorAll(".th-sort").forEach((th) => {
-        th.classList.toggle("sorted", th.dataset.sort === sortKey);
-        th.querySelector(".sort-arrow").textContent = th.dataset.sort === sortKey ? arrow : "";
+        const isActive = th.dataset.sort === sortKey;
+        th.classList.toggle("sorted", isActive);
+        th.querySelector(".sort-arrow").textContent = isActive ? arrow : "";
+        const cell = th.closest("th");
+        if (cell) cell.setAttribute("aria-sort", isActive ? (sortDir === "asc" ? "ascending" : "descending") : "none");
       });
       host.querySelectorAll(".tab").forEach((t) => { t.setAttribute("aria-selected", String(t.dataset.tab === tab)); });
       host.querySelector(".pagination-info").textContent = `${rows.length ? (page - 1) * PAGE_SIZE + 1 : 0}–${Math.min(page * PAGE_SIZE, rows.length)} of ${rows.length}`;
@@ -403,7 +425,7 @@ window.VeilInvestigator = (() => {
       host.querySelector("#page-next").disabled = page >= totalPages;
 
       if (!slice.length) {
-        tbody.innerHTML = `<tr><td colspan="6"><section class="empty"><div class="empty-icon">${U.icon("file")}</div><h3>No cases match</h3><p>Try clearing a filter.</p></section></td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7"><section class="empty"><div class="empty-icon">${U.icon("file")}</div><h3>No cases match</h3><p>Try clearing a filter.</p></section></td></tr>`;
         return;
       }
       tbody.innerHTML = slice.map((c) => `
@@ -414,15 +436,17 @@ window.VeilInvestigator = (() => {
           </td>
           <td data-label="Status"><span class="badge ${statusClass(c.status)}"><span class="dot"></span> ${esc(statusLabel(c.status))}</span></td>
           <td data-label="Access" class="cell-secondary">${esc(c.permission || (c.is_assigned ? "read" : "unassigned"))}</td>
-          <td data-label="Envelope" class="cell-secondary">${c.envelope ? "Sealed" : "None issued"}</td>
+          <td data-label="Envelope" class="cell-secondary">${envelopeCell(c)}</td>
           <td data-label="Created" class="cell-secondary">${U.timeAgo(c.created_at)}</td>
           <td data-label="Expires" class="cell-secondary">${c.expires_at ? U.formatDate(c.expires_at) : "—"}</td>
-          <td class="table-actions">
+          <td data-label="Open" class="table-actions">
             ${c.is_assigned
-              ? `<button class="btn-icon sm" aria-label="Open case ${esc(c.case_id)}">${U.icon("arrow")}</button>`
+              ? `<a class="btn-icon sm" href="#/investigator/case/${encodeURIComponent(c.case_id)}" aria-label="Open case ${esc(c.case_id)}">${U.icon("arrow")}</a>`
               : `<button class="btn btn-primary btn-xs" data-assign="${esc(c.case_id)}" aria-label="Assign case ${esc(c.case_id)} to me">${U.icon("plus")} Assign</button>`}
           </td>
         </tr>`).join("");
+      // apply() replaces the tbody, so row navigation must be rebound each pass.
+      bindRows(host);
     };
 
     const counts = {
@@ -448,7 +472,7 @@ window.VeilInvestigator = (() => {
             <span class="field-hint">${isAdmin ? "All cases in the vault. Unassigned cases show an Assign button." : "Filter and sort the cases assigned to you."}</span>
             <select class="mini-select" id="case-category" aria-label="Filter by category">
               <option value="all">All categories</option>
-              ${categories.map((c) => `<option value="${c}">${esc(c)}</option>`).join("")}
+              ${categories.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("")}
             </select>
           </div>
           <div class="table-wrap">
@@ -513,59 +537,102 @@ window.VeilInvestigator = (() => {
     });
 
     apply();
-    bindRows(host);
   }
 
-  /* ---------- Critical queue ---------- */
-  function paintCritical(host) {
-    const criticalCases = window.VeilMock.criticalCases || [];
-    
-    const apply = () => {
-      const rows = criticalCases.slice();
-      const tbody = host.querySelector("#critical-tbody");
-      if (!rows.length) {
-        tbody.innerHTML = `<tr><td colspan="6"><section class="empty"><div class="empty-icon">${U.icon("shield")}</div><h3>No critical cases</h3><p>Nothing currently requires urgent attention.</p></section></td></tr>`;
-        return;
-      }
-      tbody.innerHTML = rows.map((c) => `
-        <tr data-href="/investigator/case/${encodeURIComponent(c.id)}" data-searchable>
+  /* ---------- Critical queue ----------
+     The vault stores no severity or priority field, so this queue cannot rank by
+     operator-assigned severity. It is derived from what the backend actually
+     serves: cases awaiting action and cases close to their retention deadline. */
+  const URGENT_WINDOW_DAYS = 7;
+
+  function urgencyOf(c) {
+    const reasons = [];
+    if (c.status === "waiting") reasons.push("Awaiting your action");
+    if (c.expires_at) {
+      const days = (new Date(c.expires_at).getTime() - Date.now()) / 864e5;
+      if (days < 0) reasons.push("Past retention date");
+      else if (days <= URGENT_WINDOW_DAYS) reasons.push(`Expires in ${Math.max(0, Math.round(days))} day${Math.round(days) === 1 ? "" : "s"}`);
+    }
+    return reasons;
+  }
+
+  async function paintCritical(host) {
+    host.innerHTML = `<div class="card card-pad">${U.skeleton(5)}</div>`;
+    let cases;
+    try {
+      const res = await apiFetch("/api/v1/investigator/cases");
+      cases = (res.cases || []).filter((c) => c.case_id);
+    } catch (err) {
+      if (err.status === 401) { signOut(); return; }
+      host.innerHTML = `
+        <div class="page">
+          <div class="card card-pad">
+            ${emptyState(U.icon("alert"), "Couldn't load the queue", esc(err.detail || "The vault is unreachable. Try again."))}
+          </div>
+        </div>`;
+      return;
+    }
+
+    const rows = cases
+      .filter((c) => c.status !== "closed" && c.status !== "expired")
+      .map((c) => ({ ...c, reasons: urgencyOf(c) }))
+      .filter((c) => c.reasons.length)
+      .sort((a, b) => {
+        const ta = a.expires_at ? new Date(a.expires_at).getTime() : Infinity;
+        const tb = b.expires_at ? new Date(b.expires_at).getTime() : Infinity;
+        return ta - tb;
+      });
+
+    const body = rows.length
+      ? rows.map((c) => `
+        <tr data-href="/investigator/case/${encodeURIComponent(c.case_id)}" data-searchable>
           <td data-label="Case">
-            <div class="case-title">${esc(c.category || "General")}</div>
-            <div class="mono" style="color:var(--text-muted)">${esc(c.id)}</div>
+            <div class="case-title">${esc(categoryOf(c))}</div>
+            <div class="mono" style="color:var(--text-muted)">${esc(c.case_id)}</div>
           </td>
-          <td data-label="Priority"><span class="badge badge-danger"><span class="dot"></span> ${esc(c.priority)}</span></td>
+          <td data-label="Why">${c.reasons.map((r) => `<span class="badge badge-warning"><span class="dot"></span> ${esc(r)}</span>`).join(" ")}</td>
           <td data-label="Status"><span class="badge ${statusClass(c.status)}"><span class="dot"></span> ${esc(statusLabel(c.status))}</span></td>
-          <td data-label="Updated" class="cell-secondary">${U.timeAgo(c.updatedAt)}</td>
-          <td data-label="Assigned" class="cell-secondary"><span class="mono">${esc(c.assigned || "Unassigned")}</span></td>
-          <td class="table-actions"><button class="btn-icon sm" aria-label="Open case ${esc(c.id)}">${U.icon("arrow")}</button></td>
-        </tr>`).join("");
-    };
+          <td data-label="Access" class="cell-secondary">${esc(c.permission || "read")}</td>
+          <td data-label="Expires" class="cell-secondary">${c.expires_at ? U.formatDate(c.expires_at) : "—"}</td>
+          <td data-label="Open" class="table-actions">
+            <a class="btn-icon sm" href="#/investigator/case/${encodeURIComponent(c.case_id)}" aria-label="Open case ${esc(c.case_id)}">${U.icon("arrow")}</a>
+          </td>
+        </tr>`).join("")
+      : `<tr><td colspan="6"><section class="empty"><div class="empty-icon">${U.icon("shield")}</div><h3>Nothing needs urgent attention</h3><p>No assigned case is awaiting action or nearing its retention deadline.</p></section></td></tr>`;
 
     host.innerHTML = `
       <div class="page">
         <div class="page-head">
-          <div><h1>Critical Cases</h1><p class="page-sub">Cases requiring immediate attention</p></div>
+          <div><h1>Needs attention</h1><p class="page-sub">${rows.length} of your ${cases.length} assigned case${cases.length === 1 ? "" : "s"}</p></div>
         </div>
+
+        <div class="alert alert-info" style="margin-bottom:var(--sp-5)">
+          <span class="icon">${U.icon("info")}</span>
+          <div class="alert-body">
+            <span class="alert-title">Not ranked by severity</span>
+            <span>The vault stores no severity or priority field, so this queue can't rank cases the way the architecture describes. It surfaces what the backend does report: cases awaiting your action, and cases within ${URGENT_WINDOW_DAYS} days of their retention deadline.</span>
+          </div>
+        </div>
+
         <div class="card">
           <div class="table-wrap">
             <table class="table">
               <thead>
                 <tr>
                   <th>Case</th>
-                  <th>Priority</th>
+                  <th>Why it's here</th>
                   <th>Status</th>
-                  <th>Updated</th>
-                  <th>Assigned</th>
+                  <th>Access</th>
+                  <th>Expires</th>
                   <th class="table-actions"></th>
                 </tr>
               </thead>
-              <tbody id="critical-tbody"></tbody>
+              <tbody id="critical-tbody">${body}</tbody>
             </table>
           </div>
         </div>
       </div>`;
-      
-    apply();
+
     bindRows(host);
   }
 
@@ -595,7 +662,7 @@ window.VeilInvestigator = (() => {
         <div class="page-head">
           <div>
             <div class="row" style="gap:var(--sp-2)">
-              <a class="btn-icon sm" data-go="/investigator/cases" aria-label="Back to cases">${U.icon("arrow")}</a>
+              <a class="btn-icon sm" href="#/investigator/cases" aria-label="Back to cases">${U.icon("arrow")}</a>
               <span class="badge badge-outline mono">${esc(data.case_id)}</span>
               <span class="badge ${statusClass(data.status)}"><span class="dot"></span> ${esc(statusLabel(data.status))}</span>
               <span class="badge badge-info">${esc(category)}</span>
@@ -630,11 +697,14 @@ window.VeilInvestigator = (() => {
             <div class="card">
               <div class="card-header"><h3>Actions</h3></div>
               <div class="card-body" style="display:flex;flex-direction:column;gap:var(--sp-2)">
-                <button class="btn btn-secondary btn-block" id="btn-rotate-key">${U.icon("key")} Rotate envelope key</button>
-                <button class="btn btn-secondary btn-block" id="btn-reassign">${U.icon("users")} Reassign</button>
+                <button class="btn btn-secondary btn-block" id="btn-rotate-key" disabled aria-describedby="rotate-hint">${U.icon("key")} Rotate envelope key</button>
+                ${isPrivileged()
+                  ? `<button class="btn btn-secondary btn-block" id="btn-reassign">${U.icon("users")} Assign investigator</button>`
+                  : ""}
               </div>
               <div class="card-body">
-                <p class="field-hint">${U.icon("lock")} Rotation and notes aren't wired into this console yet.</p>
+                <p class="field-hint" id="rotate-hint">${U.icon("lock")} The vault exposes no DEK-rotation endpoint, so key rotation can't be performed from this console.</p>
+                ${isPrivileged() ? "" : `<p class="field-hint">${U.icon("lock")} Assigning investigators requires senior investigator or above.</p>`}
               </div>
             </div>
           </aside>
@@ -652,24 +722,16 @@ window.VeilInvestigator = (() => {
       t.setAttribute("aria-selected", "true");
       paintTab(Number(t.dataset.tab));
     }));
-    
-    host.querySelector(".reply-box textarea").addEventListener("input", (e) => {
-      host.querySelector(".reply-box button").disabled = !e.target.value.trim();
-    });
 
     const btnReassign = host.querySelector("#btn-reassign");
     if (btnReassign) btnReassign.addEventListener("click", () => openAssignmentModal(data));
-    
-    const btnRotate = host.querySelector("#btn-rotate-key");
-    if (btnRotate) btnRotate.addEventListener("click", () => openRotateKeyModal(data));
 
-    host.querySelector("#case-ws").addEventListener("submit", (e) => { paintTab(0); });
     paintTab(0);
   }
 
-  function sealedMsgCard(m) {
+  function sealedMsgCard(m, isUnlocked) {
     const sender = m.sender_type === "reporter" ? "Reporter" : "Investigator";
-    if (m._plaintext && !(m.burn_after_read && m.sender_type === "reporter" && !m.consumed_at)) {
+    if (isUnlocked && m._plaintext && !(m.burn_after_read && m.sender_type === "reporter" && !m.consumed_at)) {
       return `
         <div class="msg ${m.sender_type === "reporter" ? "reporter" : "investigator"}" data-searchable>
           <div class="msg-meta">
@@ -682,7 +744,7 @@ window.VeilInvestigator = (() => {
           <div class="file-info" style="margin-top:var(--sp-1);align-self:flex-end"><span class="mono">decrypted locally · AES-256-GCM v${m.crypto_version || 1}</span></div>
         </div>`;
     }
-    if (m.burn_after_read && m.sender_type === "reporter" && !m.consumed_at) {
+    if (isUnlocked && m.burn_after_read && m.sender_type === "reporter" && !m.consumed_at) {
       return `
         <div class="burn-card sealed-card" data-burn="${m.message_id}" style="border-color:var(--warning)">
           <span class="file-icon" style="color:var(--warning)">${U.icon("flame")}</span>
@@ -694,6 +756,20 @@ window.VeilInvestigator = (() => {
             <div class="file-info">A one-time message from the reporter is waiting. It becomes unreadable after you open it once.</div>
           </div>
           <button class="btn btn-danger" data-reveal="${m.message_id}">Reveal message</button>
+        </div>`;
+    }
+    if (isUnlocked && m.burn_after_read && m.consumed_at && !m._plaintext) {
+      return `
+        <div class="sealed-card" style="opacity:.65">
+          <span class="file-icon">${U.icon("flame")}</span>
+          <div style="flex:1;min-width:0">
+            <div class="row" style="gap:var(--sp-2);flex-wrap:wrap">
+              <strong>${sender}</strong>
+              <span class="badge badge-warning"><span class="dot"></span> Consumed</span>
+            </div>
+            <div class="file-info" style="margin-top:var(--sp-1)">${U.timeAgo(m.created_at)}</div>
+            <div class="file-info">This one-time message was opened and is no longer readable.</div>
+          </div>
         </div>`;
     }
     return `
@@ -718,8 +794,9 @@ window.VeilInvestigator = (() => {
     function renderMessages() {
       const thread = ws.querySelector("#inv-thread");
       if (!thread) return;
+      const isUnlocked = !!dek;
       thread.innerHTML = messages.length
-        ? messages.map(sealedMsgCard).join("")
+        ? messages.map((m) => sealedMsgCard(m, isUnlocked)).join("")
         : emptyState(U.icon("edit"), "No messages yet", "Send a message below to start the conversation.");
       thread.querySelectorAll("[data-reveal]").forEach((btn) => btn.addEventListener("click", async () => {
         const id = btn.dataset.reveal;
@@ -727,6 +804,7 @@ window.VeilInvestigator = (() => {
         if (!msg || !dek) return;
         try {
           const parsed = C.parseObjectAad(C.hexToBytes(msg.aad));
+          if (!parsed) { U.toast("This message has no readable AAD envelope header.", "error"); return; }
           const pt = await C.decryptObject(dek, parsed.purpose, parsed.objectId, C.hexToBytes(msg.ciphertext), C.hexToBytes(msg.nonce), C.hexToBytes(msg.tag), parsed.version);
           msg._plaintext = C.toUtf8(pt);
           msg.consumed_at = new Date().toISOString();
@@ -766,7 +844,7 @@ window.VeilInvestigator = (() => {
           </div>
         </div>`}
         <div class="thread" id="inv-thread">
-          ${messages.length ? messages.map(sealedMsgCard).join("") : emptyState(U.icon("edit"), "No messages yet", "Send a message below to start the conversation.")}
+          ${messages.length ? messages.map((m) => sealedMsgCard(m, false)).join("") : emptyState(U.icon("edit"), "No messages yet", "Send a message below to start the conversation.")}
         </div>
         ${hasEnvelope ? `
         <div class="composer" style="margin-top:var(--sp-4)">
@@ -798,13 +876,16 @@ window.VeilInvestigator = (() => {
           const kek = await C.deriveKek(secretBytes);
           dek = await C.unwrapDek(kek, C.hexToBytes(data.envelope.wrapped_dek));
           for (const m of messages) {
-            if (m.aad && !m._plaintext) {
-              try {
-                const parsed = C.parseObjectAad(C.hexToBytes(m.aad));
-                const pt = await C.decryptObject(dek, parsed.purpose, parsed.objectId, C.hexToBytes(m.ciphertext), C.hexToBytes(m.nonce), C.hexToBytes(m.tag), parsed.version);
-                m._plaintext = C.toUtf8(pt);
-              } catch (_) { m._plaintext = null; }
-            }
+            if (!m.aad || m._plaintext) continue;
+            // A reporter's unconsumed burn-on-read message must only be decrypted
+            // by an explicit Reveal, or the one-time guarantee is meaningless.
+            if (m.burn_after_read && m.sender_type === "reporter" && !m.consumed_at) continue;
+            try {
+              const parsed = C.parseObjectAad(C.hexToBytes(m.aad));
+              if (!parsed) { m._plaintext = null; continue; }
+              const pt = await C.decryptObject(dek, parsed.purpose, parsed.objectId, C.hexToBytes(m.ciphertext), C.hexToBytes(m.nonce), C.hexToBytes(m.tag), parsed.version);
+              m._plaintext = C.toUtf8(pt);
+            } catch (_) { m._plaintext = null; }
           }
           renderMessages();
           if (msgInput) { msgInput.disabled = false; sendBtn.disabled = false; }
@@ -825,14 +906,15 @@ window.VeilInvestigator = (() => {
           const burnBtn = ws.querySelector("#inv-burn");
           if (burnBtn) burnBtn.disabled = true;
           try {
-            const objectId = crypto.randomUUID();
+            const objectId = "msg-" + C.uuid();
             const enc = await C.encryptObject(dek, "message", objectId, C.toBytes(text));
+            const aadHex = C.bytesToHex(C.objectAad("message", objectId));
             const fd = new FormData();
             fd.append("ciphertext", C.bytesToHex(enc.ciphertext));
             fd.append("nonce", C.bytesToHex(enc.nonce));
             fd.append("tag", C.bytesToHex(enc.tag));
-            fd.append("aad", C.bytesToHex(enc.aad));
-            fd.append("crypto_version", String(enc.version || 1));
+            fd.append("aad", aadHex);
+            fd.append("crypto_version", "1");
             fd.append("burn_after_read", String(burn));
             const result = await apiFetch(`/api/v1/investigator/cases/${encodeURIComponent(data.case_id)}/messages`, { method: "POST", body: fd });
             messages.push({
@@ -841,8 +923,8 @@ window.VeilInvestigator = (() => {
               ciphertext: C.bytesToHex(enc.ciphertext),
               nonce: C.bytesToHex(enc.nonce),
               tag: C.bytesToHex(enc.tag),
-              aad: C.bytesToHex(enc.aad),
-              crypto_version: enc.version || 1,
+              aad: aadHex,
+              crypto_version: 1,
               burn_after_read: burn,
               consumed_at: null,
               created_at: result.created_at,
@@ -858,7 +940,11 @@ window.VeilInvestigator = (() => {
             }
             U.toast(burn ? "Sent as burn-on-read." : "Message sent.", "success");
           } catch (e) {
-            U.toast(e.detail || "Failed to send message.", "error");
+            if (e && (e.status === 401 || e.detail?.includes("Session") || e.detail?.includes("session"))) {
+              U.toast("Session expired. Refresh the page and log in again.", "error");
+            } else {
+              U.toast(e.detail || "Failed to send message.", "error");
+            }
           } finally {
             sendBtn.disabled = false;
             const burnBtn = ws.querySelector("#inv-burn");
@@ -1200,6 +1286,9 @@ window.VeilInvestigator = (() => {
   }
 
   /* ---------- Modals ---------- */
+  /* The vault exposes POST /api/v1/admin/assignments but no investigator directory
+     endpoint, so the recipient has to be identified by ID rather than picked from
+     a list. Assigning also auto-copies the reporter envelope server-side. */
   function openAssignmentModal(data) {
     const html = `
       <div class="dialog-header">
@@ -1207,20 +1296,20 @@ window.VeilInvestigator = (() => {
         <button class="btn-icon" data-dlg-close aria-label="Close">${U.icon("x")}</button>
       </div>
       <div class="dialog-body" style="display:flex;flex-direction:column;gap:var(--sp-4);">
-        <div class="field">
-          <input type="text" class="input" placeholder="Search investigators..." id="investigator-search" autocomplete="off" />
-        </div>
-        <div class="investigator-results" style="display:flex;flex-direction:column;gap:var(--sp-3);">
-          <div style="display:flex;align-items:center;gap:var(--sp-3);">
-            <div style="width:36px;height:36px;border-radius:var(--r-sm);background:var(--surface-3);display:flex;align-items:center;justify-content:center;font-weight:var(--fw-bold);font-size:var(--fs-sm);">SK</div>
-            <div style="flex:1;">
-              <div style="font-weight:var(--fw-medium);">Sarah Kumar</div>
-              <div style="font-size:var(--fs-xs);color:var(--text-muted);"><span class="badge badge-outline"><span class="dot" style="background:var(--success)"></span> Senior Investigator</span></div>
-            </div>
+        <div class="alert alert-info">
+          <span class="icon">${U.icon("info")}</span>
+          <div class="alert-body">
+            <span class="alert-title">No investigator directory</span>
+            <span>The vault doesn't expose a searchable investigator list, so paste the recipient's investigator ID. Assigning grants them a copy of the case envelope.</span>
           </div>
         </div>
         <div class="field">
-          <label class="label">Permission</label>
+          <label class="label" for="assign-id">Investigator ID</label>
+          <input type="text" class="input mono" id="assign-id" placeholder="00000000-0000-0000-0000-000000000000" autocomplete="off" spellcheck="false" />
+          <span class="field-hint">Your own ID is <span class="mono">${esc(session && session.investigator_id || "unknown")}</span>.</span>
+        </div>
+        <div class="field">
+          <label class="label" for="assign-perm">Permission</label>
           <select class="select" id="assign-perm">
             <option value="read">Read</option>
             <option value="write" selected>Read + Respond</option>
@@ -1234,42 +1323,26 @@ window.VeilInvestigator = (() => {
       </div>
     `;
     const { overlay, close } = U.openDialog(html);
-    overlay.querySelector("#btn-confirm-assign").addEventListener("click", () => {
-      U.toast("Investigator assigned successfully.", "success");
-      close();
-    });
-  }
-
-  function openRotateKeyModal(data) {
-    const html = `
-      <div class="dialog-header">
-        <h2>Rotate case encryption key?</h2>
-        <button class="btn-icon" data-dlg-close aria-label="Close">${U.icon("x")}</button>
-      </div>
-      <div class="dialog-body" style="display:flex;flex-direction:column;gap:var(--sp-4);">
-        <p>A new case key will replace the current version for future protected operations.</p>
-        <div class="kv" style="background:var(--surface-2);padding:var(--sp-4);border-radius:var(--r-md);">
-          <div class="kv-row"><span class="kv-label">Current</span><span class="kv-value mono">DEK v${data.envelope ? data.envelope.key_version : "1"}</span></div>
-          <div class="kv-row"><span class="kv-label">Next</span><span class="kv-value mono">DEK v${data.envelope ? (data.envelope.key_version + 1) : "2"}</span></div>
-        </div>
-        <div>
-          <label class="label">Show affected recipients</label>
-          <div style="display:flex;flex-direction:column;gap:var(--sp-1);margin-top:var(--sp-2);">
-            <div class="mono" style="font-size:var(--fs-sm);color:var(--text-secondary);">Reporter</div>
-            <div class="mono" style="font-size:var(--fs-sm);color:var(--text-secondary);">Sarah Chen</div>
-            <div class="mono" style="font-size:var(--fs-sm);color:var(--text-secondary);">A. Kumar</div>
-          </div>
-        </div>
-      </div>
-      <div class="dialog-footer">
-        <button class="btn btn-secondary" data-dlg-close>Cancel</button>
-        <button class="btn btn-primary" id="btn-confirm-rotate">Rotate Key</button>
-      </div>
-    `;
-    const { overlay, close } = U.openDialog(html);
-    overlay.querySelector("#btn-confirm-rotate").addEventListener("click", () => {
-      U.toast("Case key rotated to v" + (data.envelope ? (data.envelope.key_version + 1) : "2"), "success");
-      close();
+    overlay.querySelectorAll("[data-dlg-close]").forEach((b) => b.addEventListener("click", () => close()));
+    const confirmBtn = overlay.querySelector("#btn-confirm-assign");
+    confirmBtn.addEventListener("click", async () => {
+      const investigatorId = overlay.querySelector("#assign-id").value.trim();
+      const permission = overlay.querySelector("#assign-perm").value;
+      if (!investigatorId) { U.toast("Enter an investigator ID.", "error"); return; }
+      U.setLoading(confirmBtn, true);
+      try {
+        await apiFetch("/api/v1/admin/assignments", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ case_id: data.case_id, investigator_id: investigatorId, permission }),
+        });
+        close();
+        U.toast("Investigator assigned to this case.", "success");
+      } catch (err) {
+        U.setLoading(confirmBtn, false);
+        if (err.status === 403) U.toast("Your role can't assign cases. Senior investigator or above is required.", "error");
+        else U.toast(err.detail || "Assignment failed.", "error");
+      }
     });
   }
 

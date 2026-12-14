@@ -154,8 +154,9 @@
 .success-actions { display: flex; justify-content: center; gap: var(--sp-3); padding: var(--sp-8) 0 var(--sp-12); flex-wrap: wrap; }
 
 /* ---- Auth ---- */
-.auth-card { max-width: 420px; margin: var(--sp-14) auto; display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-8); }
+.auth-card { max-width: 420px; margin: var(--sp-16) auto; display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-8); }
 .auth-card h1 { font-size: var(--fs-2xl); }
+.auth-card form { display: flex; flex-direction: column; gap: var(--sp-4); }
 .auth-sub { color: var(--text-secondary); }
 .login-icon { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: var(--r-full); background: var(--accent-subtle); color: var(--accent); }
 .tab-switch { display: flex; background: var(--surface-2); border-radius: var(--r-md); padding: 4px; }
