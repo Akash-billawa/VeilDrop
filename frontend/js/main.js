@@ -53,5 +53,15 @@
     }
   });
 
-  router.start();
+  /* One runtime config read. The contact address is server data (SEE
+     VEILDROP_CONTACT_EMAIL), not source code, so the same build can serve
+     different deployments. A failed read leaves it empty; the site still
+     renders and hides the mail links. */
+  fetch("/api/v1/config", { headers: { Accept: "application/json" } })
+    .then((r) => (r.ok ? r.json() : {}))
+    .catch(() => ({}))
+    .then((cfg) => {
+      window.VeilConfig = { contactEmail: cfg.contact_email || "" };
+    })
+    .finally(() => router.start());
 })();
