@@ -500,9 +500,9 @@ Gate D for this phase: read the README as a stranger. Set it up from a clean she
 |---|---|---|---|---|---|---|
 | W01 | Stable receipt signing key | [x] | [x] | [x] | [x] | Live: receipt verified with the published key; `test_receipt_key.py` (4) incl. break-check |
 | W03 | First-admin bootstrap | [x] | [x] | [x] | [x] | CLI refused on existing admin and on a weak password |
-| W06 | Secret scanning and security contact | [x] | [x] | [x] | [ ] | gitleaks job + `.gitleaks.toml` + `test_no_secrets`; gitleaks not executed on this host |
+| W06 | Secret scanning and security contact | [x] | [x] | [x] | [x] | gitleaks 8.21.2 `gitleaks git`: 50 commits, no leaks, after a real finding was fixed (test probe password randomized) and public vectors allowlisted |
 | W08 | Session token storage decision | [x] | [x] | [x] | [x] | `docs/ops.md` §Session tokens; `test_docs.py::TestSessionDecision` |
-| W09 | Rate limit behind a proxy | [x] | [x] | [x] | [ ] | `test_rate_limit.py` (4); no reverse proxy on this host to test live |
+| W09 | Rate limit behind a proxy | [x] | [x] | [x] | [x] | Live Caddy 2.9.1 in front of the app: two clients (127.0.0.1, 127.0.0.2) get separate buckets, first blocked after 10. Drill found two bugs, both fixed: uvicorn `--proxy-headers` bypassed `VEILDROP_TRUST_PROXY`, and the login route had no `Request` so all clients shared `auth:unknown` |
 | W10 | CSP and header review | [x] | [x] | [x] | [x] | `test_security_headers.py` (5), COOP/CORP added |
 
 Gate D for this phase: a forged receipt is rejected. The admin bootstrap refuses a run when an admin exists. The rate limit separates two clients behind a proxy. All three seen, not assumed.
@@ -539,8 +539,8 @@ Gate D for this phase: on a clean host, `docker compose up` serves the SPA over 
 |---|---|---|---|---|---|---|
 | W23 | Linux backup, restore, replica, promote, check | [x] | [x] | [x] | [x] | Real backup + restore; `bash -n` on all six scripts |
 | W24 | Automated restore check | [x] | [x] | [x] | [x] | `verify-restore.sh` PASS, 5 tables matched (49/66/9/40/3 rows) |
-| W25 | Live Prometheus with the rules | [x] | [x] | [x] | [ ] | compose profile + `prometheus.yml` + rules test; not started here |
-| W26 | Multi-worker metrics or one pinned worker | [x] | [ ] | [x] | [ ] | One worker pinned in compose and ops; no automated test |
+| W25 | Live Prometheus with the rules | [x] | [x] | [x] | [x] | Prometheus 3.1.0 with the shipped config: target `up`, 4 rules healthy, p99 expression 0.00495 s; `VeilDropAuthFailureSpike` FIRED at ratio 0.88 after 5 min of 401s |
+| W26 | Multi-worker metrics or one pinned worker | [x] | [x] | [x] | [x] | `test_deploy_assets::test_single_worker_is_pinned_and_documented`; live scrape of the single-worker app returned counters |
 | W27 | Log shipping and retention | [x] | [ ] | [x] | [ ] | Fluent Bit/Loki sample in ops; not run |
 | W28 | External uptime check | [x] | [ ] | [x] | [ ] | Documented; needs an external monitor account |
 | W29 | Load test with recorded numbers | [x] | [x] | [x] | [x] | 382 req/s `/health`, 242 req/s `/ready`, numbers in ops §5d |
@@ -562,7 +562,7 @@ Gate D: edit one JS file, run the command, reload the page in a browser. The ass
 |---|---|---|---|---|---|---|
 | W41 | Fresh install from a clean machine | [ ] | [ ] | [ ] | [ ] | Needs a clean host or container |
 | W42 | Full browser run | [x] | [x] | [x] | [x] | Reporter: `e2e-report.py`, case `VEIL-32E2F91C709C`, receipt signed. Investigator: `e2e-investigator.py` 16/16, case `VEIL-F60975A91EF7` — login, assign, read-only note, write grant, send, burn-on-read reveal once, evidence decrypt |
-| W43 | Restore and failover drill on staging | [ ] | [ ] | [ ] | [ ] | Restore drill done; failover needs a primary + standby pair |
+| W43 | Restore and failover drill on staging | [x] | [x] | [x] | [x] | Restore drill done earlier. Failover on a local pair (not staging): `scripts/replica.ps1` built a streaming standby, 5 replication tests passed incl. `pg_promote()` and a write after promotion. The drill found and fixed a `pg_basebackup -d` bug in the script |
 
 Gate D for this phase: the three runs are recorded with steps, results and timings. A stranger can repeat them from the records.
 
@@ -580,12 +580,12 @@ Gate D: the section 10 block is fully ticked, the tag exists, and the release no
 |---|---|---|---|
 | P1 Clean baseline | 5 items × 4 gates | [x] | 2026-12-14 |
 | P2 Docs and config truth | 8 items × 4 gates | [x] | 2026-12-14 |
-| P3 Security core | 6 items × 4 gates | [ ] | open: W06-D (gitleaks not run here), W09-D (no proxy here) |
+| P3 Security core | 6 items × 4 gates | [x] | 2026-12-15 |
 | P4 Feature truth | 5 items × 4 gates | [x] | 2026-12-15 |
 | P5 Deploy | 7 items × 4 gates | [ ] | open: W16–W19-D, W22-D (Docker not installed here) |
-| P6 Operations | 8 items × 4 gates | [ ] | open: W25-D, W26-B/D, W27-B/D, W28-B/D |
+| P6 Operations | 8 items × 4 gates | [ ] | open: W27-B/D (log shipping not run), W28-B/D (needs an external monitor account) |
 | P7 Build tooling | 1 item × 4 gates | [x] | 2026-12-14 |
-| P8 Verification | 3 items × 4 gates | [ ] | needs a clean host and a primary + standby pair |
+| P8 Verification | 3 items × 4 gates | [ ] | open: W41 (fresh install needs a clean host or container) |
 | P9 Release | 1 item × 4 gates | [ ] | after P8 |
 
 ---
@@ -639,6 +639,12 @@ Every gate tick needs a row here. Short rows. Command, result, date.
 | 2026-12-14 | W42 | B/D | `frontend/tests/e2e-report.py --url :8013` | case `VEIL-32E2F91C709C`, PASS: filed, credentials shown, receipt signed |
 | 2026-12-15 | W15/W42 | B/D | `frontend/tests/e2e-investigator.py --url :8014` | case `VEIL-F60975A91EF7`, 16/16 PASS: unlock, decrypt, read-only note, write grant, send, burn reveal once, evidence decrypt 18 bytes identical |
 | 2026-12-15 | W15 | C | Bug found by the walk: read-only investigator saw an enabled composer that failed with 403 | composer hidden for `read`, read-only note shown; investigator evidence decrypt wired; SRI refreshed |
+| 2026-12-15 | W06 | D | `gitleaks git --config .gitleaks.toml` (8.21.2) | 50 commits, no leaks; first run found 12 (test probe password, public vectors, deleted demo data) |
+| 2026-12-15 | W25 | D | Prometheus 3.1.0 + shipped config, 8 min of 401 logins | target `up`, 4 rules healthy; `VeilDropAuthFailureSpike` firing, ratio 0.88 |
+| 2026-12-15 | W26 | B/D | `pytest tests/test_deploy_assets.py`; live scrape | 11 passed; single-worker counters scraped |
+| 2026-12-15 | W43 | B/C/D | `scripts/replica.ps1` + `pytest -m replication` | standby streaming on 55433; 5 passed incl. promotion; `-d` bug fixed |
+| 2026-12-15 | W09 | D | Caddy 2.9.1 on :8088 -> app :8016 | clients 127.0.0.1 and 127.0.0.2 separated (10 then 429 vs 3x401); spoofed XFF ignored |
+| 2026-12-15 | W09 | C | Drill found: uvicorn `--proxy-headers` rewrote `request.client` from XFF for local peers; login route had no `Request` | `--no-proxy-headers` in Dockerfile and unit, compose port on loopback, login takes `Request`, tests added |
 | — | — | — | — | — |
 
 ---
