@@ -88,7 +88,7 @@ if ($uri.UserInfo -and $uri.UserInfo.Contains(":")) {
     $env:PGPASSWORD = [System.Net.WebUtility]::UrlDecode($uri.UserInfo.Split(":", 2)[1])
 }
 & (Join-Path $bin "pg_basebackup.exe") `
-    -h $hostName -p $port -U $user -d $db `
+    -h $hostName -p $port -U $user -d "dbname=$db" `
     -D $StandbyDir -X stream -C -S $SlotName -R
 if ($LASTEXITCODE -ne 0) { throw "pg_basebackup failed with exit code $LASTEXITCODE" }
 Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
