@@ -648,6 +648,9 @@ Every gate tick needs a row here. Short rows. Command, result, date.
 | 2026-12-15 | W41 | B/D | fresh venv + `veildrop_fresh` DB, `create_admin.py`, `e2e-report.py --url :8017` | migrations v1, 15 tables, `/ready` up, admin login 200, second admin refused, browser PASS `VEIL-D46E17C4EA01` |
 | 2026-12-15 | W41 | C | Drill found: CLI and README printed `/#/investigator-login`, the router serves `/#/investigator/login` | both fixed; `test_docs::TestAdminBootstrapUrl` fails if it comes back |
 | 2026-12-15 | W27 | B/D | app `VEILDROP_LOG_FORMAT=json` → Fluent Bit 3.2.3 → Loki 3.3.2 | 41 records shipped, 0 errors; query returned request logs with `correlation_id`, `status_code`, `duration_ms` |
+| 2026-12-15 | W23 | D | `replication-check.ps1` on a promoted standby, then on a fresh one | exit 1 `DEGRADED` (not in recovery), then exit 0 `HEALTHY: streaming` |
+| 2026-12-15 | §10.2 | D | admin API assign, second consume, receipt verify, expire | assign 200; second consume 410; published-key verify PASS, forged rejected; expire 200 -> reporter 410 |
+| 2026-12-15 | §10.3 | D | `curl /metrics`, `/docs` on the fresh install | 404 without the token, 404 for docs |
 | — | — | — | — | — |
 
 ---
@@ -658,45 +661,45 @@ Tick only when the evidence row exists. No exceptions.
 
 ### 10.1 Build and tests
 
-- [ ] Final commit is green in CI, all jobs.
-- [ ] Local `pytest -q` matches the CI result.
-- [ ] Replication tests ran against a real pair.
-- [ ] Dynamic WCAG audit ran in a real browser.
-- [ ] ruff, mypy, bandit, pip-audit all clean.
-- [ ] Secret scan clean.
+- [ ] Final commit is green in CI, all jobs. (Not pushed; CI has not run on these commits.)
+- [ ] Local `pytest -q` matches the CI result. (Local: 161 passed, 5 skipped; CI unknown until pushed.)
+- [x] Replication tests ran against a real pair. (5 passed, `pytest -m replication`)
+- [x] Dynamic WCAG audit ran in a real browser. (`PASS: 66 WARN: 0 FAIL: 0`)
+- [x] ruff, mypy, bandit, pip-audit all clean.
+- [x] Secret scan clean. (gitleaks 8.21.2, 50 commits, no leaks)
 
 ### 10.2 Function
 
-- [ ] Report submitted in a browser. Case ID and recovery secret issued.
-- [ ] Case unlocked with the recovery secret. Text decrypts.
-- [ ] Admin assigns the case to an investigator.
-- [ ] Investigator logs in, reads the case, decrypts it.
-- [ ] Burn-on-read: the message is gone after one read, and a second read fails.
-- [ ] Evidence uploaded, downloaded, and byte-compared.
-- [ ] Receipt verified with the published key. A forged receipt rejected.
-- [ ] Expired case is not listed.
+- [x] Report submitted in a browser. Case ID and recovery secret issued.
+- [x] Case unlocked with the recovery secret. Text decrypts.
+- [x] Admin assigns the case to an investigator. (`POST /api/v1/admin/assignments`, 200)
+- [x] Investigator logs in, reads the case, decrypts it.
+- [x] Burn-on-read: the message is gone after one read, and a second read fails. (Second consume: 410)
+- [x] Evidence uploaded, downloaded, and byte-compared. (18 bytes identical)
+- [x] Receipt verified with the published key. A forged receipt rejected.
+- [x] Expired case is not listed. (Admin expire -> status `expired`, reporter GET 410)
 
 ### 10.3 Deploy
 
-- [ ] Fresh host starts from the README or `docker compose up`.
-- [ ] HTTPS works. HTTP redirects. HSTS present.
-- [ ] `/health` reports the version and the build stamp.
-- [ ] `/metrics` returns 404 without the token, and data with it.
-- [ ] `/docs` is closed in production.
+- [x] Fresh host starts from the README or `docker compose up`. (README path only: fresh venv + fresh database; the container path is untested)
+- [ ] HTTPS works. HTTP redirects. HSTS present. (Blocked: no Docker and no TLS run on this host)
+- [x] `/health` reports the version and the build stamp.
+- [x] `/metrics` returns 404 without the token, and data with it.
+- [x] `/docs` is closed in production. (404)
 
 ### 10.4 Ops
 
-- [ ] Backup runs on schedule. Artifact is encrypted.
-- [ ] Restore check passed automatically.
-- [ ] Standby streaming. Failover drill passed. Timings recorded.
-- [ ] One alert fired for real.
-- [ ] Load test numbers are in `docs/ops.md`.
-- [ ] Logs ship to a store with retention set.
+- [ ] Backup runs on schedule. Artifact is encrypted. (Backup ran by hand and is encrypted; no cron entry on this host)
+- [x] Restore check passed automatically.
+- [x] Standby streaming. Failover drill passed. Timings recorded. (Local pair, not staging)
+- [x] One alert fired for real. (`VeilDropAuthFailureSpike`, ratio 0.88)
+- [x] Load test numbers are in `docs/ops.md`.
+- [x] Logs ship to a store with retention set. (Fluent Bit -> Loki, 720h retention)
 
 ### 10.5 Repo and docs
 
-- [ ] `git status` clean. Tag exists.
-- [ ] `CHANGELOG.md` covers the release.
+- [x] `git status` clean. Tag exists. (Tag `v0.9.0`; a new tag waits for P5 and W28)
+- [x] `CHANGELOG.md` covers the release.
 - [ ] README setup works from a clean machine.
 - [ ] No claim in README, ROADMAP or ARCHITECTURE lacks a test or a script.
 - [ ] No secret, key or personal address in a tracked file.
