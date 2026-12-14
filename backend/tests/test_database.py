@@ -16,6 +16,9 @@ RLS_TABLES = ["cases", "encrypted_messages", "encrypted_evidence", "case_envelop
 
 
 def _admin_url() -> str | None:
+    from_env = os.getenv("VEILDROP_POSTGRES_ADMIN_URL")
+    if from_env:
+        return from_env
     env_path = os.path.join(os.path.dirname(__file__), "..", ".env")
     if os.path.exists(env_path):
         with open(env_path, encoding="utf-8") as fh:
