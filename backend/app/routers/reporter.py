@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Form, HTTPException, Request
 
+from ..config import get_settings
 from ..crypto import get_provider
 from ..middleware.rate_limit import rate_limit
 from ..services import case as case_svc
@@ -186,7 +187,7 @@ async def consume_message(case_id: str, message_id: str):
     if case["status"] in ("closed", "expired"):
         raise HTTPException(status_code=410, detail=f"Case is {case['status']}")
 
-    result = await msg_svc.consume_burn(message_id)
+    result = await msg_svc.consume_burn(message_id, case_id)
     if not result:
         raise HTTPException(
             status_code=410,
@@ -202,10 +203,7 @@ async def consume_message(case_id: str, message_id: str):
 @router.post("/cases/{case_id}/evidence")
 async def upload_evidence(
     case_id: str,
-    encrypted_data: str = Form(...),
-    crypto_metadata: str = Form(...),
-    original_size: int = Form(...),
-    content_type: str | None = Form(None),
+    request: Request,
 ):
     case = await case_svc.get_case(case_id)
     if not case:
@@ -213,18 +211,31 @@ async def upload_evidence(
     if case["status"] in ("closed", "expired"):
         raise HTTPException(status_code=410, detail=f"Case is {case['status']}")
 
+    form = await request.form(max_part_size=get_settings().max_upload_size)
+    encrypted_data = form.get("encrypted_data")
+    crypto_metadata = form.get("crypto_metadata")
+    original_size = form.get("original_size")
+    content_type = form.get("content_type")
+    if (
+        not isinstance(encrypted_data, str)
+        or not isinstance(crypto_metadata, str)
+        or not isinstance(original_size, str)
+    ):
+        raise HTTPException(status_code=400, detail="Invalid data format") from None
+
     try:
         enc = bytes.fromhex(encrypted_data)
         meta = json.loads(crypto_metadata)
-    except (ValueError, json.JSONDecodeError):
+        size = int(original_size)
+    except (ValueError, json.JSONDecodeError, TypeError):
         raise HTTPException(status_code=400, detail="Invalid data format") from None
 
     result = await ev_svc.store(
         case_id=case_id,
         encrypted_data=enc,
         crypto_metadata=meta,
-        original_size=original_size,
-        content_type=content_type,
+        original_size=size,
+        content_type=content_type if isinstance(content_type, str) else None,
     )
     return result
 

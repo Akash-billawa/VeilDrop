@@ -64,10 +64,14 @@ $encDump = "$rawDump.gpg"
 $manifest = Join-Path $OutDir "MANIFEST.txt"
 
 Write-Host "[backup] dumping $db @ $hostName`:$port (user $user) ..."
-if ($env:PGPASSWORD -and $uri.UserInfo) {
-    Write-Warning "PGPASSWORD env set overrides the URL password; using PGPASSWORD."
+if ($uri.UserInfo -and $uri.UserInfo.Contains(":")) {
+    $urlPass = [System.Net.WebUtility]::UrlDecode($uri.UserInfo.Split(":", 2)[1])
+    if ($env:PGPASSWORD) {
+        Write-Warning "PGPASSWORD env set overrides the URL password; using PGPASSWORD."
+    } else {
+        $env:PGPASSWORD = $urlPass
+    }
 }
-$env:PGPASSWORD = [System.Net.WebUtility]::UrlDecode($uri.UserInfo.Split(":", 2)[1])
 & pg_dump -h $hostName -p $port -U $user -d $db -Fc -f $rawDump
 if ($LASTEXITCODE -ne 0) { throw "pg_dump failed with exit code $LASTEXITCODE" }
 
@@ -91,7 +95,7 @@ Remove-Item -LiteralPath $rawDump -Force
 Write-Host "[backup] done: $encDump"
 Write-Host "[backup] manifest line: $line"
 
-$all = Get-ChildItem -LiteralPath $OutDir -Filter "veildrop-*.dump.gpg" | Sort-Object Name
+$all = Get-ChildItem -LiteralPath $OutDir -Filter "veildrop-*.dump.gpg" | Sort-Object Name -Descending
 $excess = $all | Select-Object -Skip $Keep
 foreach ($old in $excess) {
     Write-Host "[backup] pruning $($old.Name)"

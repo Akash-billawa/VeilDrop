@@ -41,18 +41,30 @@ async def store(
         return {"message_id": str(row["message_id"]), "created_at": row["created_at"].isoformat()}
 
 
-async def consume_burn(message_id: str) -> dict | None:
+async def consume_burn(message_id: str, case_id: str | None = None) -> dict | None:
     pool = await get_pool()
     async with pool.acquire() as conn, conn.transaction():
-        row = await conn.fetchrow(
-            """
+        if case_id is not None:
+            row = await conn.fetchrow(
+                """
+                SELECT message_id, case_id, ciphertext, nonce, tag, aad, crypto_version, sender_type
+                FROM encrypted_messages
+                WHERE message_id = $1 AND case_id = $2 AND burn_after_read = true AND consumed_at IS NULL
+                FOR UPDATE
+                """,
+                message_id,
+                case_id,
+            )
+        else:
+            row = await conn.fetchrow(
+                """
                 SELECT message_id, case_id, ciphertext, nonce, tag, aad, crypto_version, sender_type
                 FROM encrypted_messages
                 WHERE message_id = $1 AND burn_after_read = true AND consumed_at IS NULL
                 FOR UPDATE
                 """,
-            message_id,
-        )
+                message_id,
+            )
         if not row:
             return None
         await conn.execute(

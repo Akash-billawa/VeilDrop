@@ -290,7 +290,7 @@ async def consume_burn(
     if not perm and session["role"] != "security_admin":
         raise HTTPException(status_code=403, detail="Case not assigned")
 
-    result = await msg_svc.consume_burn(message_id)
+    result = await msg_svc.consume_burn(message_id, case_id)
     if not result:
         raise HTTPException(
             status_code=410,
