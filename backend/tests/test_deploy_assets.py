@@ -81,6 +81,33 @@ class TestProxyAndService:
         assert "ReadWritePaths=/opt/veildrop/backend/data" in text
 
 
+class TestCIRehearsals:
+    """The deploy paths are rehearsed in CI on a Linux host with Docker."""
+
+    CI = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+
+    def _runs(self, job: str) -> str:
+        config = yaml.safe_load(self.CI.read_text(encoding="utf-8"))
+        steps = config["jobs"][job]["steps"]
+        return "\n".join(str(step.get("run", "")) for step in steps)
+
+    def test_ci_starts_the_compose_stack_and_rolls_back(self) -> None:
+        steps = self._runs("container")
+        assert "docker compose up -d --build" in steps
+        assert "create_admin.py" in steps
+        assert "--no-build" in steps, "rollback step must reuse the previous tag"
+
+    def test_ci_runs_the_systemd_unit_on_linux(self) -> None:
+        steps = self._runs("systemd")
+        assert "deploy/veildrop.service" in steps
+        assert "systemctl stop veildrop" in steps
+
+    def test_startup_log_uses_the_package_version(self) -> None:
+        main = (REPO_ROOT / "backend" / "app" / "main.py").read_text(encoding="utf-8")
+        line = next(line for line in main.splitlines() if "Starting VeilDrop" in line)
+        assert "__version__" in line, "startup log must report the same version as /health"
+
+
 class TestMonitoring:
     def test_prometheus_loads_the_shipped_rules(self) -> None:
         config = yaml.safe_load(PROM.read_text(encoding="utf-8"))

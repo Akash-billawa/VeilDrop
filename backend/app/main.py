@@ -41,7 +41,7 @@ def _configure_logging(settings) -> None:
 async def lifespan(app: FastAPI):
     s = get_settings()
     _configure_logging(s)
-    logger.info("Starting VeilDrop v0.1.0")
+    logger.info("Starting VeilDrop v%s", __version__)
 
     pool = await get_pool()
     await init_db(pool)

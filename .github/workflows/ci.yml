@@ -146,6 +146,186 @@ jobs:
       - name: SRI hashes up to date
         run: node scripts/refresh-sri.cjs --check
 
+  container:
+    name: Container (compose start, admin, rollback)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate throwaway secrets and write .env
+        run: |
+          DB_PASSWORD=$(python3 -c "import secrets; print(secrets.token_hex(16))")
+          SESSION_SECRET=$(python3 -c "import secrets; print(secrets.token_hex(32))")
+          cat > .env <<EOF
+          POSTGRES_PASSWORD=$DB_PASSWORD
+          VEILDROP_SESSION_SECRET=$SESSION_SECRET
+          VEILDROP_LOG_FORMAT=json
+          VEILDROP_TRUST_PROXY=1
+          EOF
+          echo "ADMIN_PASSWORD=$(python3 -c "import secrets; print(secrets.token_urlsafe(24) + 'aA1!')")" >> "$GITHUB_ENV"
+
+      - name: Build the previous tag and start the stack
+        run: |
+          VEILDROP_TAG=prev VEILDROP_BUILD=prev docker compose up -d --build
+          for i in $(seq 1 90); do
+            curl -sf http://127.0.0.1:8000/ready >/dev/null 2>&1 && break
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8000/ready
+          docker compose ps
+
+      - name: Check health, SPA, and closed docs
+        run: |
+          python3 - <<'PY'
+          import json, urllib.error, urllib.request
+          health = json.load(urllib.request.urlopen("http://127.0.0.1:8000/health"))
+          assert health["build"] == "prev", health
+          assert health["docs"] is None, health
+          spa = urllib.request.urlopen("http://127.0.0.1:8000/")
+          assert spa.status == 200
+          try:
+              urllib.request.urlopen("http://127.0.0.1:8000/docs")
+          except urllib.error.HTTPError as exc:
+              assert exc.code == 404, exc.code
+          else:
+              raise SystemExit("/docs must be 404")
+          print("health, SPA, closed docs OK")
+          PY
+
+      - name: Create the first admin and refuse a second
+        run: |
+          docker compose exec -T -e VEILDROP_ADMIN_PASSWORD="$ADMIN_PASSWORD" app \
+            python /app/scripts/create_admin.py --username akash --display-name "Akash"
+          if docker compose exec -T -e VEILDROP_ADMIN_PASSWORD="$ADMIN_PASSWORD" app \
+            python /app/scripts/create_admin.py --username second; then
+            echo "second admin must be refused"
+            exit 1
+          fi
+
+      - name: Log in through the API
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          body = json.dumps({"username": "akash", "password": os.environ["ADMIN_PASSWORD"]}).encode()
+          req = urllib.request.Request(
+              "http://127.0.0.1:8000/api/v1/investigator/auth/login",
+              data=body, headers={"Content-Type": "application/json"},
+          )
+          data = json.load(urllib.request.urlopen(req))
+          assert data["role"] == "security_admin", data
+          print("login OK:", data["username"], data["role"])
+          PY
+
+      - name: Deploy a new build, then roll back to the previous tag
+        run: |
+          VEILDROP_TAG=next VEILDROP_BUILD=next docker compose build
+          VEILDROP_TAG=next VEILDROP_BUILD=next docker compose up -d --no-build
+          for i in $(seq 1 60); do
+            curl -sf http://127.0.0.1:8000/ready >/dev/null 2>&1 && break
+            sleep 2
+          done
+          test "$(curl -fsS http://127.0.0.1:8000/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["build"])')" = next
+          VEILDROP_TAG=prev VEILDROP_BUILD=prev docker compose up -d --no-build
+          for i in $(seq 1 60); do
+            curl -sf http://127.0.0.1:8000/ready >/dev/null 2>&1 && break
+            sleep 2
+          done
+          test "$(curl -fsS http://127.0.0.1:8000/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["build"])')" = prev
+          python3 - <<'PY'
+          import json, os, urllib.request
+          body = json.dumps({"username": "akash", "password": os.environ["ADMIN_PASSWORD"]}).encode()
+          req = urllib.request.Request(
+              "http://127.0.0.1:8000/api/v1/investigator/auth/login",
+              data=body, headers={"Content-Type": "application/json"},
+          )
+          data = json.load(urllib.request.urlopen(req))
+          assert data["role"] == "security_admin", data
+          print("login after rollback OK:", data["username"], data["role"])
+          PY
+
+      - name: Show container logs on failure and tear down
+        if: always()
+        run: |
+          docker compose logs app --tail 100 || true
+          docker compose down -v || true
+
+  systemd:
+    name: systemd unit (bare metal)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate throwaway secrets
+        run: |
+          echo "DB_PASSWORD=$(python3 -c "import secrets; print(secrets.token_hex(16))")" >> "$GITHUB_ENV"
+          echo "SESSION_SECRET=$(python3 -c "import secrets; print(secrets.token_hex(32))")" >> "$GITHUB_ENV"
+
+      - name: Install PostgreSQL and start it
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql python3-venv
+          sudo systemctl enable --now postgresql
+          pg_isready
+
+      - name: Create the app role and database
+        run: |
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE veildrop LOGIN PASSWORD '$DB_PASSWORD';"
+          sudo -u postgres createdb -O veildrop veildrop
+
+      - name: Install the app under /opt/veildrop
+        run: |
+          sudo useradd --system --home /opt/veildrop --shell /usr/sbin/nologin veildrop
+          sudo mkdir -p /opt/veildrop
+          git archive HEAD | sudo tar -x -C /opt/veildrop
+          sudo python3 -m venv /opt/veildrop/.venv
+          sudo /opt/veildrop/.venv/bin/pip install --disable-pip-version-check -r /opt/veildrop/backend/requirements.txt
+          sudo mkdir -p /opt/veildrop/backend/data/uploads /opt/veildrop/backend/config
+          sudo tee /opt/veildrop/backend/.env >/dev/null <<EOF
+          VEILDROP_DATABASE_URL=postgresql://veildrop:$DB_PASSWORD@127.0.0.1:5432/veildrop
+          VEILDROP_SESSION_SECRET=$SESSION_SECRET
+          VEILDROP_BUILD=ci-systemd
+          VEILDROP_LOG_FORMAT=json
+          EOF
+          sudo chown -R veildrop:veildrop /opt/veildrop
+          sudo chmod 600 /opt/veildrop/backend/.env
+
+      - name: Install and start the unit
+        run: |
+          sudo cp deploy/veildrop.service /etc/systemd/system/veildrop.service
+          sudo systemd-analyze verify /etc/systemd/system/veildrop.service
+          sudo systemctl daemon-reload
+          sudo systemctl enable --now veildrop
+          for i in $(seq 1 60); do
+            curl -sf http://127.0.0.1:8000/ready >/dev/null 2>&1 && break
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8000/ready
+          curl -fsS http://127.0.0.1:8000/health
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/)" = 200
+          systemctl is-active veildrop
+
+      - name: Restart after a crash, then stop cleanly
+        run: |
+          OLD_PID=$(systemctl show -p MainPID --value veildrop)
+          sudo kill -9 "$OLD_PID"
+          NEW_PID=0
+          for i in $(seq 1 30); do
+            NEW_PID=$(systemctl show -p MainPID --value veildrop)
+            if [ "$NEW_PID" != "0" ] && [ "$NEW_PID" != "$OLD_PID" ] && systemctl is-active --quiet veildrop && curl -sf http://127.0.0.1:8000/ready >/dev/null; then
+              echo "restarted after a crash as pid $NEW_PID"
+              break
+            fi
+            sleep 1
+          done
+          test "$NEW_PID" != "0" && test "$NEW_PID" != "$OLD_PID"
+          START=$(date +%s)
+          sudo systemctl stop veildrop
+          STOP_TIME=$(( $(date +%s) - START ))
+          echo "graceful stop took ${STOP_TIME}s"
+          test "$STOP_TIME" -lt 30
+          ! systemctl is-active --quiet veildrop
+          sudo journalctl -u veildrop --no-pager | tail -n 20
+
   secrets:
     name: Secret scan (gitleaks)
     runs-on: ubuntu-latest
