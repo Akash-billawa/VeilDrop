@@ -125,11 +125,10 @@ async def validate_session(token: str) -> dict | None:
         if not row or row["revoked_at"] or row["expires_at"] < now or not row["active"]:
             return None
         if row["idle_deadline"] < now:
-            async with pool.acquire() as conn2:
-                await conn2.execute(
-                    "UPDATE investigator_sessions SET revoked_at = now() WHERE session_id = $1",
-                    row["session_id"],
-                )
+            await conn.execute(
+                "UPDATE investigator_sessions SET revoked_at = now() WHERE session_id = $1",
+                row["session_id"],
+            )
             return None
         new_idle = now + timedelta(minutes=get_settings().session_idle_minutes)
         await conn.execute(

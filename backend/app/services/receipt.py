@@ -49,6 +49,7 @@ async def issue(case_id: str, ciphertext_hash: str, crypto_version: int = 1) -> 
         "ciphertext_hash": ciphertext_hash,
         "crypto_version": crypto_version,
         "timestamp": timestamp,
+        "created_at": timestamp,
         "signature": signature.hex(),
         "verification_key": pk.hex(),
     }
@@ -79,9 +80,10 @@ async def get_receipt(case_id: str) -> dict | None:
         row = await conn.fetchrow(
             """
             SELECT sr.case_id, sr.ciphertext_hash, sr.signature, sr.created_at,
-                   rk.public_key as verification_key
+                   rk.public_key as verification_key, c.crypto_version
             FROM signed_receipts sr
             JOIN receipt_keys rk ON sr.signing_key_id = rk.key_id
+            LEFT JOIN cases c ON sr.case_id = c.case_id
             WHERE sr.case_id = $1
             ORDER BY sr.created_at DESC LIMIT 1
             """,
@@ -92,7 +94,9 @@ async def get_receipt(case_id: str) -> dict | None:
         return {
             "case_id": row["case_id"],
             "ciphertext_hash": row["ciphertext_hash"],
+            "crypto_version": row["crypto_version"] or 1,
+            "timestamp": row["created_at"].isoformat(),
+            "created_at": row["created_at"].isoformat(),
             "signature": bytes(row["signature"]).hex(),
             "verification_key": bytes(row["verification_key"]).hex(),
-            "created_at": row["created_at"].isoformat(),
         }

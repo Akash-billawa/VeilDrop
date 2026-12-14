@@ -84,8 +84,9 @@ if (Test-Path $StandbyDir) {
 }
 New-Item -ItemType Directory -Force -Path $StandbyDir | Out-Null
 
-Write-Host "[replica] base backup: $db @ $hostName`:$port (user $user) -> $StandbyDir"
-$env:PGPASSWORD = [System.Net.WebUtility]::UrlDecode($uri.UserInfo.Split(":", 2)[1])
+if ($uri.UserInfo -and $uri.UserInfo.Contains(":")) {
+    $env:PGPASSWORD = [System.Net.WebUtility]::UrlDecode($uri.UserInfo.Split(":", 2)[1])
+}
 & (Join-Path $bin "pg_basebackup.exe") `
     -h $hostName -p $port -U $user -d $db `
     -D $StandbyDir -X stream -C -S $SlotName -R

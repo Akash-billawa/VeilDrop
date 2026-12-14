@@ -51,11 +51,14 @@ $port = $uri.Port
 $user = $uri.UserInfo.Split(":")[0]
 $db = $uri.AbsolutePath.TrimStart("/")
 
-$env:PGPASSWORD = [System.Net.WebUtility]::UrlDecode($uri.UserInfo.Split(":", 2)[1])
+$urlPass = if ($uri.UserInfo -and $uri.UserInfo.Contains(":")) {
+    [System.Net.WebUtility]::UrlDecode($uri.UserInfo.Split(":", 2)[1])
+} else { $null }
+
+if ($urlPass) { $env:PGPASSWORD = $urlPass }
 
 $senders = & (Join-Path $bin "psql.exe") -h $hostName -p $port -U $user -d $db `
     -tAc "SELECT application_name || '|' || state || '|' || sync_state || '|' || coalesce(replay_lag::text, 'n/a') FROM pg_stat_replication"
-Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
 
 $healthy = $false
 Write-Host "[replcheck] primary $hostName`:$port — WAL senders:"
@@ -69,7 +72,7 @@ if (-not $senders) {
     }
 }
 
-$env:PGPASSWORD = ""
+if ($urlPass) { $env:PGPASSWORD = $urlPass }
 $recovery = & (Join-Path $bin "psql.exe") -h $StandbyHost -p $StandbyPort -U $user -d $db `
     -tAc "SELECT pg_is_in_recovery() || '|' || coalesce(pg_last_wal_replay_lsn()::text, 'n/a')" 2>$null
 Remove-Item Env:\PGPASSWORD -ErrorAction SilentlyContinue
