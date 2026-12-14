@@ -240,6 +240,11 @@ def main() -> int:
             ipage.on("pageerror", lambda exc: ierrors.append(str(exc)))
             inv_login(ipage, args.url)
             checks.append(("investigator logged in", "login" not in ipage.url))
+            ipage.goto(f"{args.url}/#/investigator/overview", wait_until="networkidle")
+            ipage.wait_for_timeout(1500)
+            checks.append(
+                ("expiry shows a future time", "Expires just now" not in ipage.inner_text("body"))
+            )
             ipage.goto(
                 f"{args.url}/#/investigator/case/{case_id}", wait_until="networkidle"
             )
@@ -250,6 +255,10 @@ def main() -> int:
             inv_open(ipage, args.url, case_id, secret)
             text = ipage.inner_text("body")
             checks.append(("investigator decrypts the report", TITLE in text))
+            checks.append(
+                ("report fields rendered", len(ipage.query_selector_all(".report-field")) >= 3)
+            )
+            checks.append(("no raw JSON in the report", '{"category"' not in text))
             checks.append(
                 (
                     "read-only note shown",
