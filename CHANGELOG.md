@@ -17,6 +17,9 @@ version is served by `GET /health`.
   `Request`, so every failed login from every client shared one `auth:unknown`
   bucket: ten bad logins a minute from anywhere locked everyone out. A test now
   fails if any `@rate_limit` route forgets the `Request` parameter.
+- **The bootstrap CLI points at the real login page.** `create_admin.py` and
+  the README printed `/#/investigator-login`; the router serves
+  `/#/investigator/login`. A docs test now fails if the wrong hash returns.
 - **`scripts/replica.ps1` works on PostgreSQL 17.** `pg_basebackup -d <db>`
   failed with "missing \"=\" after ..."; it now passes `dbname=<db>`.
 - **Read-only investigators no longer see a message composer.** The

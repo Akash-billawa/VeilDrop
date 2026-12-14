@@ -35,6 +35,17 @@ class TestPasskeyClaim:
         assert "passkey" not in site and "webauthn" not in site
 
 
+class TestAdminBootstrapUrl:
+    def test_bootstrap_points_at_a_route_the_router_serves(self) -> None:
+        """A fresh install follows this line; a wrong hash sends the admin nowhere."""
+        router = (REPO_ROOT / "frontend" / "js" / "main.js").read_text(encoding="utf-8")
+        assert '"/investigator/login"' in router
+        for path in (REPO_ROOT / "README.md", REPO_ROOT / "scripts" / "create_admin.py"):
+            text = path.read_text(encoding="utf-8")
+            assert "investigator-login" not in text, f"{path.name} names a route that does not exist"
+            assert "#/investigator/login" in text, f"{path.name} must name the login route"
+
+
 class TestChangelog:
     def test_covers_the_version_the_app_reports(self) -> None:
         from app import __version__
