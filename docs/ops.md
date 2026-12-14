@@ -272,6 +272,36 @@ Counters are per-process and reset on restart — correct for scrape-based rate
 calculation. If you run multiple uvicorn workers, each answers with only its own
 counters; move to `prometheus_client` with a multiprocess directory first.
 
+### External uptime check
+
+Point any uptime monitor at `GET /health` once a minute from outside the host.
+A 200 means the process serves requests; `/ready` is for the orchestrator, not
+for the public check. Send the alert to the same place as the Prometheus
+alerts. Do not give the monitor the metrics token, and do not expose `/metrics`
+publicly.
+
+### Log shipping
+
+Logs are one JSON object per line on stdout (`VEILDROP_LOG_FORMAT=json`). Ship
+stdout with whatever the host already runs; with Fluent Bit the whole config is:
+
+```ini
+[INPUT]
+    Name              tail
+    Path              /var/log/veildrop/*.log
+    Parser            json
+    Tag               veildrop
+
+[OUTPUT]
+    Name              loki
+    Host              loki.internal
+    Port              3100
+    Labels            job=veildrop
+```
+
+Keep 30 days, and keep the request log fields (`correlation_id`, `status_code`,
+`duration_ms`) searchable. Request bodies and query strings are never logged.
+
 Alerting rules live in `deploy/prometheus/alerting.rules.yml` and are validated
 by `backend/tests/test_prometheus_rules.py` (structure, severity, and that every
 metric family referenced actually exists in `services/metrics.py`). Point
@@ -349,6 +379,128 @@ install chromium`, then `python frontend/tests/wcag-dynamic-audit.py`. CI runs
 it in the backend job after the app boots. If you edit `frontend/js/*.js` or
 `frontend/css/*.css`, regenerate the SRI hashes in `index.html` (sha384-base64)
 or the browser blocks the asset and every view fails to render.
+
+## 5b. Container deploy
+
+Prerequisites: Docker Engine 24+ with the compose plugin.
+
+```bash
+cp deploy/env.example .env          # fill POSTGRES_PASSWORD and VEILDROP_SESSION_SECRET
+set -a && . ./.env && set +a
+docker compose up -d --build
+docker compose ps                   # db healthy, app running
+curl -fsS http://127.0.0.1:8000/ready
+```
+
+First admin, inside the container:
+
+```bash
+docker compose exec app python /app/scripts/create_admin.py --username <name>
+```
+
+TLS through Caddy:
+
+```bash
+# .env: VEILDROP_DOMAIN=<your domain>, VEILDROP_TRUST_PROXY=1
+docker compose --profile tls up -d
+```
+
+Monitoring:
+
+```bash
+cp deploy/prometheus/metrics-token.example deploy/prometheus/metrics-token
+# put the same value in VEILDROP_METRICS_TOKEN, then:
+docker compose --profile monitoring up -d prometheus
+```
+
+### Migrations on deploy
+
+Startup applies pending files from `backend/migrations/` and records each one in
+`schema_migrations`. Each file runs in its own transaction, so a failure leaves
+the schema unchanged and the app does not start.
+
+```bash
+docker compose exec db psql -U veildrop -d veildrop \
+  -c "SELECT version, applied_at FROM schema_migrations ORDER BY version"
+```
+
+Never edit a migration that has been applied. Add `NNN_description.sql`.
+
+### Rollback
+
+1. Tag each build: `VEILDROP_TAG=$(git rev-parse --short HEAD) docker compose build`.
+2. Bad deploy: set `VEILDROP_TAG` back to the previous tag and run
+   `docker compose up -d --no-build`. The app returns to the old code.
+3. Schema changes are forward-only. Restoring the database is the rollback for
+   a migration; take a dump before every deploy that includes one (§2).
+4. Confirm: `/ready` returns 200, `/health` shows the expected `build` stamp,
+   and one investigator can log in.
+
+### systemd (VM or bare metal)
+
+`deploy/veildrop.service` runs the app as the `veildrop` user with a hardened
+unit. Install steps are at the top of that file. Operate it with:
+
+```bash
+sudo systemctl status veildrop
+sudo journalctl -u veildrop -f
+sudo systemctl restart veildrop   # graceful: SIGTERM, 20s drain
+```
+
+## 5c. Linux operations scripts
+
+The PowerShell scripts stay for Windows workstations. Every operation has a
+bash equivalent for Linux hosts:
+
+| Task | Script | What it does |
+|---|---|---|
+| Encrypted backup | `scripts/backup.sh` | `pg_dump -Fc` → `gpg --symmetric AES256`, SHA-256 manifest, `--keep` retention |
+| Restore | `scripts/restore.sh` | Verifies the checksum, `--exit-on-error`, optional `--clean` |
+| Restore drill | `scripts/verify-restore.sh` | Creates a scratch DB owned by the app role, restores, compares row counts, drops it |
+| Provision standby | `scripts/replica.sh` | `pg_basebackup -X stream -C -S slot -R`, starts the node |
+| Replication health | `scripts/replication-check.sh` | Exit 0 only when a WAL sender streams and the standby is in recovery |
+| Promote standby | `scripts/promote.sh` | `pg_ctl promote`, waits for the node to leave recovery |
+
+Scheduled backup with cron:
+
+```cron
+15 2 * * * cd /opt/veildrop && VEILDROP_BACKUP_DIR=/var/backups/veildrop \
+  VEILDROP_BACKUP_PASSPHRASE_FILE=/etc/veildrop/backup.passphrase \
+  scripts/backup.sh >> /var/log/veildrop-backup.log 2>&1
+45 2 * * * cd /opt/veildrop && VEILDROP_BACKUP_DIR=/var/backups/veildrop \
+  VEILDROP_BACKUP_PASSPHRASE_FILE=/etc/veildrop/backup.passphrase \
+  scripts/verify-restore.sh >> /var/log/veildrop-restore-drill.log 2>&1
+```
+
+Drill result (2026-12-14, PostgreSQL 17, gpg 2.x): backup of the live database
+restored into a scratch database and matched exactly — 49 cases, 66 messages,
+9 evidence rows, 40 receipts, 3 investigators.
+
+Two things that drill proved the hard way, now fixed in the scripts:
+
+- `pg_restore` ignores errors by default and still exits 0. `restore.sh` passes
+  `--exit-on-error`, so a partial restore fails loudly.
+- A scratch database created by the admin role is owned by that role, and the
+  app role cannot create objects in `public` on PostgreSQL 15+. create it with
+  `--owner=<app role>`.
+
+## 5d. Capacity
+
+Measured 2026-12-14 on one development host (Windows, one uvicorn worker,
+PostgreSQL 17 on localhost, `scripts/loadtest.py`):
+
+| Endpoint | Requests | Concurrency | OK | p50 | p95 | p99 | Throughput |
+|---|---|---|---|---|---|---|---|
+| `/health` | 300 | 10 | 300 | 7.2 ms | 30.0 ms | 490 ms | 382 req/s |
+| `/ready` | 200 | 10 | 200 | 9.3 ms | 211 ms | 604 ms | 242 req/s |
+
+These describe that one host. They are not a promise for other hardware. Run
+the same command on the target host before you size anything.
+
+**Worker model.** The service runs **one worker**. Request counters in
+`services/metrics.py` are per process, so several workers would each answer
+`/metrics` with its own numbers and the graphs would be wrong. Scale out only
+after moving the counters to `prometheus_client` multiprocess mode.
 
 ## 6. Incident response summary
 

@@ -1,0 +1,50 @@
+"""Documents must not drift back into claims the code does not keep."""
+
+from __future__ import annotations
+
+import pathlib
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+README = REPO_ROOT / "README.md"
+LICENSE = REPO_ROOT / "LICENSE"
+OPS = REPO_ROOT / "docs" / "ops.md"
+ARCH = REPO_ROOT / "ARCHITECTURE.md"
+ROADMAP = REPO_ROOT / "ROADMAP.md"
+
+
+class TestLicence:
+    def test_readme_and_licence_file_agree(self) -> None:
+        assert LICENSE.read_text(encoding="utf-8").startswith("MIT License")
+        readme = README.read_text(encoding="utf-8")
+        assert "MIT" in readme, "README must name the licence the LICENSE file uses"
+        assert "All rights reserved" not in readme, "README contradicts the MIT licence"
+
+
+class TestPasskeyClaim:
+    def test_architecture_marks_webauthn_as_not_implemented(self) -> None:
+        text = ARCH.read_text(encoding="utf-8")
+        assert "not implemented" in text.lower(), "ARCHITECTURE must not present WebAuthn as shipped"
+
+    def test_roadmap_marks_webauthn_as_open(self) -> None:
+        text = ROADMAP.read_text(encoding="utf-8")
+        assert "not built" in text.lower() or "open item" in text.lower()
+
+    def test_public_site_makes_no_passkey_claim(self) -> None:
+        site = (REPO_ROOT / "frontend" / "js" / "site.js").read_text(encoding="utf-8").lower()
+        assert "passkey" not in site and "webauthn" not in site
+
+
+class TestChangelog:
+    def test_covers_the_version_the_app_reports(self) -> None:
+        from app import __version__
+
+        text = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        assert f"## {__version__}" in text, f"CHANGELOG has no entry for {__version__}"
+
+
+class TestSessionDecision:
+    def test_ops_documents_token_storage_and_its_risk(self) -> None:
+        text = OPS.read_text(encoding="utf-8")
+        assert "sessionStorage" in text
+        assert "CSRF" in text
