@@ -789,6 +789,7 @@ window.VeilInvestigator = (() => {
   function wsCaseConversation(ws, data) {
     const messages = data.messages || [];
     const hasEnvelope = data.envelope && data.envelope.wrapped_dek;
+    const canWrite = data.permission !== "read";
     let dek = null;
 
     function renderMessages() {
@@ -846,7 +847,7 @@ window.VeilInvestigator = (() => {
         <div class="thread" id="inv-thread">
           ${messages.length ? messages.map((m) => sealedMsgCard(m, false)).join("") : emptyState(U.icon("edit"), "No messages yet", "Send a message below to start the conversation.")}
         </div>
-        ${hasEnvelope ? `
+        ${hasEnvelope ? (canWrite ? `
         <div class="composer" style="margin-top:var(--sp-4)">
           <div class="field" style="flex:1">
             <label for="inv-msg" class="sr-only">Message</label>
@@ -856,7 +857,14 @@ window.VeilInvestigator = (() => {
             <button class="btn btn-secondary" id="inv-burn" title="Send as burn-on-read" disabled>${U.icon("flame")} Burn</button>
             <button class="btn btn-primary" id="inv-send" disabled>${U.icon("edit")} Send</button>
           </div>
-        </div>` : ""}
+        </div>` : `
+        <div class="alert alert-info" style="margin-top:var(--sp-4)">
+          <span class="icon">${U.icon("lock")}</span>
+          <div class="alert-body">
+            <span class="alert-title">Read-only access</span>
+            <span>You can read this case, but you can't send messages. Ask an admin for write access.</span>
+          </div>
+        </div>`) : ""}
       </div>`;
 
     U.secretToggles(ws);
@@ -875,6 +883,7 @@ window.VeilInvestigator = (() => {
         try {
           const kek = await C.deriveKek(secretBytes);
           dek = await C.unwrapDek(kek, C.hexToBytes(data.envelope.wrapped_dek));
+          data._dek = dek;
           for (const m of messages) {
             if (!m.aad || m._plaintext) continue;
             // A reporter's unconsumed burn-on-read message must only be decrypted
@@ -888,7 +897,7 @@ window.VeilInvestigator = (() => {
             } catch (_) { m._plaintext = null; }
           }
           renderMessages();
-          if (msgInput) { msgInput.disabled = false; sendBtn.disabled = false; }
+          if (msgInput && sendBtn) { msgInput.disabled = false; sendBtn.disabled = false; }
           const burnBtn = ws.querySelector("#inv-burn");
           if (burnBtn) burnBtn.disabled = false;
           U.toast("Conversation decrypted.", "success");
@@ -989,7 +998,7 @@ window.VeilInvestigator = (() => {
           <span class="icon">${U.icon("lock")}</span>
           <div class="alert-body">
             <span class="alert-title">Encrypted evidence</span>
-            <span>Files are encrypted client-side and stored by content hash. Secure decrypt-and-view ships in later phases and isn't available in this console yet — you can download the sealed ciphertext copy.</span>
+            <span>Files are encrypted on the reporter's device. Unlock the conversation with the reporter's recovery secret to decrypt a file in your browser. You can also download the sealed ciphertext copy.</span>
           </div>
         </div>
         <div class="evidence-grid">
@@ -1045,7 +1054,61 @@ window.VeilInvestigator = (() => {
           U.toast(err.detail || "Download failed.", "error");
         }
       });
+      const decryptBtn = overlay.querySelector("#ev-decrypt");
+      if (data._dek) {
+        decryptBtn.disabled = false;
+        decryptBtn.addEventListener("click", async () => {
+          decryptBtn.disabled = true;
+          try {
+            const res = await apiFetch(`/api/v1/investigator/cases/${encodeURIComponent(data.case_id)}/evidence/${encodeURIComponent(id)}`);
+            let meta = res.crypto_metadata;
+            if (typeof meta === "string") { try { meta = JSON.parse(meta); } catch (_) { meta = {}; } }
+            meta = meta || {};
+            const objectId = meta.file_id || meta.object_key || f.object_key || "";
+            if (!objectId) throw new Error("Evidence object id missing from metadata");
+            const bytes = await C.decryptFile(data._dek, objectId, C.hexToBytes(res.encrypted_data));
+            const name = "veildrop-evidence-" + id.slice(0, 8) + invExtFor(f.content_type);
+            invSaveBytes(bytes, name, f.content_type || "application/octet-stream");
+            U.toast("Evidence decrypted and downloaded.", "success");
+          } catch (err) {
+            U.toast((err && err.message) || "Could not decrypt the evidence — wrong recovery secret?", "error");
+          } finally {
+            decryptBtn.disabled = false;
+          }
+        });
+      }
     }));
+  }
+
+  function invExtFor(contentType) {
+    if (!contentType) return ".bin";
+    const map = {
+      "application/pdf": ".pdf",
+      "application/zip": ".zip",
+      "application/json": ".json",
+      "text/plain": ".txt",
+      "text/csv": ".csv",
+      "image/png": ".png",
+      "image/jpeg": ".jpg",
+      "image/gif": ".gif",
+      "image/webp": ".webp",
+    };
+    if (map[contentType]) return map[contentType];
+    const slash = contentType.split("/");
+    if (slash.length === 2 && slash[0] === "image") return "." + slash[1];
+    return ".bin";
+  }
+
+  function invSaveBytes(bytes, filename, contentType) {
+    const blob = new Blob([bytes], { type: contentType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
 
   function wsCaseSecurity(ws, data) {
