@@ -80,11 +80,11 @@ Calm, clear, precise, human. No jargon on reporter screens. No fear-based copy (
 
 1. Foundation — `index.html`, `css/tokens.css`, `css/base.css`
 2. Design system — `css/components.css`, `js/theme.js`, `js/ui.js` (toast / dialog / copy / skeleton)
-3. Core — `js/router.js`, `js/mock-data.js`
+3. Core — `js/router.js`, `js/crypto.js`
 4. Reporter journey — landing → submit → case created → access → reporter case workspace
 5. Investigator journey — login → shell → overview → cases → critical → case workspace → security → audit
 6. Polish — responsive, empty/error/loading states, reduced-motion, keyboard, verification
 
 ## 9. Non-Goals
 
-Backend architecture, databases, encryption, authentication servers, and infrastructure are **out of scope**. All interactions are polished mock states driven by client-side mock data, with realistic sequences and no fake percentages.
+Backend architecture, databases, encryption, authentication servers, and infrastructure are **out of scope** for this design document. The shipped app talks to the real API; demo case data was removed.

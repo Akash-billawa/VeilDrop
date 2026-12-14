@@ -101,7 +101,7 @@ GET /metrics  Prometheus text, needs Authorization: Bearer $VEILDROP_METRICS_TOK
 ## Running Tests
 
 ```bash
-# Backend tests (114 tests; the 5 replication tests skip without a standby pair)
+# Backend tests (the replication tests skip without a standby pair)
 cd backend
 python -m pytest -q
 
@@ -132,7 +132,7 @@ VeilDrop/
 │   │   ├── routers/             # reporter, investigator, admin endpoints
 │   │   ├── services/            # auth, case, envelope, evidence, message, receipt
 │   │   └── middleware/          # logging, rate limiting, security headers
-│   ├── tests/                   # 100+ tests (crypto, auth, replication, SRI, WCAG)
+│   ├── tests/                   # tests (crypto, auth, replication, SRI, docs, deploy assets)
 │   └── requirements.txt
 ├── frontend/
 │   ├── index.html               # SPA shell with SRI-hashed assets

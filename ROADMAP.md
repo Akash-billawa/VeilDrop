@@ -2,7 +2,7 @@
 
 **Post-Quantum-Ready Zero-Knowledge Anonymous Reporting & Secure Evidence Exchange Platform**
 
-Last updated: 2026-08-19
+Last updated: 2026-12-15
 
 ---
 
@@ -51,15 +51,14 @@ VeilDrop lets anonymous reporters submit sensitive reports and evidence that are
 
 ### Frontend — `frontend/`
 - `css/` — `tokens.css` (design tokens), `base.css`, `components.css`, `pages.css`, `site.css`
-- `js/` — `router.js`, `main.js`, `crypto.js`, `mock-data.js`, `theme.js`, `ui.js`, `reporter.js` (~71 KB), `investigator.js` (~50 KB), `site.js` (~58 KB, public site)
-- `tests/` — `crypto.test.cjs`, `gen-vectors.cjs`, `wcag-audit.cjs` (static WCAG 2.2 AA audit, exit 0)
+- `js/` — `router.js`, `main.js`, `crypto.js`, `theme.js`, `ui.js`, `reporter.js`, `investigator.js`, `site.js` (public site)
+- `tests/` — `crypto.test.cjs`, `gen-vectors.cjs`, `wcag-audit.cjs`, `wcag-dynamic-audit.py`, `e2e-report.py`, `e2e-investigator.py`
 
 ### Docs
 - `ARCHITECTURE.md` — full security architecture + threat model + 12-phase roadmap
 - `docs/ops.md` — backups/restore, key lifecycle, env vars, observability, deploy + incident checklist
 - `frontend/README.md` — frontend master spec (design system, tokens, page inventory)
 - `docs/superpowers/specs/2026-08-06-stage2-public-website-design.md` — Stage 2 website spec (approved)
-- `VeilDrop Premium UI-UX Master Prompt.pdf` — UI/UX master prompt
 - `scripts/backup.ps1` — timestamped, GPG-AES256-encrypted `pg_dump` + SHA-256 manifest + retention
 - `scripts/backup-schedule.ps1` — registers the scheduled backup task; passphrase stored DPAPI-encrypted (owner-only ACL)
 
@@ -74,29 +73,24 @@ VeilDrop lets anonymous reporters submit sensitive reports and evidence that are
 - **Fixed CSP cross-origin bug:** `reporter.js` / `investigator.js` hardcoded `const API='http://localhost:8000'` while the app is served on `127.0.0.1:8000`; CSP `connect-src 'self'` blocked it. Changed both to `const API=''` (same-origin). Live report submissions now work end-to-end (no "Vault unavailable — demo case" fallback).
 - **Phase 12 observability ✅:** `app/middleware/logging.py` — `JsonFormatter` (one JSON object per record; only allowlisted extras) + `RequestLogMiddleware` (method/path/status/duration/correlation per request). `CorrelationMiddleware` sets `request.state.correlation_id`; order is RequestLog → Correlation → SecurityHeaders. `VEILDROP_LOG_FORMAT=json` enables it; live-smoke-tested on `/health` (structured startup + request logs, correlation id echoed). `config.py` gained `log_format`.
 - **Phase 12 ops ✅:** `docs/ops.md` (env reference, pg_dump restore procedure, what else must be backed up, key rotation, deploy checklist, incident table) + `scripts/backup.ps1` (GPG-AES256-encrypted timestamped `pg_dump -Fc`, SHA-256 manifest, retention pruning, SecureString passphrase, never writes passphrase to disk).
-- **Phase 12 WCAG ✅:** `frontend/tests/wcag-audit.cjs` — zero-dependency static WCAG 2.2 AA audit; theme leaks fixed (`parseTheme` explicit selector, comments stripped before matching), text vs graphical contrast classified separately (1.4.11). Muted-text contrast raised in both themes (`--text-muted` light `#646870`, dark `#8d93a0`) → **PASS 77 / WARN 23 / FAIL 0**; tokens.css SRI hash regenerated and verified by `test_sri.py`. Added to CI.
+- **Phase 12 WCAG ✅:** `frontend/tests/wcag-audit.cjs` — zero-dependency static WCAG 2.2 AA audit; theme leaks fixed (`parseTheme` explicit selector, comments stripped before matching), text vs graphical contrast classified separately (1.4.11). Muted-text contrast raised in both themes (`--text-muted` light `#646870`, dark `#8d93a0`) → **PASS 84 / WARN 0 / FAIL 0**; tokens.css SRI hash regenerated and verified by `test_sri.py`. Added to CI.
 - **Fixed `/access` demo hint:** hint showed truncated recovery secret so users could never unlock; now interpolates `window.VeilMock.reporters.CASE_ID` and `.recovery`.
 - **Fixed site shell bugs:** mobile nav backdrop appended to `document.body` (backdrop-filter made `.site-nav` the containing block), footer Privacy→`#/security` / Terms→`#/faq` redirects, `[id]{scroll-margin-top}` for sticky-nav offset.
 - **Confirmed non-bugs (by design):** metric styles, wizard stepper dots offscreen on `/submit|mobile` (internally scrollable), `#continue-case` disabled until `#creds-confirm` checked, evidence confirm reset on edit→stage2.
 - **Responsive verification:** desktop / tablet / mobile screenshots (e.g. `landing-desktop-responsive.png`, `landing-mobile-responsive.png`) and laptop-hero/CTA/section screenshots at 1366 px; master landing v2 built (`master-landing-desktop-v2.png`).
 
-- **Fixed intermittent 500 on case creation (root cause of "Vault unavailable — demo case"):** `backend/app/middleware/rate_limit.py` `_cleanup` ran `DELETE FROM rate_limit_buckets WHERE window_start < now() - $1` with an untyped Python `timedelta` param; Postgres inferred `now() - $1` as `timestamptz - timestamptz = interval`, then `timestamptz < interval` threw `UndefinedFunctionError` → 500. Since cleanup runs once per 60 s, the **first rate-limited request in every minute window** 500'd, so live reporter submissions intermittently fell back to the client-side demo case (`VEIL-77D913D6E815`). Fixed with explicit `$1::interval` cast; verified by hammering the endpoint across three consecutive 60 s windows (all 200, no errors) and the full live loop (reporter create → admin login/assign → investigator list). Note: `rate_limit_case_per_min` default is 5/min per IP; a 429 also triggers the demo fallback.
-- **Admin case list + "Assign to me" for security_admin:** Added `GET /api/v1/admin/cases` endpoint (returns all cases with `is_assigned` / `permission` / `assignment_count` per investigator); added `list_all_cases()` in `case.py` service. Investigator UI (`investigator.js`) now fetches all cases for `security_admin` instead of only assigned ones, adds an **"Unassigned" tab**, and shows an **"Assign to me"** button on unassigned rows (wired to `POST /api/v1/admin/assignments`). Regenerated investigator.js SRI hash (`v=13`).
-- **Investigator decryption + message composer (full E2E loop):** On assignment, the admin endpoint now **auto-copies the reporter's wrapped DEK** into an investigator envelope (same algorithm, same wrapped key — demo shortcut for key distribution). Investigator conversation tab now shows a **recovery-secret unlock input** that derives KEK → unwraps DEK → decrypts all messages client-side (via `C.deriveKek` / `C.unwrapDek` / `C.decryptObject`). Once unlocked, the **message composer** encrypts replies client-side (AES-256-GCM via `C.encryptObject`) and POSTs them as Form data. Burn-on-read messages can be revealed and consumed in-browser. Investigator `POST /cases/{id}/messages` endpoint changed from query params to **Form body** (consistent with reporter endpoint). Regenerated investigator.js SRI hash (`v=15`). Full E2E verified: reporter submit → admin assign (auto-envelope) → investigator unlock + decrypt → investigator reply → reporter sees both messages.
-- **Burn-on-read full loop (admin bypass + consume resilience):** `security_admin` can now view any case (including unassigned) by falling back to the reporter envelope (`reporter-{case_id}`) when no investigator envelope exists. Investigator burn-on-read flow: sealed card → "Reveal message" → client decrypt → best-effort consume POST → `consumed_at` set server-side. Consume endpoint returns `410 Gone` if already consumed or not burn-flagged. Added `VeilCrypto` alias in `investigator.js` for crypto API access. Regenerated investigator.js SRI hash (`v=16`).
+- **Fixed intermittent 500 on case creation (root cause of "Vault unavailable — demo case"):** `backend/app/middleware/rate_limit.py` `_cleanup` ran `DELETE FROM rate_limit_buckets WHERE window_start < now() - $1` with an untyped Python `timedelta` param; Postgres inferred `now() - $1` as `timestamptz - timestamptz = interval`, then `timestamptz < interval` threw `UndefinedFunctionError` → 500. Since cleanup runs once per 60 s, the **first rate-limited request in every minute window** 500'd, so live reporter submissions intermittently fell back to the client-side demo case (`VEIL-77D913D6E815`). Fixed with explicit `$1::interval` cast; verified by hammering the endpoint across three consecutive 60 s windows (all 200, no errors) and the full live loop (reporter create → admin login/assign → investigator list). Note: `rate_limit_case_per_min` default is 5/min per IP; a 429 is shown to the reporter as an error.
+- **Admin case list + "Assign to me" for security_admin:** Added `GET /api/v1/admin/cases` endpoint (returns all cases with `is_assigned` / `permission` / `assignment_count` per investigator); added `list_all_cases()` in `case.py` service. Investigator UI (`investigator.js`) now fetches all cases for `security_admin` instead of only assigned ones, adds an **"Unassigned" tab**, and shows an **"Assign to me"** button on unassigned rows (wired to `POST /api/v1/admin/assignments`). SRI hashes refreshed with `scripts/refresh-sri.cjs`.
+- **Investigator decryption + message composer (full E2E loop):** On assignment, the admin endpoint now **auto-copies the reporter's wrapped DEK** into an investigator envelope (same algorithm, same wrapped key — demo shortcut for key distribution). Investigator conversation tab now shows a **recovery-secret unlock input** that derives KEK → unwraps DEK → decrypts all messages client-side (via `C.deriveKek` / `C.unwrapDek` / `C.decryptObject`). Once unlocked, the **message composer** encrypts replies client-side (AES-256-GCM via `C.encryptObject`) and POSTs them as Form data. Burn-on-read messages can be revealed and consumed in-browser. Investigator `POST /cases/{id}/messages` endpoint changed from query params to **Form body** (consistent with reporter endpoint). SRI hashes refreshed with `scripts/refresh-sri.cjs`. Full E2E verified: reporter submit → admin assign (auto-envelope) → investigator unlock + decrypt → investigator reply → reporter sees both messages.
+- **Burn-on-read full loop (admin bypass + consume resilience):** `security_admin` can now view any case (including unassigned) by falling back to the reporter envelope (`reporter-{case_id}`) when no investigator envelope exists. Investigator burn-on-read flow: sealed card → "Reveal message" → client decrypt → best-effort consume POST → `consumed_at` set server-side. Consume endpoint returns `410 Gone` if already consumed or not burn-flagged. Added `VeilCrypto` alias in `investigator.js` for crypto API access. SRI hashes refreshed with `scripts/refresh-sri.cjs`.
 
 ### Verification suites (all green unless noted)
 | Suite | Result |
 |---|---|
-| `wizard_probe.py` | 50/50 |
-| `stage2_browser_probe.py` | 22 ok |
-| `func_probe.py` | passed |
-| `geom_audit.py` | 12/12 |
-| `app_audit.py` | 19/25 (6 flags = known `/submit|mobile` wizard-dot design) |
-| `verify-all.cjs` | 9/9 |
-| `node --check` (all JS) | parse ok |
-| `site.js` self-check | 4/4 |
-| Backend pytest (`backend/tests/`) | green — authz, burn, crypto, database, expiration, hybrid_kem, observability, perf (`-m perf`), protocol, receipt, spec_vectors, sri, vectors, prometheus_rules (`100 passed` full suite) |
+| Backend pytest (`backend/tests/`) | 163 passed, 5 skipped — authz, burn, crypto, database, expiration, hybrid_kem, observability, perf (`-m perf`), protocol, receipt, spec_vectors, sri, vectors, prometheus_rules, docs, deploy_assets, rate_limit |
+| `frontend/tests/e2e-report.py` | PASS — browser reporter flow, receipt signed |
+| `frontend/tests/e2e-investigator.py` | 16/16 — login, assign, unlock, decrypt, read-only note, write grant, send, burn-on-read, evidence decrypt |
+| `frontend/tests/crypto.test.cjs` | 9 checks passed |
 | `pytest -m replication` | 5/5 green against a live primary+standby pair (CI: `scripts/ci-replication-setup.sh`) |
 | `frontend/tests/wcag-audit.cjs` | PASS 84 / WARN 0 / FAIL 0 (exit 0) |
 | `frontend/tests/wcag-dynamic-audit.py` | PASS 66 / WARN 0 / FAIL 0 — real Chromium: tab order + focus indicators on all 9 views, skip link, FAQ accordion ARIA, contact-form error identification + live regions, reduced-motion clamp, 320px reflow (CI: backend job) |
@@ -112,9 +106,10 @@ VeilDrop lets anonymous reporters submit sensitive reports and evidence that are
 1. **Frontend ML-KEM (Phase 10 follow-up)** — switch reporter/investigator to V2 hybrid envelopes once browsers expose ML-KEM in WebCrypto; update `frontend/js/crypto.js` + regenerate cross-language vectors, then flip `crypto_versions` V2 to active.
 2. **Dynamic WCAG verification** — DONE: `frontend/tests/wcag-dynamic-audit.py` (Playwright) automates the static audit's manual items — 2.4.3/2.4.7 tab order + visible focus per view, 2.4.1 skip link, 4.1.2 FAQ accordion `aria-expanded`, 3.3.1/3.3.2/4.1.3 contact-form errors + live regions, 2.3.3 reduced-motion clamp, 1.4.10 reflow at 320px; PASS 66/0/0. Fixed along the way: `<nav>` landmarks on the submit/access/login/case shells (was `div.nav-actions`), heading-level skips (footer columns h4→h3, "Still curious?"/"Send a message" h3→h2). Wired into CI (playwright pinned in `requirements-dev.txt`).
 3. **Metrics endpoint** — DONE: Prometheus `/metrics` behind `VEILDROP_METRICS_TOKEN` (404 when unset) with `veildrop_http_requests_total` + duration histogram; `deploy/prometheus/alerting.rules.yml` (p99 > 2s, 5xx ratio > 5%, 401 spike, no-traffic) validated by `backend/tests/test_prometheus_rules.py` and documented in `docs/ops.md` §3.
-4. **Backup scheduling** — DONE: `scripts/backup-schedule.ps1` registers a scheduled task running `scripts/backup.ps1` with the passphrase persisted as a DPAPI blob (owner-only ACL, never plaintext); restore drill passed end-to-end against a scratch PG 17 (seed → encrypted backup → gpg decrypt → `pg_restore` → byte-for-byte match → teardown). Runbook in `docs/ops.md` §2.
-5. **WebAuthn / passkeys** — open. The dependency and the `webauthn_credentials` table exist, but no route and no browser call use them. Build the register/login flow, or drop the claim from the docs.
-6. **Platform choices** (to be confirmed): CI/CD provider, deployment target, receipt key management.
+4. **Backup scheduling** — DONE: `scripts/backup-schedule.ps1` (Windows task) and `scripts/backup.sh` (Linux cron/timer) run the encrypted backup; `scripts/verify-restore.sh` restores the latest dump into a scratch DB and fails on a row mismatch. Runbook in `docs/ops.md` §2.
+5. **Observability** — DONE: Prometheus with the shipped scrape config and alerting rules runs against the app; an auth-failure alert was seen firing. Fluent Bit ships JSON logs to Loki with a 720h retention rule. Docker Compose and a Caddy TLS sample are shipped.
+6. **WebAuthn / passkeys** — open. The dependency and the `webauthn_credentials` table exist, but no route and no browser call use them. Build the register/login flow, or drop the claim from the docs.
+7. **Platform choices** (to be confirmed): deployment target, external uptime monitor, receipt key management in production.
 
 ---
 
@@ -122,6 +117,6 @@ VeilDrop lets anonymous reporters submit sensitive reports and evidence that are
 
 - App is served from `C:\DataSecure\backend` via uvicorn on `127.0.0.1:8000`; frontend mounted same-origin.
 - `.env` holds session secret + receipt key paths (dev); production secrets/rotation not yet set up.
-- `app_audit.py` flags 6 items all traced to the intentional `/submit|mobile` wizard-dot design.
 - Post-quantum ML-KEM V2 is registered but inactive — client seal waits for browser ML-KEM in WebCrypto.
-- Scheduled backup task is registered per-machine (`backup-schedule.ps1`) but not yet run on a real deployment; production Prometheus + Alertmanager wiring still to be stood up.
+- Backup schedule is not installed on a production host yet; the backup and restore check were run by hand.
+- External uptime check needs a public host and a monitor account.
