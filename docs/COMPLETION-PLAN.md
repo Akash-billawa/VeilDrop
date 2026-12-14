@@ -660,6 +660,7 @@ Every gate tick needs a row here. Short rows. Command, result, date.
 | 2026-12-15 | §10.1 | — | CI run 49407519061 (all 6 jobs): backend 166 passed 5 skipped, WCAG 66/0/0, e2e reporter PASS; container, systemd, frontend, replication, gitleaks success | all jobs green; local `pytest -q` matches 166/5 |
 | 2026-12-15 | W09/W14 | C | CI found: rate-limit route guard broke on FastAPI 0.141 lazy routers; RLS test skipped because it read only `backend/.env`; Playwright 1.60 has no Chromium on Ubuntu 26.04 | guard walks wrapper routers; admin URL reads env first; runners pinned to `ubuntu-24.04` |
 | 2026-12-15 | §10.4 | D | `scripts/backup-schedule.ps1` registered a daily task at 04:03; task fired, then `gpg -d` and `pg_restore -l` on the artifact | task result 0; `veildrop-20261215-040300.dump.gpg` 209,748 bytes; AES256 decrypt gave `PGDMP`, 15 table data entries; task and temporary PATH entry removed |
+| 2026-12-15 | W18/§7.7 | D | CI run 49410044902, container job with `--profile tls` | HTTPS 200 through the shipped Caddyfile, HTTP 308 redirect, HSTS + nosniff present, no `Server` header |
 | — | — | — | — | — |
 
 ---
@@ -690,7 +691,7 @@ Tick only when the evidence row exists. No exceptions.
 
 ### 10.3 Deploy
 
-- [x] Fresh host starts from the README or `docker compose up`. (README path only: fresh venv + fresh database; the container path is untested)
+- [x] Fresh host starts from the README or `docker compose up`. (README path: fresh venv + fresh database; container path: CI compose job builds and starts the shipped stack)
 - [x] HTTPS works. HTTP redirects. HSTS present. (Shipped Caddyfile, localhost + internal CA; no public certificate issued here)
 - [x] `/health` reports the version and the build stamp.
 - [x] `/metrics` returns 404 without the token, and data with it.
