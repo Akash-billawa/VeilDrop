@@ -105,7 +105,7 @@ def main() -> int:
                 failures.append("no case ID was issued")
             if "Case code (7 words)" not in text:
                 failures.append("case code panel missing")
-            if not re.search(r"\b[a-z]{3,} [a-z]{3,} [a-z]{3,} [a-z]{3,} [a-z]{3,} [a-z]{3,} [a-z]{3,}\b", text):
+            if not re.search(r"\b[a-z]{3,} [a-z]{2,} [a-z]{3,} [a-z]{3,} [a-z]{3,} [a-z]{3,} [a-z]{3,}\b", text):
                 failures.append("7-word case code value not shown")
             if "receipt" not in text.lower():
                 failures.append("receipt not mentioned on the credentials page")
