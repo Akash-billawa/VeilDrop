@@ -177,6 +177,116 @@
     return decryptObject(dek, "evidence", objectId, ct, nonce, tag);
   }
 
+  /* ---------------- envelope v3: chunked files with size buckets -------------
+   * Format: MAGIC(4)="VDV3" || u32be plainLen || u8 chunkCount|| per chunk:
+   * u32be ctLen || nonce(12) || ct || tag(16).
+   * Plaintext is padded to a size bucket before encryption (zeros after the
+   * true bytes; plainLen stays inside the header and is only trusted after
+   * every chunk tag verifies). Chunk keys/AAD bind object id, index, total.
+   * Old whole-file blobs have no magic and still decrypt on the v1 path. */
+  var V3_MAGIC = [0x56, 0x44, 0x56, 0x33]; // "VDV3"
+  var CHUNK_SIZE = 65536;
+  var SIZE_BUCKETS = [1024, 4096, 16384, 65536, 262144, 1048576];
+  function bucketSize(n) {
+    for (var i = 0; i < SIZE_BUCKETS.length; i++) if (n <= SIZE_BUCKETS[i]) return SIZE_BUCKETS[i];
+    var size = SIZE_BUCKETS[SIZE_BUCKETS.length - 1];
+    while (size < n) size *= 2;
+    return size;
+  }
+  function u32be(n) {
+    return new Uint8Array([(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]);
+  }
+  function readU32be(b, off) {
+    return ((b[off] << 24) | (b[off + 1] << 16) | (b[off + 2] << 8) | b[off + 3]) >>> 0;
+  }
+  function v3Header(plainLen, chunks) {
+    var h = new Uint8Array(9);
+    h.set(V3_MAGIC, 0);
+    h.set(u32be(plainLen), 4);
+    h[8] = chunks;
+    return h;
+  }
+  function isV3Blob(blob) {
+    return blob.length >= 9 && blob[0] === 0x56 && blob[1] === 0x44 && blob[2] === 0x56 && blob[3] === 0x33;
+  }
+  function encryptFileV3(dek, objectId, bytes) {
+    var paddedLen = bucketSize(bytes.length);
+    var padded = new Uint8Array(paddedLen);
+    padded.set(bytes, 0);
+    var chunkCount = Math.ceil(paddedLen / CHUNK_SIZE);
+    var parts = [v3Header(bytes.length, chunkCount)];
+    var chain = Promise.resolve();
+    var i;
+    for (i = 0; i < chunkCount; i++) {
+      (function (idx) {
+        chain = chain.then(function () {
+          var slice = padded.subarray(idx * CHUNK_SIZE, Math.min(paddedLen, (idx + 1) * CHUNK_SIZE));
+          var aad = toBytes("veildrop:chunk:" + objectId + ":" + idx + "/" + chunkCount + ":v3");
+          return hkdf(dek, toBytes("chunk|" + objectId + "|" + idx + "|v3"), 32, ZERO_SALT).then(function (key) {
+            return aesGcmEncrypt(key, slice, aad);
+          }).then(function (r) {
+            var rec = new Uint8Array(4 + r.nonce.length + r.ciphertext.length + r.tag.length);
+            rec.set(u32be(r.ciphertext.length + r.tag.length), 0);
+            rec.set(r.nonce, 4);
+            rec.set(r.ciphertext, 16);
+            rec.set(r.tag, 16 + r.ciphertext.length);
+            parts.push(rec);
+          });
+        });
+      })(i);
+    }
+    return chain.then(function () {
+      var total = 0;
+      parts.forEach(function (p) { total += p.length; });
+      var out = new Uint8Array(total);
+      var off = 0;
+      parts.forEach(function (p) { out.set(p, off); off += p.length; });
+      return out;
+    });
+  }
+  function decryptFileV3(dek, objectId, blob) {
+    if (!isV3Blob(blob)) return Promise.reject(new Error("not a v3 blob"));
+    var plainLen = readU32be(blob, 4);
+    var chunkCount = blob[8];
+    var parts = [];
+    var starts = [];
+    var off = 9;
+    for (var s = 0; s < chunkCount; s++) {
+      starts.push(off);
+      if (off + 4 > blob.length) break;
+      off = off + 16 + readU32be(blob, off);
+    }
+    var chain = Promise.resolve();
+    for (var idx = 0; idx < chunkCount; idx++) {
+      (function (i, start) {
+        chain = chain.then(function () {
+          if (start + 4 > blob.length) throw new Error("truncated chunk");
+          var ctLen = readU32be(blob, start);
+          var nonce = blob.slice(start + 4, start + 16);
+          var ct = blob.slice(start + 16, start + 16 + ctLen - TAG_BYTES);
+          var tag = blob.slice(start + 16 + ctLen - TAG_BYTES, start + 16 + ctLen);
+          if (ct.length + tag.length !== ctLen) throw new Error("truncated chunk");
+          var aad = toBytes("veildrop:chunk:" + objectId + ":" + i + "/" + chunkCount + ":v3");
+          return hkdf(dek, toBytes("chunk|" + objectId + "|" + i + "|v3"), 32, ZERO_SALT).then(function (key) {
+            return aesGcmDecrypt(key, ct, nonce, tag, aad);
+          }).then(function (pt) { parts[i] = pt; });
+        });
+      })(idx, starts[idx]);
+    }
+    return chain.then(function () {
+      var total = 0;
+      parts.forEach(function (p) { total += p.length; });
+      var out = new Uint8Array(total);
+      var o = 0;
+      parts.forEach(function (p) { out.set(p, o); o += p.length; });
+      if (plainLen > out.length) throw new Error("declared length exceeds decrypted data");
+      return out.slice(0, plainLen);
+    });
+  }
+  function decryptFileAny(dek, objectId, blob) {
+    return isV3Blob(blob) ? decryptFileV3(dek, objectId, blob) : decryptFile(dek, objectId, blob);
+  }
+
   var VeilCrypto = {
     bytesToHex: bytesToHex,
     hexToBytes: hexToBytes,
@@ -197,6 +307,12 @@
     decryptObject: decryptObject,
     encryptFile: encryptFile,
     decryptFile: decryptFile,
+    encryptFileV3: encryptFileV3,
+    decryptFileV3: decryptFileV3,
+    decryptFileAny: decryptFileAny,
+    isV3Blob: isV3Blob,
+    bucketSize: bucketSize,
+    CHUNK_SIZE: CHUNK_SIZE,
   };
 
   root.VeilCrypto = VeilCrypto;
