@@ -1,7 +1,7 @@
 # VeilDrop — Completion Plan, 0 → 100
 
 Last updated: 2026-12-15
-Status: P1–P5, P7, P8 and P9 done (release v1.0.0). Passkey code shipped 2026-12-15; a real-device enrollment ceremony is still pending on a user device. Open: W28 gate D only — alert delivery (beacon.host worker `veildrop-uptime` live 2026-12-15, now checks `https://veildrop.dpdns.org/health`; email alerts still need an `ALERT_WEBHOOK_URL` mail relay).
+Status: P1–P9 done (release v1.0.0). Passkey code shipped 2026-12-15; a real-device enrollment ceremony is still pending on a user device. Open: none in the plan. W28 gate D closed 2026-12-15 — beacon.host worker `veildrop-uptime` checks `https://veildrop.dpdns.org/health` and sends down/recovery email via Cooper Email (secrets `COOPER_API_KEY`/`COOPER_INBOX_ID`/`ALERT_TO`, `ALERT_WEBHOOK_URL` fallback; see `docs/ops.md` §3). Chrome virtual-authenticator passkey walk passes 10/10 (`frontend/tests/e2e-passkey.py`).
 Owner: project maintainer.
 
 This document is the single source of truth for finishing VeilDrop.
@@ -315,7 +315,7 @@ When the finding is written, the item gets a tick here.
 | R44 | What is the release checklist, and who signs it? | This document, CI file | Finding: the sign-off block, final | `[x]` |
 
 Count: 44 research items.
-Ticked: 44 done. Open: none. W44 signed for v1.0.0; W28 stays open as an accepted risk.
+Ticked: 44 done. Open: none. W44 signed for v1.0.0; W28 gate D closed 2026-12-15 with live down/recovery email proof (see §7.8 and §9).
 
 **Note on order.** Work was done by dependency, not strictly by phase: a docs
 edit and its test can land while another item's Docker check is still open.
@@ -513,7 +513,7 @@ Gate D for this phase: a forged receipt is rejected. The admin bootstrap refuses
 
 | ID | Item | A | B | C | D | Evidence |
 |---|---|---|---|---|---|---|
-| W11 | Passkeys: build, or remove the claim | [x] | [x] | [x] | [x] | Decision D1 = remove claim; docs + site checked by `test_docs` |
+| W11 | Passkeys: build, or remove the claim | [x] | [x] | [x] | [x] | Decision D1 = remove claim; docs + site checked by `test_docs`. Passkey code later shipped (`baa657d`); Chrome virtual-authenticator browser walk 10/10 2026-12-15 (`frontend/tests/e2e-passkey.py`); real-device ceremony still pending |
 | W12 | Demo data out of production | [x] | [x] | [x] | [x] | `mock-data.js` deleted; dynamic WCAG run after removal: 66/0/0 |
 | W13 | Contact form: wire it or label it | [x] | [x] | [x] | [x] | Browser: form opens a prefilled mailto; no-address path shows the report link |
 | W14 | Split liveness and readiness | [x] | [x] | [x] | [x] | Live `/ready` 200 with `database: up`; 503 path covered in code |
@@ -544,7 +544,7 @@ Gate D for this phase: on a clean host, `docker compose up` serves the SPA over 
 | W25 | Live Prometheus with the rules | [x] | [x] | [x] | [x] | Prometheus 3.1.0 with the shipped config: target `up`, 4 rules healthy, p99 expression 0.00495 s; `VeilDropAuthFailureSpike` FIRED at ratio 0.88 after 5 min of 401s |
 | W26 | Multi-worker metrics or one pinned worker | [x] | [x] | [x] | [x] | `test_deploy_assets::test_single_worker_is_pinned_and_documented`; live scrape of the single-worker app returned counters |
 | W27 | Log shipping and retention | [x] | [x] | [x] | [x] | Live: app JSON logs → Fluent Bit 3.2.3 (tail + loki output) → Loki 3.3.2; 41 records, 0 errors, `{job="veildrop"}` returns `correlation_id`, `status_code`, `duration_ms` |
-| W28 | External uptime check | [x] | [x] | [x] | [ ] | beacon.host worker `veildrop-uptime` live 2026-12-15 (`deploy/beacon-uptime/`, cron 1/min). Public demo `https://veildrop.dpdns.org/health` verified 200 (custom domain cert live 2026-12-15); `TARGET_URL` switched to it; `/check` ok, 404 target counted 1/3→3/3 then recovery ok. Gate D stays open: no `ALERT_WEBHOOK_URL` set, so down/recovery email alerts are not yet delivered (beacon.host cannot send email) |
+| W28 | External uptime check | [x] | [x] | [x] | [x] | beacon.host worker `veildrop-uptime` live 2026-12-15 (`deploy/beacon-uptime/`, cron 1/min). Public demo `https://veildrop.dpdns.org/health` verified 200 (custom domain cert live 2026-12-15); `TARGET_URL` switched to it. Gate D closed 2026-12-15: worker sends down/recovery email via Cooper Email (`COOPER_API_KEY`/`COOPER_INBOX_ID`/`ALERT_TO` secrets, `ALERT_WEBHOOK_URL` fallback); `GET /check?prove=1` proved down mail `msg_344dbdbf7dd187967608de02` and recovery mail `msg_51f0d8c3acb6bae58b545bb3` (both Cooper HTTP 201, status sent) |
 | W29 | Load test with recorded numbers | [x] | [x] | [x] | [x] | 382 req/s `/health`, 242 req/s `/ready`, numbers in ops §5d |
 | W32 | Ops doc complete for Linux | [x] | [x] | [x] | [x] | §5b container, §5c Linux scripts, §5d capacity |
 
@@ -585,7 +585,7 @@ Gate D: the section 10 block is fully ticked, the tag exists, and the release no
 | P3 Security core | 6 items × 4 gates | [x] | 2026-12-15 |
 | P4 Feature truth | 5 items × 4 gates | [x] | 2026-12-15 |
 | P5 Deploy | 7 items × 4 gates | [x] | 2026-12-15 |
-| P6 Operations | 8 items × 4 gates | [ ] | open: W28-D only (alert delivery; monitor live on `https://veildrop.dpdns.org/health`, email alerts need an `ALERT_WEBHOOK_URL` mail relay) |
+| P6 Operations | 8 items × 4 gates | [x] | 2026-12-15 |
 | P7 Build tooling | 1 item × 4 gates | [x] | 2026-12-14 |
 | P8 Verification | 3 items × 4 gates | [x] | 2026-12-15 |
 | P9 Release | 1 item × 4 gates | [x] | 2026-12-15 |
@@ -669,7 +669,9 @@ Every gate tick needs a row here. Short rows. Command, result, date.
 | 2026-12-15 | Final audit | — | re-read plan; `pytest -q`, ruff, mypy, WCAG static, SRI check, crypto tests, `e2e-report.py --url :8026`, `e2e-investigator.py --url :8027`, CI run 49419990082 on `aadb483` | 166 passed, 5 skipped; tools clean; report PASS `VEIL-3504301F2134`; investigator 21/21; all 6 CI jobs success; only W28 and W44 stay open |
 | 2026-12-15 | W44 | A/B/C/D | bump to 1.0.0; `pytest -q`; `e2e-report.py`; `e2e-investigator.py`; SRI check; CI run 49475852415 on `6880036` | 166 passed, 5 skipped; report PASS; investigator 21/21; SRI up to date; all 6 CI jobs success; tag `v1.0.0` pushed; by akash approval. W28 stays open as an accepted risk |
 | 2026-12-15 | W28 | A/C | deploy + verify beacon.host worker `veildrop-uptime` (`deploy/beacon-uptime/`); `GET /check`; `/check?target=<404 URL>`; `/check?target=<disallowed host>`; `GET /v1/workers/veildrop-uptime/crons` | `/check` ok for default target `https://beacon.host/`; 404 target counted as failure; disallowed host refused; cron runs 06:20 and 06:21 UTC status 200. Gates B/D stay OPEN: no public VeilDrop URL yet, no `ALERT_WEBHOOK_URL` (beacon.host cannot send email). P6 row stays unticked |
-| 2026-12-15 | Passkeys (code) | — | WebAuthn register/login routes + frontend buttons shipped; `backend/tests/test_webauthn.py` (challenge one-use, sign-count clone check, credential ownership); targeted pytest | Automated tests prove the endpoint logic. A real-device ceremony was NOT run (no authenticator on the build PC); W11 device gates stay unticked. Password sign-in stays as recovery |
+| 2026-12-15 | Passkeys (code) | — | WebAuthn register/login routes + frontend buttons shipped; `backend/tests/test_webauthn.py` (challenge one-use, sign-count clone check, credential ownership); targeted pytest | Automated tests prove the endpoint logic. A real-device ceremony was NOT run (no authenticator on the build PC); W11 was ticked via the remove-claim path, the real-device ceremony stays open. Password sign-in stays as recovery |
+| 2026-12-15 | W28 | D | Cooper Email onboard (no signup form/card; key+inbox stored locally, never committed); worker `notify()` Cooper-first with `ALERT_WEBHOOK_URL` fallback; secrets set on beacon; `GET /check?prove=1` (3 bad checks on `https://beacon.host/v1/nope` + 1 good check in one request) | down mail `msg_344dbdbf7dd187967608de02` and recovery mail `msg_51f0d8c3acb6bae58b545bb3`, both Cooper HTTP 201/status sent; direct test mail `msg_e7779d57c648592cc04c7f3c`. Gate D ticked; P6 ticked |
+| 2026-12-15 | Passkeys (browser) | — | `frontend/tests/e2e-passkey.py` (Chrome + CDP virtual authenticator, ctap2/internal, resident key, user verification) | PASS 10/10: enroll in Settings, credential stored in DB, sign out, discoverable passkey sign-in reaches overview. Walk found a non-resident-credential bug (login `NotAllowedError`); fixed by requiring a resident key + user verification at registration (`backend/app/routers/investigator.py`). Real-device finger/face ceremony NOT run (no authenticator on this PC) |
 | — | — | — | — | — |
 
 ---

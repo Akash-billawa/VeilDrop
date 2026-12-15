@@ -285,9 +285,10 @@ publicly.
 The monitor for this check is a small beacon.host worker at
 `https://veildrop-uptime.worker.beacon.host` (slug `veildrop-uptime`, code in
 `deploy/beacon-uptime/`). It runs on a cron once a minute, fetches the target
-URL, and after 3 failed checks in a row posts an alert to its
-`ALERT_WEBHOOK_URL` secret. It posts a recovery notice on the next pass after
-an alert. `GET /check` runs one manual check now; `GET /check?target=<url>`
+URL, and after 3 failed checks in a row sends a down-alert email (Cooper
+Email secrets first, `ALERT_WEBHOOK_URL` fallback). It sends a recovery
+notice on the next pass after an alert. `GET /check` runs one manual check
+now; `GET /check?prove=1` runs 3 bad + 1 good check in one request; `GET /check?target=<url>`
 checks another URL only if it starts with a prefix in `allowedTargetPrefixes`
 in `worker.js` (HTTPS only, no URL user info), so the public worker is not an
 open proxy.
@@ -300,13 +301,15 @@ and `GET /api/v1/config` reports crypto v2. The worker `TARGET_URL`
 secret was switched to `https://veildrop.dpdns.org/health` and
 redeployed: `GET /check` returned `ok:true` for it, a 404 target on the
 same host counted failures 1/3 to 3/3, and the recovery check returned
-`ok:true`. Economic proof that the alert fires is still missing:
-beacon.host cannot send email, so down/recovery email alerts need
-`ALERT_WEBHOOK_URL` set to a mail-relay webhook, then one down alert
-and one recovery notice must be seen.
+`ok:true`. Alert mail proved live 2026-12-15: the worker sends down/recovery
+email via Cooper Email (secrets `COOPER_API_KEY`, `COOPER_INBOX_ID`,
+`ALERT_TO`; `ALERT_WEBHOOK_URL` fallback). `GET /check?prove=1` returned
+down mail `msg_344dbdbf7dd187967608de02` and recovery mail
+`msg_51f0d8c3acb6bae58b545bb3` (Cooper HTTP 201, status sent). Separate
+manual `/check` calls may land on fresh worker instances with fresh
+in-memory counters; the 1/min cron and `prove=1` are the reliable paths.
 
-W28 gate D stays open in `docs/COMPLETION-PLAN.md` for that alert
-delivery proof only. Failure state is kept in memory, so a redeploy or
+W28 gate D is closed in `docs/COMPLETION-PLAN.md` with that proof. Failure state is kept in memory, so a redeploy or
 a cold start delays an alert by a few minutes. That is accepted.
 See `deploy/beacon-uptime/README.md` for deploy and rollback.
 

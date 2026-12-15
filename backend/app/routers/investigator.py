@@ -9,7 +9,13 @@ import webauthn
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, Request
 from pydantic import BaseModel
 from webauthn.helpers import base64url_to_bytes, generate_challenge, options_to_json
-from webauthn.helpers.structs import AuthenticatorTransport, PublicKeyCredentialDescriptor
+from webauthn.helpers.structs import (
+    AuthenticatorSelectionCriteria,
+    AuthenticatorTransport,
+    PublicKeyCredentialDescriptor,
+    ResidentKeyRequirement,
+    UserVerificationRequirement,
+)
 
 from ..config import get_settings
 from ..middleware.rate_limit import rate_limit
@@ -232,6 +238,17 @@ async def passkey_register_options(request: Request, session: SessionDep):
         user_display_name=username,
         challenge=challenge,
         exclude_credentials=_descriptors(existing),
+        # Login is discoverable: no user name is asked and the credential
+        # list is empty, so the browser can only find a resident
+        # (discoverable) credential. A non-resident credential would
+        # enroll fine and then never be offered at sign-in. Require a
+        # resident key and user verification (finger/face/PIN) so the
+        # stored credential can actually sign in.
+        authenticator_selection=AuthenticatorSelectionCriteria(
+            resident_key=ResidentKeyRequirement.REQUIRED,
+            require_resident_key=True,
+            user_verification=UserVerificationRequirement.REQUIRED,
+        ),
     )
     return _options_json(options)
 

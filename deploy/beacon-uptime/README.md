@@ -16,8 +16,8 @@ worker is the monitor. Cron triggers (`"logs":true, "crons":true` at
   with JSON `status:"ok"` (VeilDrop `/health` shape; a non-JSON 200
   also passes). Fail = any other status, a fetch error, or a 5 s
   timeout.
-- After 3 failed checks in a row: POST an alert to `ALERT_WEBHOOK_URL`.
-- On the next pass after an alert: POST a recovery notice.
+- After 3 failed checks in a row: send the down-alert email via Cooper Email (fallback: POST to `ALERT_WEBHOOK_URL`).
+- On the next pass after an alert: send the recovery email (same fallback).
 - `GET /check` runs one manual check now. `GET /check?target=<url>`
   checks that URL instead — but only if it starts with a prefix in
   `allowedTargetPrefixes` in `worker.js` (HTTPS only, no user info in
@@ -37,7 +37,10 @@ Set with `PUT /v1/workers/veildrop-uptime/secrets/<NAME>` and body
 | Secret | Value | Notes |
 |---|---|---|
 | `TARGET_URL` | `https://veildrop.dpdns.org/health` | Set 2026-12-15 (Render demo `veildrop-demo` behind the DigitalPlat custom domain). If unset, the worker checks `https://beacon.host/` to prove itself. Add the host prefix to `allowedTargetPrefixes` in `worker.js` and redeploy first. |
-| `ALERT_WEBHOOK_URL` | Optional webhook URL | Receives `POST {"kind":"down"\|"recovery", ...}`. Point it at a mail relay webhook to get email alerts. beacon.host cannot send email itself. |
+| `COOPER_API_KEY` | Cooper Email API key | Set 2026-12-15. Created by one POST to Cooper `/api/v1/onboard` (no signup form, no card); stored only in `~/.config/veildrop-alert/onboard.json` locally and in this worker secret. Never commit it. |
+| `COOPER_INBOX_ID` | `inb_...` inbox id | From the same Cooper onboard response. |
+| `ALERT_TO` | `poojaryakash55@gmail.com` | Recipient of the down/recovery mail. |
+| `ALERT_WEBHOOK_URL` | Optional fallback webhook URL | Used only if the Cooper secrets are unset. Receives `POST {"kind":"down"\|"recovery", ...}`. |
 
 ## Deploy
 
@@ -55,12 +58,14 @@ Manual test after deploy:
 ```bash
 curl -s https://veildrop-uptime.worker.beacon.host/check
 curl -s "https://veildrop-uptime.worker.beacon.host/check?target=https://beacon.host/v1/nope"
+curl -s "https://veildrop-uptime.worker.beacon.host/check?prove=1"   # 3 bad + 1 good in one request: proves down + recovery mail
 curl -s https://beacon.host/v1/workers/veildrop-uptime/crons -H "Authorization: Bearer $BEACON_API_KEY"
 ```
 
-The second call must fail (404 target), which proves the failure path.
-Run it 3 times to see the alert branch, then check a good target once
-for the recovery branch.
+The second call must fail (404 target). Separate manual calls may hit fresh
+worker instances with fresh in-memory counters, so use `?prove=1` to see
+the down mail (`msg_344dbdbf7dd187967608de02`) and recovery mail
+(`msg_51f0d8c3acb6bae58b545bb3`) in one request — proved live 2026-12-15.
 
 ## Limits that matter
 
