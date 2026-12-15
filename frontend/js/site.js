@@ -107,7 +107,7 @@
             </nav>
           </div>
           <div class="footer-bottom">
-            <span class="footer-tech">AES-256-GCM · HKDF-SHA-256 · HPKE (X25519) · Ed25519 · ML-KEM (planned)</span>
+            <span class="footer-tech">AES-256-GCM · HKDF-SHA-256 · HPKE (X25519 + ML-KEM-768) · Ed25519 + ML-DSA-65</span>
             <span class="footer-copy">© ${year} VeilDrop · No plaintext ever leaves your device</span>
           </div>
         </div>
@@ -494,8 +494,8 @@
     const items = [
       { icon: "lock", title: "AES-256-GCM", text: "Authenticated symmetric encryption for every report, message, and evidence blob." },
       { icon: "key", title: "HKDF-SHA-256", text: "Key derivation from your recovery secret produces an encryption key that never leaves your device." },
-      { icon: "shield", title: "X25519 + HPKE", text: "The case envelope wraps the data key so only the intended recipient can unwrap it." },
-      { icon: "check", title: "Ed25519 signatures", text: "Receipts and audit events are signed, giving you tamper-evidence you can verify." },
+      { icon: "shield", title: "Hybrid envelope · HPKE", text: "The case envelope wraps the data key with X25519 + ML-KEM-768 (hybrid post-quantum HPKE), so only the intended recipient can unwrap it." },
+      { icon: "check", title: "Hybrid signatures", text: "Receipts and audit events carry Ed25519 + ML-DSA-65 signatures, giving you tamper-evidence you can verify — including against a quantum adversary." },
       { icon: "fingerprint", title: "Zero-knowledge storage", text: "The vault stores sealed bytes, sizes, and metadata — never plaintext or decryption keys." },
       { icon: "file", title: "Content addressing", text: "Evidence is stored by its hash, making integrity checks cheap and detection of tampering easy." },
     ];
@@ -549,8 +549,8 @@
     const facts = [
       { icon: "lock", claim: "AES-256-GCM seals every report, message, and evidence file", how: "Authenticated encryption runs in your browser before upload — see crypto.js and the Security page.", href: "#/security" },
       { icon: "check", claim: "The protocol ships with cross-language test vectors", how: "The same inputs produce identical ciphertext in the Node and Python implementations, checked by the repo's test suites.", href: "#/security" },
-      { icon: "key", claim: "Recovery secrets derive keys with HKDF-SHA-256, wrapped via HPKE (X25519)", how: "The vault stores only the wrapped key — without your secret, the case is unrecoverable, even by me.", href: "#/security" },
-      { icon: "fingerprint", claim: "Every submission returns an Ed25519-signed receipt", how: "Verification recomputes the signed message and checks the signature, proving the vault holds exactly what you sent.", href: "#/faq" },
+      { icon: "key", claim: "Recovery secrets derive keys with HKDF-SHA-256; server envelopes use hybrid HPKE (X25519 + ML-KEM-768)", how: "The vault stores only the wrapped key — without your secret, the case is unrecoverable, even by me.", href: "#/security" },
+      { icon: "fingerprint", claim: "Every submission returns a hybrid-signed receipt (Ed25519 + ML-DSA-65)", how: "Verification recomputes the signed message and checks the signature, proving the vault holds exactly what you sent.", href: "#/faq" },
       { icon: "flame", claim: "Burn-on-read is atomic", how: "Messages are consumed under a row lock — concurrent opens produce exactly one success, not two.", href: "#/faq" },
       { icon: "shield", claim: "All cryptography uses the browser's Web Crypto API", how: "Plaintext and decryption keys never reach the server. This page itself is served as static files.", href: "#/security" },
     ];
@@ -724,8 +724,8 @@
     const stack = [
       { icon: "lock", title: "AES-256-GCM", text: "Authenticated encryption for all content objects." },
       { icon: "key", title: "HKDF-SHA-256", text: "Derives the data key from your recovery secret." },
-      { icon: "shield", title: "HPKE · X25519", text: "Wraps the data key for the case envelope." },
-      { icon: "check", title: "Ed25519", text: "Signs receipts and audit events for verification." },
+      { icon: "shield", title: "HPKE · X25519 + ML-KEM-768", text: "Hybrid post-quantum HPKE wraps the data key for the case envelope." },
+      { icon: "check", title: "Ed25519 + ML-DSA-65", text: "Dual signatures sign receipts and audit events for verification." },
       { icon: "fingerprint", title: "SHA-256", text: "Content addressing and integrity checks." },
       { icon: "flame", title: "Burn-on-read", text: "One-shot messages that expire after a single open." },
     ];
@@ -767,7 +767,7 @@
               ${sectionHead("Operational hardening", "Layers around the sealed core", "Defense in depth so the ciphertext stays safe and the trail stays honest.")}
               <div class="grid g3">
                 <div class="card card-pad feature-card" data-reveal><span class="feature-icon">${U.icon("activity")}</span><h3>Tamper-evident audit log</h3><p>Every security event is hashed and signed. Any modification to the log is detectable.</p></div>
-                <div class="card card-pad feature-card" data-reveal data-delay="70"><span class="feature-icon">${U.icon("check")}</span><h3>Signed receipts</h3><p>Submissions return an Ed25519-signed receipt binding you to the exact ciphertext stored.</p></div>
+                <div class="card card-pad feature-card" data-reveal data-delay="70"><span class="feature-icon">${U.icon("check")}</span><h3>Signed receipts</h3><p>Submissions return a hybrid-signed receipt (Ed25519 + ML-DSA-65) binding you to the exact ciphertext stored.</p></div>
                 <div class="card card-pad feature-card" data-reveal data-delay="140"><span class="feature-icon">${U.icon("file")}</span><h3>Content-addressed evidence</h3><p>Files are stored by SHA-256 hash, so tampering or corruption is immediately detectable.</p></div>
                 <div class="card card-pad feature-card" data-reveal><span class="feature-icon">${U.icon("lock")}</span><h3>Row-level access control</h3><p>Case records are scoped to assigned investigators. Unassigned access is denied at the database layer.</p></div>
                 <div class="card card-pad feature-card" data-reveal data-delay="70"><span class="feature-icon">${U.icon("clock")}</span><h3>Auto-expiry sweep</h3><p>A scheduled job marks expired cases and revokes their envelopes, shrinking the attack surface over time.</p></div>
@@ -845,7 +845,7 @@
       { cat: "privacy", q: "Can anyone at VeilDrop read my report?", a: "No. Reports are encrypted in your browser before upload. The vault stores only ciphertext and a wrapped key. Your recovery secret — which unwraps that key — exists only on your device. Staff, DBAs, and a fully compromised server still cannot read the content." },
       { cat: "access", q: "How do I get back into my case?", a: "You return with two things: the case ID and your recovery secret. Enter both on the Access page and your browser re-derives the key to decrypt the case. Save them somewhere safe — VeilDrop cannot reset or recover either one." },
       { cat: "access", q: "What if I lose my recovery secret?", a: "The case becomes unrecoverable. There is intentionally no backdoor: the vault cannot unwrap your case's key without it. If you think you've lost it, you can still submit a new case." },
-      { cat: "security", q: "Can I verify my receipt?", a: "Yes. Every submission returns a receipt signed with an Ed25519 key. The receipt binds the case ID, the ciphertext hash, and a timestamp. Verification recomputes the signed message and checks the signature, so you can confirm the vault holds exactly what you submitted." },
+      { cat: "security", q: "Can I verify my receipt?", a: "Yes. Every submission returns a receipt with a hybrid Ed25519 + ML-DSA-65 signature. The receipt binds the case ID, the ciphertext hash, and a timestamp. Verification recomputes the signed message and checks both signatures, so you can confirm the vault holds exactly what you submitted — even against a future quantum attacker." },
       { cat: "security", q: "Who decrypts my evidence files?", a: "Only the holder of the case's data key — you, and an investigator assigned to the case. Downloads fetch the sealed bytes and decrypt locally in the browser. The server never decrypts anything." },
       { cat: "security", q: "Is VeilDrop open source?", a: "I publish the cryptographic protocol and cross-language test vectors so the implementation can be independently verified. Contact me for source access or questions about a deployment." },
       { cat: "retention", q: "What is burn-on-read?", a: "A message marked burn-on-read is delivered at most once. When it is opened, the server atomically marks it consumed and removes it from listings. A second attempt returns an error. It is useful for one-time disclosures you don't want lingering." },

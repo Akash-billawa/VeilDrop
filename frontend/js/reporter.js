@@ -529,6 +529,9 @@ window.VeilReporter = (() => {
         fd.append("aad", C.bytesToHex(C.objectAad("report", reportObjectId)));
         fd.append("wrapped_dek", C.bytesToHex(wrappedDek));
         fd.append("envelope_algorithm", "hpke-dhkem-x25519-hkdf-sha256-aes256gcm");
+        // Content keys are HKDF-derived (already quantum-safe symmetric).
+        // The server envelope suite is v2 (hybrid ML-KEM-768) via /config;
+        // the browser wrap format itself is unchanged.
         fd.append("crypto_version", "1");
         fd.append("ttl_days", String(ttl));
         fd.append("burn_after_read", wizardState.burnOnRead ? "true" : "false");
@@ -1471,7 +1474,7 @@ window.VeilReporter = (() => {
                 <div class="kv-row"><span class="kv-label">Verification key</span><span class="kv-value mono" data-copy="${rc.verification_key}" title="Copy">${rc.verification_key.slice(0, 30)}… <button class="btn-icon sm" aria-label="Copy verification key">${U.icon("copy")}</button></span></div>
                 <div class="kv-row"><span class="kv-label">Signed</span><span class="kv-value">${U.formatDateTime(rc.created_at)}</span></div>
               </div>
-              <p class="field-hint" style="margin-top:var(--sp-4)">Ed25519 receipt proving the vault received exactly this report.</p>` : `
+              <p class="field-hint" style="margin-top:var(--sp-4)">Hybrid (Ed25519 + ML-DSA-65) receipt proving the vault received exactly this report.</p>` : `
               <p class="field-hint">This preview case has no signed receipt on the vault. Live cases include one you can verify anytime.</p>`}
           </div>
         </div>

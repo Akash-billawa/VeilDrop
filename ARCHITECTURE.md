@@ -148,8 +148,8 @@ All cryptographic operations carry an explicit `crypto_version` identifier refer
 
 | Version | Name | Status |
 |---------|------|--------|
-| 1 | `hpke-dhkem-x25519-hkdf-sha256-aes256gcm` | **Active** |
-| 2 | `ml-kem-hpke-hybrid` (future) | Planned |
+| 1 | `hpke-dhkem-x25519-hkdf-sha256-aes256gcm` | Legacy, readable |
+| 2 | `hpke-hybrid-mlkem768-x25519-hkdf-sha256-aes256gcm` | **Active default** |
 
 ### Provider Abstraction
 
@@ -518,7 +518,7 @@ ts=2026-07-30T12:00:00Z
 
 ```python
 canonical = f"case_id={case_id}&ciphertext_hash={ch}&crypto_ver={cv}&ts={ts}"
-signature = Ed25519.Sign(receipt_signing_key, canonical.encode())
+signature = HybridSign(receipt_signing_key, canonical.encode())  # Ed25519 + ML-DSA-65, both must verify
 ```
 
 ### Verification
@@ -796,12 +796,12 @@ Destroying the relevant key material provides cryptographic erasure for encrypte
 
 ### Audit Integrity
 
-Selected events carry cryptographic signatures (Ed25519) for tamper evidence.
+Selected events carry hybrid cryptographic signatures (Ed25519 + ML-DSA-65) for tamper evidence.
 
 ```python
 canonical = json.dumps(event_data, sort_keys=True).encode()
 event_hash = SHA256(canonical)
-signature = Ed25519.Sign(audit_key, canonical)
+signature = HybridSign(audit_key, canonical)  # Ed25519 + ML-DSA-65
 ```
 
 ### Never in Audit Records
@@ -825,8 +825,8 @@ Post-quantum cryptography is an **optional extension** to a complete classical p
 ```python
 class CryptoProvider:
     # Abstract interface — algorithms are versioned
-    # Version 1: classical (DHKEM-X25519 + HKDF-SHA256 + AES-256-GCM)  [active]
-    # Version 2: hybrid classical + ML-KEM-768 (dual-KEM combiner)     [registered, inactive]
+    # Version 1: classical (DHKEM-X25519 + HKDF-SHA256 + AES-256-GCM)  [legacy, readable]
+    # Version 2: hybrid classical + ML-KEM-768 (dual-KEM combiner)     [active default]
     pass
 ```
 
@@ -851,13 +851,19 @@ Derived Key Material
 - Wire format: `enc_classical (32) ‖ mlkem_ciphertext (1088) ‖ nonce (12) ‖ AEAD-ct+tag`
 - Public key blob: `classical_pub (32) ‖ mlkem_pub (1184)`; private blob: `classical_sk (32) ‖ mlkem_seed (64)`
 - Registered as `CryptoVersion.V2_HYBRID_MLKEM768_X25519` in `SUITES` and the
-  `crypto_versions` table (inactive); provider methods accept an explicit
+  `crypto_versions` table (active default); provider methods accept an explicit
   `version=` for isolated, cross-version-safe dispatch.
+- Signatures (v2): hybrid Ed25519 + ML-DSA-65 (FIPS 204). Packed form
+  `VDHS1 || Ed25519 sig (64) || ML-DSA-65 sig (3309)`; both halves must
+  verify. Legacy 64-byte Ed25519 receipts/audit signatures still verify.
 - The combiner is the reviewed TLS-hybrid-design concatenation-then-hash
   pattern (both KEMs are IND-CCA), never a custom KDF.
 - Client-side sealing for V2 is deferred until browsers expose ML-KEM in
-  WebCrypto; the server-side engine, registry, and tests are complete and
-  independently verifiable.
+  WebCrypto universally; the server-side engine, registry, and tests are
+  complete and independently verifiable. The browser content wrap
+  (HKDF from the recovery secret + AES-256-GCM) is symmetric and already
+  quantum-safe (Grover only halves effective strength; 256-bit keys stay
+  strong), so it needs no change.
 
 ### Constraints
 

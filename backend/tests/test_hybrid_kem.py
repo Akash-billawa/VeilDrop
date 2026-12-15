@@ -1,9 +1,9 @@
 """Post-quantum hybrid HPKE tests (CryptoVersion.V2).
 
 The hybrid wraps DHKEM(X25519) + ML-KEM-768 with a dual-KEM combiner
-(concatenation-then-hash, per ARCHITECTURE.md §21). V2 stays inactive by
-default; these tests exercise the engine directly and through the provider
-dispatch.
+(concatenation-then-hash, per ARCHITECTURE.md §21). V2 is the active
+default since the post-quantum upgrade; these tests exercise the engine
+directly and through the provider dispatch. V1 stays readable.
 """
 
 from __future__ import annotations
@@ -106,9 +106,9 @@ class TestProviderDispatch:
         assert "MLKEM-768" in suite.hpke_kem
         assert suite.envelope_protocol == "HPKE-BASE-DUAL-KEM"
 
-    def test_v1_still_active_default(self) -> None:
+    def test_v2_is_active_default(self) -> None:
         provider = CryptoProvider()
-        assert provider.active_version == 1
+        assert provider.active_version == 2
         assert isinstance(provider.get_suite().hpke_kem, str)
 
     def test_provider_v2_seal_open(self, crypto_v2) -> None:

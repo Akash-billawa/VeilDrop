@@ -14,12 +14,12 @@ All configuration is env-driven via `backend/.env` (see `app/config.py`):
 | `VEILDROP_DATABASE_URL` | `postgresql://veildrop:veildrop@localhost:5432/veildrop` | App DB role (table owner) |
 | `VEILDROP_POSTGRES_ADMIN_URL` | — | Superuser URL used by RLS tests and ops tooling |
 | `VEILDROP_SESSION_SECRET` | — (required in prod) | Session signing secret; **rotate on incident** |
-| `VEILDROP_RECEIPT_KEY_PATH` / `VEILDROP_RECEIPT_VERIFY_KEY_PATH` | `config/receipt_signing_key.pem` / `config/receipt_verify_key.pem` | Ed25519 receipt signing keypair. Created once on first use; **keep and back up** |
+| `VEILDROP_RECEIPT_KEY_PATH` / `VEILDROP_RECEIPT_VERIFY_KEY_PATH` | `config/receipt_signing_key.pem` / `config/receipt_verify_key.pem` | Hybrid receipt signing keypair (Ed25519, plus ML-DSA-65 in the sibling `*_mldsa.pem` files). Created once on first use; **keep and back up both halves** |
 | `VEILDROP_CONTACT_EMAIL` | — (empty ⇒ no mail links) | Address published by the SPA from `GET /api/v1/config` |
 | `VEILDROP_DOCS_ENABLED` | `0` | `1` opens `/docs`, `/redoc`, `/openapi.json`. Keep off in production |
 | `VEILDROP_TRUST_PROXY` | `0` | `1` reads `X-Forwarded-For` for rate-limit bucketing. Only behind a proxy you control. The shipped Dockerfile and systemd unit run uvicorn with `--no-proxy-headers`, so this setting is the only switch; start uvicorn the same way by hand |
 | `VEILDROP_BUILD` | — (reports `dev`) | Build stamp returned by `/health` (git sha or release id) |
-| `VEILDROP_CRYPTO_VERSION` | `1` | Active crypto suite (`1` = HPKE-X25519, `2` = hybrid ML-KEM registered/inactive) |
+| `VEILDROP_CRYPTO_VERSION` | `2` | Active crypto suite (`1` = HPKE-X25519 legacy, `2` = hybrid ML-KEM-768 default; v1 data stays readable) |
 | `VEILDROP_LOG_LEVEL` / `VEILDROP_LOG_FORMAT` | `INFO` / `text` | Set `VEILDROP_LOG_FORMAT=json` for structured logs |
 | `VEILDROP_METRICS_TOKEN` | — (endpoint disabled) | Bearer token for `GET /metrics`; unset ⇒ 404 |
 | `VEILDROP_DEFAULT_TTL_DAYS` / `VEILDROP_MAX_TTL_DAYS` | `30` / `90` | Case retention |
@@ -238,7 +238,7 @@ Set `VEILDROP_LOG_FORMAT=json`. Each record is one JSON object:
   `{"database":"down"}` when the pool cannot answer.
 - `GET /api/v1/config` — the non-secret settings the SPA needs (contact
   address, crypto version, release version).
-- `GET /api/v1/receipts/keys` — every Ed25519 public key we have signed a
+- `GET /api/v1/receipts/keys` — every public key we have signed a receipt with (Ed25519 and ML-DSA-65)
   receipt with, so a receipt can be checked without asking the server.
 - Startup runs `expire_stale_cases()`; failures surface in structured logs.
 
@@ -362,9 +362,13 @@ tokens and a cookie flow; it is not implemented.
   suspected exposure. Receipt signing keys: see `receipt_keys` / signing
   service; mark retired keys inactive after rotation and keep them for
   verification.
-- **ML-KEM V2:** the hybrid suite (`VEILDROP_CRYPTO_VERSION=2`) is registered
-  but inactive. Before activating: confirm browser WebCrypto ML-KEM support for
-  the reporter flow and re-run the full test suite plus `-m perf`.
+- **ML-KEM V2 (active default):** the hybrid suite is default since the
+  post-quantum upgrade. New receipts/audit events carry hybrid
+  Ed25519 + ML-DSA-65 signatures (both must verify); pre-upgrade Ed25519
+  receipts still verify. The browser wrap (HKDF from recovery secret) is
+  unchanged and already symmetric/quantum-safe. Browser-side ML-KEM
+  sealing is still deferred until WebCrypto ML-KEM is universal.
+  Keep BOTH receipt key files (`*.pem` and `*_mldsa.pem`) backed up.
 - **Never** log, store, or transmit private keys, session secrets, or recovery
   secrets in clear text outside the encrypted backup.
 

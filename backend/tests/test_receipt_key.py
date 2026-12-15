@@ -1,4 +1,9 @@
-"""One stable receipt signing key, published for verification."""
+"""One stable hybrid receipt signing keypair, published for verification.
+
+New receipts are signed with Ed25519 + ML-DSA-65 (post-quantum). The
+Ed25519 half keeps its legacy file and behaviour; the ML-DSA half lives
+in the sibling *_mldsa.pem files. Both halves must verify.
+"""
 
 from __future__ import annotations
 
@@ -33,17 +38,22 @@ class TestSigningKeyFile:
         get_settings.cache_clear()
         receipt.reset_signing_key_cache()
         try:
-            sk_first, pk_first = receipt.load_signing_key()
+            ed_first, edpk_first, pq_first, pqpk_first = receipt.load_signing_key()
             receipt.reset_signing_key_cache()
-            sk_second, pk_second = receipt.load_signing_key()
+            ed_second, edpk_second, pq_second, pqpk_second = receipt.load_signing_key()
         finally:
             get_settings.cache_clear()
             receipt.reset_signing_key_cache()
 
-        assert sk_first == sk_second
-        assert pk_first == pk_second
+        assert ed_first == ed_second
+        assert edpk_first == edpk_second
+        assert pq_first == pq_second
+        assert pqpk_first == pqpk_second
+        assert len(edpk_first) == 32 and len(pqpk_first) == 1952
         assert (tmp_path / "signing.pem").exists()
         assert (tmp_path / "verify.pem").exists()
+        assert (tmp_path / "signing_mldsa.pem").exists()
+        assert (tmp_path / "verify_mldsa.pem").exists()
 
     def test_private_key_file_is_owner_only(self, tmp_path, monkeypatch):
         monkeypatch.setenv("VEILDROP_RECEIPT_KEY_PATH", str(tmp_path / "signing.pem"))
@@ -75,6 +85,7 @@ class TestIssuedReceipts:
             second = await receipt.issue(case_id, "hash-two", 1)
 
             assert first["verification_key"] == second["verification_key"]
+            assert first["pq_verification_key"] == second["pq_verification_key"]
             assert first["key_id"] == second["key_id"]
 
             async with pool.acquire() as conn:
@@ -82,7 +93,17 @@ class TestIssuedReceipts:
                     "SELECT count(*) FROM receipt_keys WHERE public_key = $1",
                     bytes.fromhex(first["verification_key"]),
                 )
+                pq_count = await conn.fetchval(
+                    "SELECT count(*) FROM receipt_keys WHERE public_key = $1",
+                    bytes.fromhex(first["pq_verification_key"]),
+                )
+                pq_alg = await conn.fetchval(
+                    "SELECT algorithm FROM receipt_keys WHERE public_key = $1",
+                    bytes.fromhex(first["pq_verification_key"]),
+                )
             assert key_count == 1
+            assert pq_count == 1
+            assert pq_alg == "ML-DSA-65"
         finally:
             async with pool.acquire() as conn:
                 await conn.execute("DELETE FROM cases WHERE case_id = $1", case_id)
@@ -108,8 +129,21 @@ class TestIssuedReceipts:
                 stored["timestamp"],
                 stored["signature"],
                 stored["verification_key"],
+                stored["pq_verification_key"],
             )
             assert verified is True
+
+            # A hybrid receipt must NOT verify without its ML-DSA-65 key:
+            # the Ed25519 half alone is forgeable by a quantum adversary.
+            unverified = await receipt.verify_receipt(
+                stored["case_id"],
+                stored["ciphertext_hash"],
+                stored["crypto_version"],
+                stored["timestamp"],
+                stored["signature"],
+                stored["verification_key"],
+            )
+            assert unverified is False
 
             # A receipt must not verify under a key that did not sign it.
             other = await receipt.issue(case_id, "hash-other", 1)
@@ -120,6 +154,7 @@ class TestIssuedReceipts:
                 stored["timestamp"],
                 stored["signature"],
                 other["verification_key"],
+                other["pq_verification_key"],
             )
             if other["verification_key"] != stored["verification_key"]:
                 assert tampered is False

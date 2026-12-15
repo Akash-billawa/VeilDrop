@@ -42,7 +42,11 @@ class TestRuntimeConfig:
         resp = await client.get("/api/v1/config")
         assert resp.status_code == 200
         body = resp.json()
-        assert set(body) == {"contact_email", "crypto_version", "version"}
+        assert set(body) == {"contact_email", "crypto_version", "crypto_suite", "version"}
+        # The suite is published so clients can see the post-quantum algorithms.
+        assert body["crypto_version"] == 2
+        assert body["crypto_suite"]["signing"] == "Ed25519+ML-DSA-65"
+        assert "MLKEM-768" in body["crypto_suite"]["hpke_kem"]
 
     async def test_receipt_keys_are_published(self, client) -> None:
         resp = await client.get("/api/v1/receipts/keys")
@@ -51,5 +55,10 @@ class TestRuntimeConfig:
         assert "keys" in body
         for key in body["keys"]:
             assert set(key) >= {"key_id", "public_key", "algorithm"}
-            # Only public material leaves the server: 32 raw bytes, hex encoded.
-            assert len(key["public_key"]) == 64
+            # Only public material leaves the server. Ed25519 keys are 32 raw
+            # bytes (64 hex); ML-DSA-65 keys are 1952 raw bytes (3904 hex).
+            if key["algorithm"] == "ML-DSA-65":
+                assert len(key["public_key"]) == 3904
+            else:
+                assert key["algorithm"] == "Ed25519"
+                assert len(key["public_key"]) == 64
