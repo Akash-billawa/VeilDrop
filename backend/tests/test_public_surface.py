@@ -42,7 +42,13 @@ class TestRuntimeConfig:
         resp = await client.get("/api/v1/config")
         assert resp.status_code == 200
         body = resp.json()
-        assert set(body) == {"contact_email", "crypto_version", "crypto_suite", "version"}
+        assert set(body) == {
+            "contact_email",
+            "crypto_version",
+            "crypto_suite",
+            "version",
+            "case_code_salt",
+        }
         # The suite is published so clients can see the post-quantum algorithms.
         assert body["crypto_version"] == 2
         assert body["crypto_suite"]["signing"] == "Ed25519+ML-DSA-65"
