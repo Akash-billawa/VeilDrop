@@ -98,21 +98,31 @@ def main() -> int:
             # The code starts hidden. Reveal it, then check the words.
             page.click("#reveal-recovery")
             page.wait_for_timeout(500)
+            # If submit is still encrypting (Argon2id is slow on CI runners),
+            # wait for the reveal button to appear before reading the code.
+            if page.query_selector("#reveal-recovery") is None:
+                page.wait_for_selector("#reveal-recovery", timeout=60_000)
+                page.click("#reveal-recovery")
+                page.wait_for_timeout(500)
 
             text = page.inner_text("body")
+            code_el = page.query_selector("#recovery-value")
+            code_text = code_el.inner_text() if code_el else ""
+            words = code_text.strip().split()
             case = re.search(r"VEIL-[0-9A-F]{8,}", text)
             if not case:
                 failures.append("no case ID was issued")
-            if "Case code (7 words)" not in text:
+            if "case code (7 words)" not in text.lower():  # CSS uppercases the label
                 failures.append("case code panel missing")
-            if not re.search(r"\b[a-z]{3,} [a-z]{2,} [a-z]{3,} [a-z]{3,} [a-z]{3,} [a-z]{3,} [a-z]{3,}\b", text):
-                failures.append("7-word case code value not shown")
+            if len(words) != 7 or not all(w.isalpha() and w.islower() for w in words):
+                failures.append(f"7-word case code not shown (got {len(words)} words: {code_text!r})")
             if "receipt" not in text.lower():
                 failures.append("receipt not mentioned on the credentials page")
             if errors:
                 failures.append(f"page errors: {errors}")
 
             print(f"[e2e] case id: {case.group(0) if case else 'none'}")
+            print(f"[e2e] code words: {len(words)}")
             browser.close()
     finally:
         if proc is not None and not args.keep_server:
