@@ -83,7 +83,9 @@ class TestDecorator:
             return "ok"
 
         assert await handler({}, _request(client="203.0.113.9")) == "ok"
-        assert seen["key"] == "auth:203.0.113.9"
+        assert seen["key"] != "auth:203.0.113.9"
+        assert "203.0.113.9" not in seen["key"]
+        assert seen["key"].startswith("auth:")
 
     def test_every_rate_limited_route_takes_a_request(self) -> None:
         """A handler without `request: Request` lands in one shared `unknown` bucket."""

@@ -44,6 +44,10 @@ class Settings:
 
     rate_limit_case_per_min: int = field(default_factory=lambda: int(os.getenv("VEILDROP_RATE_CASE", "5")))
     rate_limit_auth_per_min: int = field(default_factory=lambda: int(os.getenv("VEILDROP_RATE_AUTH", "10")))
+    # Salt for hashed rate-limit bucket keys. Raw IPs are never stored.
+    # Rotate by changing this value; old buckets expire by cleanup.
+    # Falls back to session_secret when unset (see rate_limit module).
+    rate_limit_salt: str = field(default_factory=lambda: os.getenv("VEILDROP_RATE_SALT", ""))
 
     upload_dir: str = field(default_factory=lambda: os.getenv("VEILDROP_UPLOAD_DIR", "data/uploads"))
 
