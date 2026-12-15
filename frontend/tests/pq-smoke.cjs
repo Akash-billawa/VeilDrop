@@ -33,6 +33,26 @@ assert.strictEqual(pq.parseCode("only three words"), null);
   assert.strictEqual(pq.mlDsaVerify(sig, msg, dsa.publicKey), true);
   assert.strictEqual(pq.mlDsaVerify(sig, new TextEncoder().encode("tamper"), dsa.publicKey), false);
 
+  const mat = pq.generateRecipientKeyMaterial();
+  assert.strictEqual(mat.kemPublicKey.length, 1184);
+  assert.strictEqual(mat.dsaPublicKey.length, 1952);
+  assert.strictEqual(mat.xPublicKey.length, 32);
+  const packed = pq.packPrivateSeeds(mat);
+  assert.strictEqual(packed.length, 128);
+  const seeds = pq.unpackPrivateSeeds(packed);
+  assert.deepStrictEqual(Buffer.from(seeds.xSeed), Buffer.from(mat.xSeed));
+  const wrapKey = await pq.deriveSecretWrapKey("test password", "", "inv-1");
+  assert.strictEqual(wrapKey.length, 32);
+  const root = pq.mlDsaKeygen(new Uint8Array(32).fill(3));
+  const canon = pq.canonicalRecipientBytes("inv-1", mat.kemPublicKey, mat.dsaPublicKey, mat.xPublicKey);
+  const rootSig = pq.mlDsaSign(canon, root.secretKey);
+  assert.strictEqual(pq.verifyRecipientKey(root.publicKey, rootSig, "inv-1", mat.kemPublicKey, mat.dsaPublicKey, mat.xPublicKey), true);
+  assert.strictEqual(pq.verifyRecipientKey(root.publicKey, rootSig, "inv-2", mat.kemPublicKey, mat.dsaPublicKey, mat.xPublicKey), false);
+  const penc = pq.hybridEncapsulate(mat.kemPublicKey, mat.xPublicKey);
+  const kemRegen = pq.mlKemKeygen(mat.kemSeed);
+  const shared = pq.hybridDecapsulate(penc.kemCipherText, penc.xCipherText, kemRegen.secretKey, mat.xSeed);
+  assert.deepStrictEqual(Buffer.from(shared), Buffer.from(penc.sharedSecret));
+
   console.log("PQ smoke PASS", words.join(" "));
   console.log("mailbox:", keys.mailboxId);
 })().catch((e) => { console.error(e); process.exit(1); });

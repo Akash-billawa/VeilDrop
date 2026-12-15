@@ -147,6 +147,39 @@ window.VeilInvestigator = (() => {
     }
   }
 
+  async function registerRecipientKeys(btn) {
+    const statusEl = document.querySelector("#recipient-key-status");
+    const say = (msg) => { if (statusEl) statusEl.textContent = msg; };
+    const PQ = window.VeilPQ;
+    const C2 = window.VeilCrypto;
+    if (!PQ || !C2) { say("Post-quantum module unavailable."); return; }
+    U.setLoading(btn, true);
+    try {
+      const cfgRes = await fetch("/api/v1/config");
+      const cfg = cfgRes.ok ? await cfgRes.json() : {};
+      const mat = PQ.generateRecipientKeyMaterial();
+      const wrapKey = await PQ.deriveSecretWrapKey(sessionPasswordHint, cfg.case_code_salt || "", session.investigator_id);
+      const wrapped = await C2.aesGcmEncrypt(wrapKey, PQ.packPrivateSeeds(mat), C2.toBytes("veildrop-recipient-seeds|v1"));
+      const wrappedHex = C2.bytesToHex(concatBytes(concatBytes(wrapped.nonce, wrapped.ciphertext), wrapped.tag));
+      const res = await apiFetch("/api/v1/investigator/keys/recipient", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mlkem_public_key: C2.bytesToHex(mat.kemPublicKey),
+          mldsa_public_key: C2.bytesToHex(mat.dsaPublicKey),
+          x25519_public_key: C2.bytesToHex(mat.xPublicKey),
+          wrapped_private_key: wrappedHex,
+        }),
+      });
+      say("Registered. The org root signed your public keys (" + (res.algorithm || "") + ").");
+      U.toast("Recipient PQ keys registered.", "success");
+    } catch (err) {
+      say("Registration failed. " + (err.detail || err.message || "Try again."));
+      U.toast(err.detail || err.message || "Recipient key registration failed.", "error");
+    } finally { U.setLoading(btn, false); }
+  }
+  function concatBytes(a, b) { const o = new Uint8Array(a.length + b.length); o.set(a, 0); o.set(b, a.length); return o; }
+  let sessionPasswordHint = "";
+
   function fmtSize(n) {
     if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
     if (n >= 1024) return Math.round(n / 1024) + " KB";
@@ -1579,10 +1612,38 @@ window.VeilInvestigator = (() => {
               <p class="field-hint" id="passkey-status" role="status" aria-live="polite"></p>
             </div>
           </div>
+          <div class="card">
+            <div class="card-header"><h3>Recipient keys</h3></div>
+            <div class="card-body">
+              <div class="row" style="justify-content:space-between;padding:var(--sp-2) 0">
+                <div><strong style="font-size:var(--fs-md)">Post-quantum identity</strong><div class="field-hint">${U.icon("shield")} ML-KEM-768 + ML-DSA-65</div></div>
+                <span class="badge badge-info" id="recipient-key-badge">Not checked</span>
+              </div>
+              <p class="field-hint">Generate hybrid keys on this device. Private seeds stay wrapped in your browser; the vault stores public keys signed by the org root.</p>
+              <div class="field">
+                <label for="s-recipient-password">Your password (wraps private seeds)</label>
+                <input class="input" id="s-recipient-password" type="password" autocomplete="current-password" />
+              </div>
+              <button class="btn btn-primary" type="button" id="recipient-key-register">Register PQ keys</button>
+              <p class="field-hint" id="recipient-key-status" role="status" aria-live="polite"></p>
+            </div>
+          </div>
         </div>
       </div>`;
     const enrollBtn = host.querySelector("#passkey-enroll");
     if (enrollBtn) enrollBtn.addEventListener("click", () => enrollPasskey(enrollBtn));
+    const rkBtn = host.querySelector("#recipient-key-register");
+    const rkBadge = host.querySelector("#recipient-key-badge");
+    if (rkBtn) rkBtn.addEventListener("click", () => {
+      const pw = host.querySelector("#s-recipient-password");
+      sessionPasswordHint = pw ? pw.value : "";
+      registerRecipientKeys(rkBtn);
+    });
+    apiFetch("/api/v1/investigator/keys/recipient").then(() => {
+      if (rkBadge) { rkBadge.textContent = "Registered"; rkBadge.className = "badge badge-success"; }
+    }).catch(() => {
+      if (rkBadge) { rkBadge.textContent = "Not registered"; }
+    });
   }
 
   return { renderLogin, renderShell, renderPage };
