@@ -14,11 +14,14 @@ If a future change breaks one of these, the matching test fails.
 from __future__ import annotations
 
 import os
+import pathlib
 
 from app.config import get_settings
 from app.middleware import logging as log_mw
 from app.middleware.rate_limit import bucket_key
 from starlette.requests import Request
+
+_REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
 def _request(path: str = "/api/v1/reporter/cases/VEIL-SECRET123", ip: str = "203.0.113.9") -> Request:
@@ -40,9 +43,8 @@ class TestServerNeverReceivesSecrets:
     """The vault stores ciphertext only; secrets never touch the server."""
 
     def test_report_wizard_has_no_code_or_secret_field(self) -> None:
-        import pathlib
 
-        reporter = pathlib.Path("frontend/js/reporter.js").read_text(encoding="utf-8")
+        reporter = (_REPO_ROOT / "frontend/js/reporter.js").read_text(encoding="utf-8")
         # The browser derives the KEK/DEK locally and sends only ciphertext.
         assert "encryptObject" in reporter
         assert "bytesToHex(blob)" in reporter
@@ -52,10 +54,9 @@ class TestServerNeverReceivesSecrets:
         assert 'efd.append("plaintext"' not in reporter
 
     def test_backend_schemas_have_no_secret_fields(self) -> None:
-        import pathlib
 
         for name in ("reporter.py", "investigator.py", "admin.py"):
-            src = pathlib.Path(f"backend/app/routers/{name}").read_text(encoding="utf-8")
+            src = (_REPO_ROOT / f"backend/app/routers/{name}").read_text(encoding="utf-8")
             assert "case_code" not in src, name
             assert "recovery_secret" not in src, name
             assert "plaintext" not in src, name
