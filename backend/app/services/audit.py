@@ -34,9 +34,14 @@ async def record(
 
     if sign:
         try:
+            # Sign with the stable published receipt keypair (hybrid:
+            # Ed25519 + ML-DSA-65), not a throwaway key. Import here to
+            # avoid a module cycle (receipt imports provider/database).
+            from .receipt import load_signing_key
+
             crypto = get_provider()
-            sk, _ = crypto.generate_signing_key()
-            signature = crypto.sign(sk, event_bytes)
+            ed_sk, _ed_pk, pq_seed, _pq_pk = load_signing_key()
+            signature = crypto.sign_hybrid(ed_sk, pq_seed, event_bytes)
         except Exception as e:
             logger.warning("Failed to sign security event: %s", e)
 

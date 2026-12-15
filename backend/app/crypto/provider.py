@@ -80,14 +80,14 @@ SUITES: dict[int, AlgorithmSuite] = {
         hpke_kem="HYBRID(MLKEM-768 + DHKEM-X25519)",
         hpke_kdf="HKDF-SHA256",
         hpke_aead="AES-256-GCM",
-        signing_algorithm="Ed25519",
+        signing_algorithm="Ed25519+ML-DSA-65",
         envelope_protocol="HPKE-BASE-DUAL-KEM",
     ),
 }
 
 
 class CryptoProvider:
-    def __init__(self, active_version: int = 1):
+    def __init__(self, active_version: int = 2):
         self.active_version = active_version
         self.suite = SUITES[active_version]
         self.aesgcm = AESGCMEngine()
@@ -145,6 +145,34 @@ class CryptoProvider:
 
     def verify(self, public_key: bytes, data: bytes, signature: bytes) -> bool:
         return self.signing.verify(public_key, data, signature)
+
+    # -- post-quantum / hybrid signing (Ed25519 + ML-DSA-65) --------------
+    def generate_hybrid_signing_key(self) -> tuple[bytes, bytes, bytes, bytes]:
+        return self.signing.generate_hybrid_key_pair()
+
+    def sign_hybrid(self, ed_sk: bytes, pq_sk: bytes, data: bytes) -> bytes:
+        return self.signing.sign_hybrid(ed_sk, pq_sk, data)
+
+    def verify_hybrid(self, ed_pk: bytes, pq_pk: bytes, data: bytes, signature: bytes) -> bool:
+        return self.signing.verify_hybrid(ed_pk, pq_pk, data, signature)
+
+    def verify_any(
+        self,
+        public_key: bytes,
+        data: bytes,
+        signature: bytes,
+        pq_public_key: bytes | None = None,
+    ) -> bool:
+        return self.signing.verify_any(public_key, data, signature, pq_public_key)
+
+    def generate_pq_signing_key(self) -> tuple[bytes, bytes]:
+        return self.signing.generate_mldsa_key_pair()
+
+    def sign_pq(self, pq_sk: bytes, data: bytes) -> bytes:
+        return self.signing.sign_pq(pq_sk, data)
+
+    def verify_pq(self, pq_pk: bytes, data: bytes, signature: bytes) -> bool:
+        return self.signing.verify_pq(pq_pk, data, signature)
 
     def envelope_encrypt(self, public_key: bytes, case_dek: bytes, info: bytes, version: int | None = None) -> bytes:
         return self.hpke_seal(public_key, case_dek, info, version=version)

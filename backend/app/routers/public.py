@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from .. import __version__
 from ..config import get_settings
+from ..crypto import get_provider
 from ..services import receipt as receipt_svc
 
 router = APIRouter(prefix="/api/v1", tags=["public"])
@@ -20,6 +21,7 @@ async def public_config() -> dict:
     return {
         "contact_email": settings.contact_email,
         "crypto_version": settings.crypto_active_version,
+        "crypto_suite": get_provider().get_suite().metadata(),
         "version": __version__,
     }
 
@@ -29,7 +31,9 @@ async def receipt_keys() -> dict:
     """Public verification keys for signed receipts.
 
     A reporter, an auditor, or a court can check a receipt without asking the
-    server to confirm it: the signature is Ed25519 over a canonical string,
-    and every key we have signed with is listed here.
+    server to confirm it: each new receipt carries a hybrid signature
+    (Ed25519 + ML-DSA-65, the NIST post-quantum signature) over a canonical
+    string, and every key we have signed with is listed here, with its
+    algorithm. Pre-upgrade receipts verify with the Ed25519 key alone.
     """
     return {"keys": await receipt_svc.public_keys()}

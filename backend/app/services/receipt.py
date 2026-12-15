@@ -6,6 +6,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.mldsa import (
+    MLDSA65PrivateKey,
+    MLDSA65PublicKey,
+)
 from cryptography.hazmat.primitives.serialization import (
     Encoding,
     NoEncryption,
@@ -24,13 +28,27 @@ logger = logging.getLogger(__name__)
 # .env lives and where the operator runs uvicorn from.
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 
-# Cached (private, public) raw Ed25519 bytes. The key is read once per process.
-_signing_key: tuple[bytes, bytes] | None = None
+ALG_ED25519 = "Ed25519"
+ALG_MLDSA65 = "ML-DSA-65"
+
+# Cached hybrid keypair: (ed_sk, ed_pk, pq_seed, pq_pk) as raw bytes.
+_signing_key: tuple[bytes, bytes, bytes, bytes] | None = None
 
 
 def _resolve(path_str: str) -> Path:
     path = Path(path_str)
     return path if path.is_absolute() else _BACKEND_DIR / path
+
+
+def _pq_paths() -> tuple[Path, Path]:
+    """ML-DSA key paths sit next to the Ed25519 paths (new suffix, same dir)."""
+    settings = get_settings()
+    sk = _resolve(settings.receipt_key_path)
+    pk = _resolve(settings.receipt_verify_key_path)
+    return (
+        sk.with_name(sk.stem + "_mldsa" + sk.suffix),
+        pk.with_name(pk.stem + "_mldsa" + pk.suffix),
+    )
 
 
 def reset_signing_key_cache() -> None:
@@ -39,14 +57,32 @@ def reset_signing_key_cache() -> None:
     _signing_key = None
 
 
-def load_signing_key() -> tuple[bytes, bytes]:
-    """Return the receipt signing keypair as (private_raw, public_raw).
+def _write_key_once(sk_path: Path, pk_path: Path, private_obj) -> bool:
+    """Write PKCS8 private + SPKI public PEM once. False if it already exists."""
+    sk_path.parent.mkdir(parents=True, exist_ok=True)
+    pk_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(sk_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        return False
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(private_obj.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()))
+    pk_path.write_bytes(
+        private_obj.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
+    )
+    return True
 
-    One key signs every receipt, so a verifier only needs the published key.
-    The key is created on first use and written to the configured paths. For a
-    real deployment, generate it once and keep the files on persistent storage
-    with owner-only permissions; a key that changes means old receipts can no
-    longer be checked against a well-known key.
+
+def load_signing_key() -> tuple[bytes, bytes, bytes, bytes]:
+    """Return the hybrid receipt keypair (ed_sk, ed_pk, pq_seed, pq_pk), raw bytes.
+
+    One keypair signs every receipt, so a verifier only needs the published
+    keys. Each half is created on first use next to the other and then kept
+    stable. An existing Ed25519-only key file is loaded as-is (old receipts
+    keep verifying); the ML-DSA half is created alongside it. For a real
+    deployment, generate the keys once and keep the files on persistent
+    storage with owner-only permissions; a key that changes means old
+    receipts can no longer be checked against a well-known key.
     """
     global _signing_key
     if _signing_key is not None:
@@ -55,39 +91,54 @@ def load_signing_key() -> tuple[bytes, bytes]:
     settings = get_settings()
     sk_path = _resolve(settings.receipt_key_path)
     pk_path = _resolve(settings.receipt_verify_key_path)
+    pq_sk_path, pq_pk_path = _pq_paths()
 
+    # --- Ed25519 half (legacy path, unchanged behaviour) ---
     if sk_path.exists():
         private_obj = load_pem_private_key(sk_path.read_bytes(), password=None)
         if not isinstance(private_obj, Ed25519PrivateKey):
             raise RuntimeError(f"{sk_path} is not an Ed25519 private key")
-        _signing_key = (
-            private_obj.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption()),
-            private_obj.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw),
+        ed_sk = private_obj.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())
+        ed_pk = private_obj.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    else:
+        crypto = get_provider()
+        ed_sk, ed_pk = crypto.generate_signing_key()
+        created = _write_key_once(sk_path, pk_path, Ed25519PrivateKey.from_private_bytes(ed_sk))
+        if not created:
+            return load_signing_key()
+        logger.warning(
+            "Generated a new receipt signing key at %s. Keep this file: without it, existing receipts "
+            "cannot be tied to the published key.",
+            sk_path,
         )
-        return _signing_key
 
-    crypto = get_provider()
-    sk_raw, pk_raw = crypto.generate_signing_key()
-    private_obj = Ed25519PrivateKey.from_private_bytes(sk_raw)
-    sk_path.parent.mkdir(parents=True, exist_ok=True)
-    pk_path.parent.mkdir(parents=True, exist_ok=True)
+    # --- ML-DSA-65 half (post-quantum) ---
+    if pq_sk_path.exists():
+        pq_obj = load_pem_private_key(pq_sk_path.read_bytes(), password=None)
+        if not isinstance(pq_obj, MLDSA65PrivateKey):
+            raise RuntimeError(f"{pq_sk_path} is not an ML-DSA-65 private key")
+        pq_seed = pq_obj.private_bytes_raw()
+        pq_pk = pq_obj.public_key().public_bytes_raw()
+    else:
+        pq_obj = MLDSA65PrivateKey.generate()
+        if _write_key_once(pq_sk_path, pq_pk_path, pq_obj):
+            logger.warning(
+                "Generated a new ML-DSA-65 receipt signing key at %s (post-quantum half). "
+                "Keep this file with the Ed25519 key.",
+                pq_sk_path,
+            )
+            pq_seed = pq_obj.private_bytes_raw()
+            pq_pk = pq_obj.public_key().public_bytes_raw()
+        else:
+            # Another process won the race. Use ITS key, not ours, so the
+            # published key and the signing key stay the same.
+            raced = load_pem_private_key(pq_sk_path.read_bytes(), password=None)
+            if not isinstance(raced, MLDSA65PrivateKey):
+                raise RuntimeError(f"{pq_sk_path} is not an ML-DSA-65 private key")
+            pq_seed = raced.private_bytes_raw()
+            pq_pk = raced.public_key().public_bytes_raw()
 
-    try:
-        fd = os.open(sk_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:
-        # Another process created the key between the check and the open.
-        return load_signing_key()
-
-    with os.fdopen(fd, "wb") as handle:
-        handle.write(private_obj.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()))
-    pk_path.write_bytes(private_obj.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo))
-
-    logger.warning(
-        "Generated a new receipt signing key at %s. Keep this file: without it, existing receipts "
-        "cannot be tied to the published key.",
-        sk_path,
-    )
-    _signing_key = (sk_raw, pk_raw)
+    _signing_key = (ed_sk, ed_pk, pq_seed, pq_pk)
     return _signing_key
 
 
@@ -95,7 +146,7 @@ def canonical_receipt(case_id: str, ciphertext_hash: str, crypto_version: int, t
     return f"case_id={case_id}&ciphertext_hash={ciphertext_hash}&crypto_ver={crypto_version}&ts={timestamp}"
 
 
-async def _key_id(conn, public_key: bytes) -> str:
+async def _key_id(conn, public_key: bytes, algorithm: str) -> str:
     """Return the receipt_keys id for this public key, creating the row once."""
     row = await conn.fetchrow(
         """
@@ -104,7 +155,7 @@ async def _key_id(conn, public_key: bytes) -> str:
         RETURNING key_id
         """,
         public_key,
-        "Ed25519",
+        algorithm,
     )
     if row is not None:
         return str(row["key_id"])
@@ -116,17 +167,21 @@ async def _key_id(conn, public_key: bytes) -> str:
 
 
 async def issue(case_id: str, ciphertext_hash: str, crypto_version: int = 1) -> dict:
+    """Sign a receipt with BOTH halves (hybrid). The signature column holds
+    MAGIC||Ed25519||ML-DSA-65. Both public keys are registered in receipt_keys
+    (Ed25519 row keeps the signing_key_id FK for backward compatibility)."""
     pool = await get_pool()
     crypto = get_provider()
 
-    sk, pk = load_signing_key()
+    ed_sk, ed_pk, pq_seed, pq_pk = load_signing_key()
     created_at = datetime.now(UTC)
     timestamp = created_at.isoformat()
     canonical = canonical_receipt(case_id, ciphertext_hash, crypto_version, timestamp)
-    signature = crypto.sign(sk, canonical.encode())
+    signature = crypto.sign_hybrid(ed_sk, pq_seed, canonical.encode())
 
     async with pool.acquire() as conn, conn.transaction():
-        key_id = await _key_id(conn, pk)
+        key_id = await _key_id(conn, ed_pk, ALG_ED25519)
+        await _key_id(conn, pq_pk, ALG_MLDSA65)
         await conn.execute(
             """
             INSERT INTO signed_receipts (case_id, ciphertext_hash, signature, signing_key_id, created_at)
@@ -146,9 +201,33 @@ async def issue(case_id: str, ciphertext_hash: str, crypto_version: int = 1) -> 
         "timestamp": timestamp,
         "created_at": timestamp,
         "signature": signature.hex(),
-        "verification_key": pk.hex(),
+        "verification_key": ed_pk.hex(),
+        "pq_verification_key": pq_pk.hex(),
         "key_id": key_id,
     }
+
+
+def verify_hybrid_receipt(
+    case_id: str,
+    ciphertext_hash: str,
+    crypto_version: int,
+    timestamp: str,
+    signature_hex: str,
+    verification_key_hex: str,
+    pq_verification_key_hex: str | None = None,
+) -> bool:
+    """Sync core of verify_receipt. Hybrid signatures need BOTH keys and both
+    halves must verify. Legacy 64-byte Ed25519 signatures verify as before."""
+    crypto = get_provider()
+    try:
+        pk = bytes.fromhex(verification_key_hex)
+        signature = bytes.fromhex(signature_hex)
+        pq_pk = bytes.fromhex(pq_verification_key_hex) if pq_verification_key_hex else None
+    except ValueError:
+        return False
+
+    canonical = canonical_receipt(case_id, ciphertext_hash, crypto_version, timestamp)
+    return crypto.verify_any(pk, canonical.encode(), signature, pq_pk)
 
 
 async def verify_receipt(
@@ -158,16 +237,17 @@ async def verify_receipt(
     timestamp: str,
     signature_hex: str,
     verification_key_hex: str,
+    pq_verification_key_hex: str | None = None,
 ) -> bool:
-    crypto = get_provider()
-    try:
-        pk = bytes.fromhex(verification_key_hex)
-        signature = bytes.fromhex(signature_hex)
-    except ValueError:
-        return False
-
-    canonical = canonical_receipt(case_id, ciphertext_hash, crypto_version, timestamp)
-    return crypto.verify(pk, canonical.encode(), signature)
+    return verify_hybrid_receipt(
+        case_id,
+        ciphertext_hash,
+        crypto_version,
+        timestamp,
+        signature_hex,
+        verification_key_hex,
+        pq_verification_key_hex,
+    )
 
 
 async def public_keys() -> list[dict]:
@@ -192,12 +272,17 @@ async def public_keys() -> list[dict]:
 
 
 async def get_receipt(case_id: str) -> dict | None:
+    """Latest receipt plus BOTH verification keys when the ML-DSA key that
+    signed it is registered. Paired by creation order in receipt_keys: the
+    ML-DSA key created with the Ed25519 signing key. Pre-upgrade receipts
+    return pq keys as None and still verify classically."""
     pool = await get_pool()
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
             """
             SELECT sr.case_id, sr.ciphertext_hash, sr.signature, sr.created_at,
-                   rk.public_key as verification_key, c.crypto_version
+                   rk.public_key as verification_key, rk.algorithm as key_algorithm,
+                   c.crypto_version
             FROM signed_receipts sr
             JOIN receipt_keys rk ON sr.signing_key_id = rk.key_id
             LEFT JOIN cases c ON sr.case_id = c.case_id
@@ -208,6 +293,16 @@ async def get_receipt(case_id: str) -> dict | None:
         )
         if not row:
             return None
+        pq_pk_hex: str | None = None
+        pq_row = await conn.fetchrow(
+            """
+            SELECT public_key FROM receipt_keys
+            WHERE algorithm = $1 ORDER BY created_at ASC LIMIT 1
+            """,
+            ALG_MLDSA65,
+        )
+        if pq_row is not None:
+            pq_pk_hex = bytes(pq_row["public_key"]).hex()
         return {
             "case_id": row["case_id"],
             "ciphertext_hash": row["ciphertext_hash"],
@@ -216,4 +311,6 @@ async def get_receipt(case_id: str) -> dict | None:
             "created_at": row["created_at"].isoformat(),
             "signature": bytes(row["signature"]).hex(),
             "verification_key": bytes(row["verification_key"]).hex(),
+            "pq_verification_key": pq_pk_hex,
+            "key_algorithm": row["key_algorithm"],
         }

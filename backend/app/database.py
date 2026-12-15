@@ -119,14 +119,23 @@ async def init_db(p: Pool) -> None:
                 "hpke_kem": "HYBRID(MLKEM-768 + DHKEM-X25519)",
                 "hpke_kdf": "HKDF-SHA256",
                 "hpke_aead": "AES-256-GCM",
-                "signing": "Ed25519",
+                "signing": "Ed25519+ML-DSA-65",
                 "envelope": "HPKE-BASE-DUAL-KEM",
             }
             await conn.execute(
                 "INSERT INTO crypto_versions (version, algorithm_name, parameters, active) "
-                "VALUES (2, $1, $2::JSONB, false)",
+                "VALUES (2, $1, $2::JSONB, true)",
                 suite_v2["name"],
                 suite_v2,
+            )
+        else:
+            # Upgraded installs: v2 is the active suite (was inactive before
+            # the post-quantum upgrade). Idempotent; safe on every boot.
+            await conn.execute(
+                "UPDATE crypto_versions SET active = false WHERE version = 1 AND active"
+            )
+            await conn.execute(
+                "UPDATE crypto_versions SET active = true WHERE version = 2 AND NOT active"
             )
 
         logger.info("Database schema and RLS initialized")

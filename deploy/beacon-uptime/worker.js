@@ -29,6 +29,8 @@ const CONFIG = {
   allowedTargetPrefixes: [
     "https://beacon.host/",
     "https://example.com/",
+    "https://veildrop-demo.onrender.com/",
+    "https://veildrop.dpdns.org/",
   ],
   // Alert after this many failed checks in a row (cron = 1 minute).
   failThreshold: 3,

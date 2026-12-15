@@ -71,7 +71,9 @@ class Settings:
     # Build stamp shown by /health (git sha or release id). Set at build time.
     build_stamp: str = field(default_factory=lambda: os.getenv("VEILDROP_BUILD", ""))
 
-    crypto_active_version: int = field(default_factory=lambda: int(os.getenv("VEILDROP_CRYPTO_VERSION", "1")))
+        # Hybrid post-quantum envelope (ML-KEM-768 + X25519) is v2 and the default
+    # for new server-side envelopes. v1 stays readable for stored data.
+    crypto_active_version: int = field(default_factory=lambda: int(os.getenv("VEILDROP_CRYPTO_VERSION", "2")))
     argon2_time_cost: int = field(default_factory=lambda: int(os.getenv("VEILDROP_ARGON2_TIME", "3")))
     argon2_memory_cost: int = field(default_factory=lambda: int(os.getenv("VEILDROP_ARGON2_MEMORY", "65536")))
     argon2_parallelism: int = field(default_factory=lambda: int(os.getenv("VEILDROP_ARGON2_PARALLEL", "4")))
