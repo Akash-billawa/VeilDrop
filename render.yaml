@@ -1,0 +1,37 @@
+# Render Blueprint for a free VeilDrop DEMO (not production).
+#
+# Free-tier limits that matter (https://render.com/docs/free):
+# - The web service sleeps after 15 idle minutes and wakes on the next request.
+# - The free PostgreSQL database expires 30 days after creation.
+# - The filesystem is ephemeral: uploads and the receipt signing key are lost
+#   on restart or redeploy. Use this only for a public demo link.
+#
+# PORT is injected by Render. The Dockerfile expands ${PORT:-8000}, so do not
+# set VEILDROP_PORT here.
+
+services:
+  - type: web
+    name: veildrop-demo
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /ready
+    envVars:
+      - key: VEILDROP_DATABASE_URL
+        fromDatabase:
+          name: veildrop-demo-db
+          property: connectionString
+      - key: VEILDROP_SESSION_SECRET
+        generateValue: true
+      # Render terminates TLS in front of the app, so trust its proxy header.
+      - key: VEILDROP_TRUST_PROXY
+        value: "1"
+      - key: VEILDROP_DOCS_ENABLED
+        value: "0"
+      - key: VEILDROP_LOG_FORMAT
+        value: json
+
+databases:
+  - name: veildrop-demo-db
+    plan: free

@@ -25,7 +25,7 @@ class TestContainer:
         text = DOCKERFILE.read_text(encoding="utf-8")
         assert "USER veildrop" in text
         assert "/ready" in text, "healthcheck must use readiness, not liveness"
-        assert '"uvicorn"' in text and '"app.main:app"' in text
+        assert "uvicorn" in text and "app.main:app" in text
 
     def test_app_server_does_not_trust_proxy_headers_itself(self) -> None:
         """uvicorn --proxy-headers rewrites request.client from any local peer,
@@ -120,3 +120,36 @@ class TestMonitoring:
     def test_rules_file_parses(self) -> None:
         parsed = yaml.safe_load(RULES.read_text(encoding="utf-8"))
         assert parsed["groups"], "alerting rules file has no groups"
+
+
+class TestRenderBlueprint:
+    """render.yaml provisions the free demo tier only (see its header)."""
+
+    RENDER = REPO_ROOT / "render.yaml"
+
+    def _config(self) -> dict:
+        return yaml.safe_load(self.RENDER.read_text(encoding="utf-8"))
+
+    def test_free_demo_web_service(self) -> None:
+        services = self._config()["services"]
+        assert len(services) == 1
+        svc = services[0]
+        assert svc["type"] == "web"
+        assert svc["runtime"] == "docker"
+        assert svc["plan"] == "free"
+        assert svc["healthCheckPath"] == "/ready"
+
+    def test_database_is_linked_and_secrets_are_generated(self) -> None:
+        env = {v["key"]: v for v in self._config()["services"][0]["envVars"]}
+        assert env["VEILDROP_DATABASE_URL"]["fromDatabase"]["name"] == "veildrop-demo-db"
+        assert env["VEILDROP_SESSION_SECRET"]["generateValue"] is True
+        assert env["VEILDROP_TRUST_PROXY"]["value"] == "1"
+        assert env["VEILDROP_DOCS_ENABLED"]["value"] == "0"
+        dbs = self._config()["databases"]
+        assert dbs[0]["name"] == "veildrop-demo-db"
+        assert dbs[0]["plan"] == "free"
+
+    def test_docker_port_follows_render_port_env(self) -> None:
+        text = DOCKERFILE.read_text(encoding="utf-8")
+        assert "${PORT:-8000}" in text
+        assert "--no-proxy-headers" in text
