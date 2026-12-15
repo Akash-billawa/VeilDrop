@@ -8,7 +8,7 @@ Last updated: 2026-12-15
 
 ## 1. What This Project Is
 
-VeilDrop lets anonymous reporters submit sensitive reports and evidence that are **encrypted in the browser before they ever reach the server**, with keys separated from ciphertext. Investigators sign in with Argon2id credentials and decrypt only what they're assigned. Passkeys/WebAuthn are the target primary login and are **not implemented yet**. Crypto targets HPKE (DHKEM-X25519 + HKDF-SHA-256 + AES-256-GCM) today, with a registered post-quantum hybrid (ML-KEM-768 + X25519, V2) that is gated on browser ML-KEM support.
+VeilDrop lets anonymous reporters submit sensitive reports and evidence that are **encrypted in the browser before they ever reach the server**, with keys separated from ciphertext. Investigators sign in with Argon2id credentials and decrypt only what they're assigned. Passkeys/WebAuthn are the primary login for investigators; the Argon2id password stays as recovery. Crypto v2 is the server default: hybrid HPKE (ML-KEM-768 + X25519) envelopes and Ed25519 + ML-DSA-65 hybrid signatures, with AES-256-GCM + HKDF-SHA-256 unchanged. Browser ML-KEM sealing is deferred until WebCrypto ML-KEM is in wide use; the browser wrap derives its key from the recovery secret, which is already quantum-safe.
 
 - **Backend:** FastAPI + PostgreSQL (asyncpg), RLS-enabled schema
 - **Frontend:** Vanilla JS SPA (hash router), Web Crypto API, no frameworks, no build tooling
@@ -23,13 +23,13 @@ VeilDrop lets anonymous reporters submit sensitive reports and evidence that are
 | 1 | Foundation — architecture, schema, project structure, config | ✅ Done |
 | 2 | Cryptographic Core — AES-256-GCM, HKDF, HPKE, Ed25519, versioned provider, test vectors | ✅ Done |
 | 3 | Anonymous Reporter — case creation, reporter frontend, client-side crypto, receipts | ✅ Done (live E2E verified) |
-| 4 | Investigator Identity — Argon2id login, sessions, RBAC | 🟡 Partial: password login, sessions and RBAC shipped; WebAuthn/passkey routes are not built (open item) |
+| 4 | Investigator Identity — Argon2id login, sessions, RBAC | password login + passkey routes shipped (enroll after password sign-in, discoverable login, one-use challenges, sign-count clone check); a real-device ceremony still needs a person at a browser |
 | 5 | Recipient Envelopes — investigator HPKE keys, envelope create/retrieve, client decrypt | ✅ Done |
 | 6 | Evidence — chunked client encryption, content-addressed upload, secure retrieval | ✅ Done |
 | 7 | Database Defense — RLS policies, least-privilege roles | ✅ RLS enabled on core tables; streaming standby (WAL) provisioned with slot, health check + failover scripts, end-to-end `-m replication` tests |
 | 8 | Advanced Security — burn-on-read, signed receipts, case expiration, audit log | ✅ Done |
 | 9 | Security Hardening — CSP, security headers, rate limiting, middleware | ✅ SRI hashes, pinned deps, SAST/CI (ruff/mypy/bandit/pip-audit/pytest in `.github/workflows/ci.yml`) |
-| 10 | Post-Quantum Extension — ML-KEM hybrid HPKE | ✅ `CryptoVersion.V2` hybrid (ML-KEM-768 + X25519, dual-KEM combiner) registered, engine + dispatch + tests; inactive by default — client seal gated on browser ML-KEM |
+| 10 | Post-Quantum Extension — ML-KEM hybrid HPKE | ✅ `CryptoVersion.V2` hybrid (ML-KEM-768 + X25519, dual-KEM combiner) registered, engine + dispatch + tests; active default since the post-quantum upgrade — browser sealing deferred (see §1) |
 | 11 | Verification — threat-model tests, concurrency tests, vectors, performance | ✅ Spec KATs (RFC 5869 HKDF, NIST AES-256-GCM), concurrent burn-on-read (10×N, exactly 1 win), `-m perf` benchmarks |
 | 12 | Production Readiness — WCAG 2.2 AA, observability, backups, ops docs | ✅ Static WCAG 2.2 AA audit (`frontend/tests/wcag-audit.cjs`, 0 failures) + dynamic real-browser audit (`frontend/tests/wcag-dynamic-audit.py`, 66/0/0, CI-wired), JSON structured logging + request log middleware, Prometheus `/metrics` (token-gated) + alerting rules, `docs/ops.md`, `scripts/backup.ps1` (encrypted `pg_dump`) + `scripts/backup-schedule.ps1` (scheduled task, DPAPI passphrase) + passed restore drill |
 
@@ -108,7 +108,7 @@ VeilDrop lets anonymous reporters submit sensitive reports and evidence that are
 3. **Metrics endpoint** — DONE: Prometheus `/metrics` behind `VEILDROP_METRICS_TOKEN` (404 when unset) with `veildrop_http_requests_total` + duration histogram; `deploy/prometheus/alerting.rules.yml` (p99 > 2s, 5xx ratio > 5%, 401 spike, no-traffic) validated by `backend/tests/test_prometheus_rules.py` and documented in `docs/ops.md` §3.
 4. **Backup scheduling** — DONE: `scripts/backup-schedule.ps1` (Windows task) and `scripts/backup.sh` (Linux cron/timer) run the encrypted backup; `scripts/verify-restore.sh` restores the latest dump into a scratch DB and fails on a row mismatch. Runbook in `docs/ops.md` §2.
 5. **Observability** — DONE: Prometheus with the shipped scrape config and alerting rules runs against the app; an auth-failure alert was seen firing. Fluent Bit ships JSON logs to Loki with a 720h retention rule. Docker Compose and a Caddy TLS sample are shipped.
-6. **WebAuthn / passkeys** — open. The dependency and the `webauthn_credentials` table exist, but no route and no browser call use them. Build the register/login flow, or drop the claim from the docs.
+6. **WebAuthn / passkeys** — routes and browser calls shipped 2026-12-15 (register after password sign-in; discoverable login). Remaining proof: one real-device ceremony by an investigator on their own device.
 7. **Platform choices** (to be confirmed): deployment target, external uptime monitor, receipt key management in production.
 
 ---

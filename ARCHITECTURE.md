@@ -58,7 +58,7 @@ VeilDrop cannot guarantee confidentiality when the endpoint (browser/OS) respons
 | **Network Interception** | End-to-end encrypted content + TLS. | Client encryption + TLS 1.3 |
 | **Cross-Case Access** | 403 Forbidden. | Authentication → Authorization → Assignment → RLS |
 | **Ciphertext Tampering** | AES-GCM authentication failure. | Authenticated encryption with AAD |
-| **Credential Phishing** | Passwords never stored plaintext; Argon2id hashing. Phishing-resistant WebAuthn is the target. | Argon2id login today; WebAuthn planned |
+| **Credential Phishing** | Passwords never stored plaintext; Argon2id hashing. Phishing-resistant WebAuthn passkeys are the primary sign-in. | Passkey login shipped; password kept as recovery |
 | **XSS** | Cannot extract keys from non-extractable CryptoKey objects. | CSP + safe rendering + no eval |
 | **Long-term Quantum** | Protected by hybrid ML-KEM-768 (envelope, crypto v2 default) and ML-DSA-65 (receipt/audit signatures). AES-256-GCM/HKDF-SHA-256 unchanged. | Versioned crypto provider abstraction |
 
@@ -82,8 +82,8 @@ VeilDrop cannot guarantee confidentiality when the endpoint (browser/OS) respons
 ### Investigator
 
 - Organizational account with role-based access.
-- **Shipped authentication:** Argon2id password hashing with server-side sessions
-- **Target primary (planned):** WebAuthn / Passkeys
+- **Shipped authentication:** WebAuthn passkeys with server-side sessions; Argon2id password kept as recovery
+- **Primary:** WebAuthn / Passkeys
 - Roles: `investigator`, `senior_investigator`, `security_admin`
 
 ---
@@ -410,12 +410,15 @@ An offline recovery package (downloadable file) is offered at case creation. Ser
 
 ## 11. Investigator Authentication
 
-> **Status (2026-12):** the WebAuthn flow below is the target design, not shipped
-> code. Shipped today: Argon2id password login with server-side bearer sessions.
-> The `webauthn` dependency and the `webauthn_credentials` table exist, but no
-> route and no browser call use them yet. Tracked as open item in ROADMAP.md.
+> **Status (2026-12-15): shipped.** Register a passkey after password
+> sign-in in Settings; sign in with a discoverable passkey (no user name
+> asked, so there is nothing to enumerate). Challenges are one-use rows in
+> `webauthn_challenges` (migration 002), deleted on any verify attempt and
+> expired after 5 minutes. A sign-count check blocks cloned credentials.
+> Password sign-in stays as recovery. Automated tests cover the endpoint
+> logic; a real-device ceremony still needs a person at a browser.
 
-### Target: WebAuthn / Passkeys (not implemented)
+### WebAuthn / Passkeys (shipped; password recovery kept)
 
 ```text
 Registration:
@@ -916,7 +919,7 @@ Crypto provider, AES-256-GCM, HKDF, HPKE, signing, test vectors, version registr
 Case creation API, reporter frontend, client-side crypto (Web Crypto API), receipt issuance.
 
 ### Phase 4 — Investigator Identity
-Argon2id password auth, session management, role-based authorization. WebAuthn integration is still open.
+Passkey routes shipped 2026-12-15, Argon2id password kept as recovery, session management, role-based authorization. A real-device ceremony by an investigator is still pending.
 
 ### Phase 5 — Recipient Envelopes
 Investigator HPKE key generation, envelope creation/retrieval, client-side decryption.

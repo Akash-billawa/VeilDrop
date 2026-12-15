@@ -20,6 +20,8 @@ All configuration is env-driven via `backend/.env` (see `app/config.py`):
 | `VEILDROP_TRUST_PROXY` | `0` | `1` reads `X-Forwarded-For` for rate-limit bucketing. Only behind a proxy you control. The shipped Dockerfile and systemd unit run uvicorn with `--no-proxy-headers`, so this setting is the only switch; start uvicorn the same way by hand |
 | `VEILDROP_BUILD` | — (reports `dev`) | Build stamp returned by `/health` (git sha or release id) |
 | `VEILDROP_CRYPTO_VERSION` | `2` | Active crypto suite (`1` = HPKE-X25519 legacy, `2` = hybrid ML-KEM-768 default; v1 data stays readable) |
+| `VEILDROP_WEBAUTHN_RP_ID` | `localhost` | Passkey RP ID; must equal the public host name (demo: `veildrop.dpdns.org`, set in `render.yaml`) |
+| `VEILDROP_WEBAUTHN_RP_NAME` | `VeilDrop` | Passkey relying-party display name |
 | `VEILDROP_LOG_LEVEL` / `VEILDROP_LOG_FORMAT` | `INFO` / `text` | Set `VEILDROP_LOG_FORMAT=json` for structured logs |
 | `VEILDROP_METRICS_TOKEN` | — (endpoint disabled) | Bearer token for `GET /metrics`; unset ⇒ 404 |
 | `VEILDROP_DEFAULT_TTL_DAYS` / `VEILDROP_MAX_TTL_DAYS` | `30` / `90` | Case retention |

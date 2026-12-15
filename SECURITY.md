@@ -32,7 +32,7 @@ VeilDrop implements the following security controls:
 - **Client-side encryption** — All sensitive content is encrypted in the browser before transmission
 - **Zero-knowledge architecture** — The server never has access to plaintext content or encryption keys
 - **Row-Level Security** — PostgreSQL RLS policies enforce per-role data access
-- **Argon2id password hashing** — with server-side, expiring sessions (WebAuthn / passkeys are planned, not shipped)
+- **Argon2id password hashing** — with server-side, expiring sessions (passkeys shipped; password kept as recovery)
 - **Rate limiting** — Per-IP rate limiting on all API endpoints
 - **Security headers** — CSP, HSTS, X-Content-Type-Options, and more
 - **SRI integrity** — All frontend assets have Subresource Integrity hashes

@@ -1,7 +1,8 @@
 /* VeilDrop investigator screens — login, app shell, dashboards, case workspace, security, audit, settings.
-   Wired to the live vault API. Features the backend does not implement yet
-   (WebAuthn/passkeys, in-browser HPKE envelope decryption, severity thresholds)
-   are shown as honest "not available in this console" states. */
+   Wired to the live vault API. Passkey sign-in uses WebAuthn; password
+   sign-in stays as the recovery path. Features the backend does not
+   implement yet (in-browser HPKE envelope decryption, severity
+   thresholds) are shown as honest "not available in this console" states. */
 window.VeilInvestigator = (() => {
   const U = window.VeilUI;
   const C = window.VeilCrypto;
@@ -34,6 +35,116 @@ window.VeilInvestigator = (() => {
     session = null;
     try { sessionStorage.removeItem(SKEY); } catch (_) {}
     window.location.hash = "#/investigator/login";
+  }
+
+  /* ---------- Passkeys (WebAuthn) ----------
+     The server sends the options; the browser talks to the authenticator;
+     the signed response goes back for verification. Password sign-in
+     stays available as recovery. */
+  function b64urlToBytes(str) {
+    const s = String(str || "").replace(/-/g, "+").replace(/_/g, "/");
+    const padded = s + "=".repeat((4 - (s.length % 4)) % 4);
+    const bin = atob(padded);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function bytesToB64url(buf) {
+    const bytes = new Uint8Array(buf);
+    let bin = "";
+    bytes.forEach((b) => { bin += String.fromCharCode(b); });
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  function passkeySupported() {
+    return typeof window.PublicKeyCredential !== "undefined" && !!navigator.credentials;
+  }
+
+  function decodeOptions(opts, isRegister) {
+    const pub = Object.assign({}, opts, { challenge: b64urlToBytes(opts.challenge) });
+    if (isRegister) {
+      if (opts.user) pub.user = Object.assign({}, opts.user, { id: b64urlToBytes(opts.user.id) });
+      pub.excludeCredentials = (opts.excludeCredentials || []).map((c) => Object.assign({}, c, { id: b64urlToBytes(c.id) }));
+    } else {
+      pub.allowCredentials = (opts.allowCredentials || []).map((c) => Object.assign({}, c, { id: b64urlToBytes(c.id) }));
+    }
+    return pub;
+  }
+
+  function credentialToJSON(cred) {
+    if (cred && typeof cred.toJSON === "function") {
+      try { return cred.toJSON(); } catch (_) { /* fall through to manual shape */ }
+    }
+    let transports = null;
+    try { transports = cred.getTransports ? cred.getTransports() : null; } catch (_) {}
+    const response = { clientDataJSON: bytesToB64url(cred.response.clientDataJSON) };
+    if (cred.response.attestationObject) response.attestationObject = bytesToB64url(cred.response.attestationObject);
+    if (cred.response.authenticatorData) response.authenticatorData = bytesToB64url(cred.response.authenticatorData);
+    if (cred.response.signature) response.signature = bytesToB64url(cred.response.signature);
+    response.userHandle = cred.response.userHandle ? bytesToB64url(cred.response.userHandle) : null;
+    return {
+      id: cred.id || bytesToB64url(cred.rawId),
+      rawId: bytesToB64url(cred.rawId),
+      type: cred.type,
+      transports,
+      response,
+    };
+  }
+
+  function finishLogin(res) {
+    session = {
+      session_token: res.session_token,
+      expires_at: res.expires_at,
+      investigator_id: res.investigator_id,
+      role: res.role,
+      username: res.username,
+    };
+    storeSession(session);
+    window.location.hash = "#/investigator/overview";
+  }
+
+  async function passkeySignIn(btn) {
+    if (!passkeySupported()) { U.toast("This browser does not support passkeys. Use password sign-in.", "error"); return; }
+    U.setLoading(btn, true);
+    try {
+      const opts = await apiFetch("/api/v1/investigator/auth/passkey/login/options", { method: "POST" });
+      const cred = await navigator.credentials.get({ publicKey: decodeOptions(opts, false) });
+      if (!cred) throw new Error("Passkey sign-in was cancelled.");
+      const res = await apiFetch("/api/v1/investigator/auth/passkey/login/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ credential: credentialToJSON(cred) }),
+      });
+      finishLogin(res);
+    } catch (err) {
+      U.setLoading(btn, false);
+      U.toast(err.detail || err.message || "Passkey sign-in failed. Use password sign-in.", "error");
+    }
+  }
+
+  async function enrollPasskey(btn) {
+    const statusEl = document.querySelector("#passkey-status");
+    const say = (msg) => { if (statusEl) statusEl.textContent = msg; };
+    if (!passkeySupported()) { say("This browser does not support passkeys."); return; }
+    U.setLoading(btn, true);
+    try {
+      const opts = await apiFetch("/api/v1/investigator/auth/passkey/register/options", { method: "POST" });
+      const cred = await navigator.credentials.create({ publicKey: decodeOptions(opts, true) });
+      if (!cred) throw new Error("Passkey setup was cancelled.");
+      await apiFetch("/api/v1/investigator/auth/passkey/register/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ credential: credentialToJSON(cred) }),
+      });
+      say("Passkey added. You can sign in with it next time. Your password still works as recovery.");
+      U.toast("Passkey added.", "success");
+    } catch (err) {
+      say("Passkey setup failed. You can try again.");
+      U.toast(err.detail || err.message || "Passkey setup failed.", "error");
+    } finally {
+      U.setLoading(btn, false);
+    }
   }
 
   function fmtSize(n) {
@@ -101,8 +212,8 @@ window.VeilInvestigator = (() => {
               <div class="alert alert-info" style="margin-bottom:var(--sp-5)">
                 <span class="icon">${U.icon("info")}</span>
                 <div class="alert-body">
-                  <span class="alert-title">Passkeys aren't wired into this console yet</span>
-                  <span>WebAuthn is the primary sign-in in the architecture (Phase 4) but isn't implemented in the vault backend. Password authentication is available now.</span>
+                  <span class="alert-title">Passkeys are available</span>
+                  <span>Sign in with a passkey on this device, or use your password. Your password stays as recovery.</span>
                 </div>
               </div>
               <form id="login-form" novalidate>
@@ -119,6 +230,8 @@ window.VeilInvestigator = (() => {
                 </div>
                 <button class="btn btn-primary btn-block btn-lg" type="submit">Sign in</button>
               </form>
+              <button class="btn btn-ghost btn-block" type="button" id="passkey-login">Sign in with passkey</button>
+              <p class="field-hint" id="passkey-hint">No passkey yet? Add one in Settings after password sign-in.</p>
             </div>
           </div>
         </main>
@@ -151,6 +264,13 @@ window.VeilInvestigator = (() => {
         U.toast(err.detail || "Sign-in failed. Check your credentials.", "error");
       }
     });
+    const pkBtn = mount.querySelector("#passkey-login");
+    if (pkBtn) pkBtn.addEventListener("click", () => passkeySignIn(pkBtn));
+    if (!passkeySupported() && pkBtn) {
+      pkBtn.disabled = true;
+      const h = mount.querySelector("#passkey-hint");
+      if (h) h.textContent = "This browser has no passkey support. Use password sign-in.";
+    }
   }
 
   /* ---------- Shell ---------- */
@@ -1229,9 +1349,9 @@ window.VeilInvestigator = (() => {
             </div>
           </div>
           <div class="card">
-            <div class="card-header"><h3>Passkey enrollment</h3><span class="badge badge-outline"><span class="dot"></span> Not wired</span></div>
+            <div class="card-header"><h3>Passkey enrollment</h3><span class="badge badge-success">In Settings</span></div>
             <div class="card-body">
-              <p class="field-hint">WebAuthn registration is the primary sign-in in the architecture (§11), but the vault backend doesn't expose enrollment endpoints in this console yet. Password sign-in and server sessions are available.</p>
+              <p class="field-hint">Add your passkey in Settings. Password sign-in stays as recovery.</p>
             </div>
           </div>
         </div>
@@ -1443,14 +1563,18 @@ window.VeilInvestigator = (() => {
             <div class="card-header"><h3>Security</h3></div>
             <div class="card-body">
               <div class="row" style="justify-content:space-between;padding:var(--sp-2) 0">
-                <div><strong style="font-size:var(--fs-md)">Passkey</strong><div class="field-hint">${U.icon("shield")} Primary sign-in in the architecture</div></div>
-                <span class="badge badge-outline">Not wired</span>
+                <div><strong style="font-size:var(--fs-md)">Passkey</strong><div class="field-hint">${U.icon("shield")} Sign in with your device</div></div>
+                <span class="badge badge-success">Available</span>
               </div>
-              <p class="field-hint">WebAuthn and recovery-password self-service aren't exposed by the vault in this console yet. Use the password sign-in; sessions are managed server-side.</p>
+              <p class="field-hint">Add a passkey on this device. Your password stays as recovery.</p>
+              <button class="btn btn-primary" type="button" id="passkey-enroll">Add passkey</button>
+              <p class="field-hint" id="passkey-status" role="status" aria-live="polite"></p>
             </div>
           </div>
         </div>
       </div>`;
+    const enrollBtn = host.querySelector("#passkey-enroll");
+    if (enrollBtn) enrollBtn.addEventListener("click", () => enrollPasskey(enrollBtn));
   }
 
   return { renderLogin, renderShell, renderPage };
