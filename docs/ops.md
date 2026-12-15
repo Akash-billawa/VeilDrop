@@ -280,6 +280,32 @@ for the public check. Send the alert to the same place as the Prometheus
 alerts. Do not give the monitor the metrics token, and do not expose `/metrics`
 publicly.
 
+The monitor for this check is a small beacon.host worker at
+`https://veildrop-uptime.worker.beacon.host` (slug `veildrop-uptime`, code in
+`deploy/beacon-uptime/`). It runs on a cron once a minute, fetches the target
+URL, and after 3 failed checks in a row posts an alert to its
+`ALERT_WEBHOOK_URL` secret. It posts a recovery notice on the next pass after
+an alert. `GET /check` runs one manual check now; `GET /check?target=<url>`
+checks another URL only if it starts with a prefix in `allowedTargetPrefixes`
+in `worker.js` (HTTPS only, no URL user info), so the public worker is not an
+open proxy.
+
+Verified live 2026-12-15: `GET /check` returned `ok:true` for the default
+target `https://beacon.host/`; a 404 target counted as a failure; a disallowed
+host was refused; and `GET /v1/workers/veildrop-uptime/crons` showed
+successful cron runs at 06:20 and 06:21 UTC. That proves the worker and the
+cron, not the final alert. beacon.host cannot send email, so email alerts
+need `ALERT_WEBHOOK_URL` set to a mail-relay webhook.
+
+W28 stays open in `docs/COMPLETION-PLAN.md` until VeilDrop has a public HTTPS
+URL. Then: add the host prefix to `allowedTargetPrefixes`, redeploy, set the
+`TARGET_URL` secret to `https://<public-host>/health`, set
+`ALERT_WEBHOOK_URL`, prove a down alert and a recovery notice, and record
+the evidence row. Until then the worker checks `https://beacon.host/` by
+default (no `TARGET_URL` secret set). Failure state is kept in memory, so a
+redeploy or a cold start delays an alert by a few minutes. That is accepted.
+See `deploy/beacon-uptime/README.md` for deploy and rollback.
+
 ### Log shipping
 
 Logs are one JSON object per line on stdout (`VEILDROP_LOG_FORMAT=json`). Ship

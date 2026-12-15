@@ -1,7 +1,7 @@
 # VeilDrop — Completion Plan, 0 → 100
 
 Last updated: 2026-12-15
-Status: P1–P5, P7, P8 and P9 done (release v1.0.0). Open: W28 (external uptime) — accepted risk at sign-off.
+Status: P1–P5, P7, P8 and P9 done (release v1.0.0). Open: W28 (external uptime) — accepted risk at sign-off; beacon.host worker `veildrop-uptime` live 2026-12-15, needs the public VeilDrop URL and an alert webhook.
 Owner: project maintainer.
 
 This document is the single source of truth for finishing VeilDrop.
@@ -544,7 +544,7 @@ Gate D for this phase: on a clean host, `docker compose up` serves the SPA over 
 | W25 | Live Prometheus with the rules | [x] | [x] | [x] | [x] | Prometheus 3.1.0 with the shipped config: target `up`, 4 rules healthy, p99 expression 0.00495 s; `VeilDropAuthFailureSpike` FIRED at ratio 0.88 after 5 min of 401s |
 | W26 | Multi-worker metrics or one pinned worker | [x] | [x] | [x] | [x] | `test_deploy_assets::test_single_worker_is_pinned_and_documented`; live scrape of the single-worker app returned counters |
 | W27 | Log shipping and retention | [x] | [x] | [x] | [x] | Live: app JSON logs → Fluent Bit 3.2.3 (tail + loki output) → Loki 3.3.2; 41 records, 0 errors, `{job="veildrop"}` returns `correlation_id`, `status_code`, `duration_ms` |
-| W28 | External uptime check | [x] | [ ] | [x] | [ ] | Documented; needs an external monitor account |
+| W28 | External uptime check | [x] | [ ] | [x] | [ ] | beacon.host worker `veildrop-uptime` live 2026-12-15 (`deploy/beacon-uptime/`, cron 1/min, `/check` ok, failure counted, cron runs 06:20/06:21 UTC 200). Gates B/D stay open: VeilDrop has no public URL yet and no alert webhook is set (beacon.host cannot send email) |
 | W29 | Load test with recorded numbers | [x] | [x] | [x] | [x] | 382 req/s `/health`, 242 req/s `/ready`, numbers in ops §5d |
 | W32 | Ops doc complete for Linux | [x] | [x] | [x] | [x] | §5b container, §5c Linux scripts, §5d capacity |
 
@@ -668,6 +668,7 @@ Every gate tick needs a row here. Short rows. Command, result, date.
 | 2026-12-15 | W42 | C/D | toast overlap reproduced at 1440px: toast 1136-1416 hit the context panel 1116-1416; fixed position and Escape dismiss, then `e2e-investigator.py --url :8025` | overlap false at 1440/1280/1100/1030 and mobile scrolled-to-bottom; z-index 70; Escape removes the toast; 21/21 PASS (case `VEIL-846DDEC22853`); proof `~/vd-tools/ui-shots/50-toast-after.png` |
 | 2026-12-15 | Final audit | — | re-read plan; `pytest -q`, ruff, mypy, WCAG static, SRI check, crypto tests, `e2e-report.py --url :8026`, `e2e-investigator.py --url :8027`, CI run 49419990082 on `aadb483` | 166 passed, 5 skipped; tools clean; report PASS `VEIL-3504301F2134`; investigator 21/21; all 6 CI jobs success; only W28 and W44 stay open |
 | 2026-12-15 | W44 | A/B/C/D | bump to 1.0.0; `pytest -q`; `e2e-report.py`; `e2e-investigator.py`; SRI check; CI run 49475852415 on `6880036` | 166 passed, 5 skipped; report PASS; investigator 21/21; SRI up to date; all 6 CI jobs success; tag `v1.0.0` pushed; by akash approval. W28 stays open as an accepted risk |
+| 2026-12-15 | W28 | A/C | deploy + verify beacon.host worker `veildrop-uptime` (`deploy/beacon-uptime/`); `GET /check`; `/check?target=<404 URL>`; `/check?target=<disallowed host>`; `GET /v1/workers/veildrop-uptime/crons` | `/check` ok for default target `https://beacon.host/`; 404 target counted as failure; disallowed host refused; cron runs 06:20 and 06:21 UTC status 200. Gates B/D stay OPEN: no public VeilDrop URL yet, no `ALERT_WEBHOOK_URL` (beacon.host cannot send email). P6 row stays unticked |
 | — | — | — | — | — |
 
 ---
@@ -729,7 +730,7 @@ Release: v1.0.0
 Date: 2026-12-15
 Commit: 6880036 (tag v1.0.0)
 Ticked by: akash
-Open risks accepted: W28 external uptime check still open (needs a public host and a monitor account); failover drill ran on a local primary/standby pair, not staging; TLS verified on localhost with an internal CA, not a public certificate; Linux cron backup entries documented but not installed on a production host; metrics are single-worker until counters move to multiprocess.
+Open risks accepted: W28 external uptime check still open (beacon.host worker `veildrop-uptime` live 2026-12-15 and proven by cron, but it needs a public VeilDrop URL and an alert webhook to prove the alert and recovery; beacon.host cannot send email); failover drill ran on a local primary/standby pair, not staging; TLS verified on localhost with an internal CA, not a public certificate; Linux cron backup entries documented but not installed on a production host; metrics are single-worker until counters move to multiprocess.
 ```
 
 ---
