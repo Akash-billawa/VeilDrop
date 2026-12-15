@@ -1,7 +1,7 @@
 # VeilDrop — Completion Plan, 0 → 100
 
 Last updated: 2026-12-15
-Status: P1–P5, P7 and P8 done. Open: W28 (external uptime) and W44 (release sign-off).
+Status: P1–P5, P7, P8 and P9 done (release v1.0.0). Open: W28 (external uptime) — accepted risk at sign-off.
 Owner: project maintainer.
 
 This document is the single source of truth for finishing VeilDrop.
@@ -315,7 +315,7 @@ When the finding is written, the item gets a tick here.
 | R44 | What is the release checklist, and who signs it? | This document, CI file | Finding: the sign-off block, final | `[x]` |
 
 Count: 44 research items.
-Ticked: 44 done. Open: none. The release work item (W44) still waits for W28.
+Ticked: 44 done. Open: none. W44 signed for v1.0.0; W28 stays open as an accepted risk.
 
 **Note on order.** Work was done by dependency, not strictly by phase: a docs
 edit and its test can land while another item's Docker check is still open.
@@ -408,7 +408,7 @@ One row per finished research item. Keep the finding short: two or three lines.
 | R41 | 2026-12-15 | The README path works in a clean venv and a new database. The gap was the login URL: the CLI printed `/#/investigator-login`, the router serves `/#/investigator/login`. | Fixed in the CLI and README; `TestAdminBootstrapUrl` guards it. |
 | R42 | 2026-12-15 | Steps: report, unlock, assign, investigator login, unlock, decrypt, read-only note, write grant, send, burn-on-read, evidence decrypt. Two gaps: the read-only composer showed for read-only users, and the investigator had no evidence decrypt. | Both fixed; `frontend/tests/e2e-investigator.py` runs the 16 checks. |
 | R43 | 2026-12-15 | Restore: `scripts/verify-restore.sh`. Failover: `scripts/replica.ps1` / `scripts/replica.sh` then `promote.ps1` / `promote.sh`, then `replication-check`. | Run on a local primary/standby pair. Timings go in the evidence log. |
-| R44 | 2026-12-15 | The release checklist is section 10. The signer is the project maintainer. The tag waits for W28. | Sign section 10, then bump and tag 1.0.0. |
+| R44 | 2026-12-15 | The release checklist is section 10. The signer is the project maintainer. | Sign section 10, then bump and tag 1.0.0. Done 2026-12-15. |
 | — | — | — | — |
 
 ## 7. Implementation checklist
@@ -572,7 +572,7 @@ Gate D for this phase: the three runs are recorded with steps, results and timin
 
 | ID | Item | A | B | C | D | Evidence |
 |---|---|---|---|---|---|---|
-| W44 | Release sign-off | [ ] | [ ] | [ ] | [ ] | |
+| W44 | Release sign-off | [x] | [x] | [x] | [x] | v1.0.0 approved by akash 2026-12-15; version bump, CHANGELOG 1.0.0, §10 signed, tag `v1.0.0`. W28 stays open as an accepted risk |
 
 Gate D: the section 10 block is fully ticked, the tag exists, and the release notes list what changed.
 
@@ -588,7 +588,7 @@ Gate D: the section 10 block is fully ticked, the tag exists, and the release no
 | P6 Operations | 8 items × 4 gates | [ ] | open: W28-B/D (needs a public host and an external monitor account) |
 | P7 Build tooling | 1 item × 4 gates | [x] | 2026-12-14 |
 | P8 Verification | 3 items × 4 gates | [x] | 2026-12-15 |
-| P9 Release | 1 item × 4 gates | [ ] | after P8 |
+| P9 Release | 1 item × 4 gates | [x] | 2026-12-15 |
 
 ---
 
@@ -714,7 +714,7 @@ Tick only when the evidence row exists. No exceptions.
 
 ### 10.5 Repo and docs
 
-- [x] `git status` clean. Tag exists. (Tag `v0.9.0`; a new tag waits for W28)
+- [x] `git status` clean. Tag exists. (Tag `v1.0.0` on the release commit)
 - [x] `CHANGELOG.md` covers the release.
 - [x] README setup works from a clean machine. (Fresh venv and fresh database; no container path on this host)
 - [x] No claim in README, ROADMAP or ARCHITECTURE lacks a test or a script. (Stale ROADMAP claims fixed; `test_docs.py::TestDocFileReferences` guards paths and the deleted demo data)
@@ -724,11 +724,11 @@ Tick only when the evidence row exists. No exceptions.
 ### 10.6 Sign-off line
 
 ```
-Release: v______
-Date: ____________________
-Commit: __________________
-Ticked by: _______________
-Open risks accepted: ______________________________________________
+Release: v1.0.0
+Date: 2026-12-15
+Commit: the v1.0.0 tagged commit
+Ticked by: akash
+Open risks accepted: W28 external uptime check still open (needs a public host and a monitor account); failover drill ran on a local primary/standby pair, not staging; TLS verified on localhost with an internal CA, not a public certificate; Linux cron backup entries documented but not installed on a production host; metrics are single-worker until counters move to multiprocess.
 ```
 
 ---
