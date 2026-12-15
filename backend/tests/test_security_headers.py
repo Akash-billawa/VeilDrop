@@ -34,6 +34,7 @@ class TestSecurityHeaders:
     async def test_cross_origin_isolation(self, headers) -> None:
         assert headers["cross-origin-opener-policy"] == "same-origin"
         assert headers["cross-origin-resource-policy"] == "same-origin"
+        assert headers["cross-origin-embedder-policy"] == "require-corp"
         assert headers["x-permitted-cross-domain-policies"] == "none"
 
     async def test_csp_defaults_are_locked_down(self, headers) -> None:
