@@ -95,6 +95,9 @@ def main() -> int:
                 if "submit" in label.lower():
                     break
             page.wait_for_timeout(6000)
+            # The code starts hidden. Reveal it, then check the words.
+            page.click("#reveal-recovery")
+            page.wait_for_timeout(500)
 
             text = page.inner_text("body")
             case = re.search(r"VEIL-[0-9A-F]{8,}", text)
