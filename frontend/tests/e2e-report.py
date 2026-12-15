@@ -2,7 +2,7 @@
 """End-to-end reporter flow in a real browser.
 
 Files a report through the wizard, attaches one evidence file, and checks the
-credentials page: case ID issued, recovery secret shown, receipt reported as
+credentials page: case ID issued, 7-word case code shown, receipt reported as
 signed, no page errors. It proves the client crypto, the upload path and the
 server round trip work together — not just in unit tests.
 
@@ -83,7 +83,7 @@ def main() -> int:
             chooser.value.set_files(
                 {"name": "probe.txt", "mimeType": "text/plain", "buffer": b"e2e evidence bytes"}
             )
-            page.wait_for_timeout(500)
+            page.wait_for_selector(".file-row", timeout=10_000)
             page.check("#f-ev-confirm")
             page.click("[data-wz='next']")
             page.click("[data-ret='30d']")
@@ -100,10 +100,10 @@ def main() -> int:
             case = re.search(r"VEIL-[0-9A-F]{8,}", text)
             if not case:
                 failures.append("no case ID was issued")
-            if "RECOVERY SECRET" not in text:
-                failures.append("recovery secret panel missing")
-            if not re.search(r"•{4}\s*•{4}|\b[0-9a-f]{64}\b", text):
-                failures.append("recovery secret value not shown")
+            if "Case code (7 words)" not in text:
+                failures.append("case code panel missing")
+            if not re.search(r"\b[a-z]{3,} [a-z]{3,} [a-z]{3,} [a-z]{3,} [a-z]{3,} [a-z]{3,} [a-z]{3,}\b", text):
+                failures.append("7-word case code value not shown")
             if "receipt" not in text.lower():
                 failures.append("receipt not mentioned on the credentials page")
             if errors:
