@@ -8,7 +8,6 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.asymmetric.mldsa import (
     MLDSA65PrivateKey,
-    MLDSA65PublicKey,
 )
 from cryptography.hazmat.primitives.serialization import (
     Encoding,
@@ -67,9 +66,7 @@ def _write_key_once(sk_path: Path, pk_path: Path, private_obj) -> bool:
         return False
     with os.fdopen(fd, "wb") as handle:
         handle.write(private_obj.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()))
-    pk_path.write_bytes(
-        private_obj.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
-    )
+    pk_path.write_bytes(private_obj.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo))
     return True
 
 
