@@ -48,6 +48,12 @@ class Settings:
     # Rotate by changing this value; old buckets expire by cleanup.
     # Falls back to session_secret when unset (see rate_limit module).
     rate_limit_salt: str = field(default_factory=lambda: os.getenv("VEILDROP_RATE_SALT", ""))
+    # Public per-deployment salt for case-code key derivation. Not secret:
+    # the browser mixes it into the Argon2id salt. Empty is allowed (the
+    # browser then uses a fixed label-derived salt); changing it makes all
+    # previously issued case codes stop deriving the same keys, so only
+    # rotate together with a code cut-off decision.
+    case_code_salt: str = field(default_factory=lambda: os.getenv("VEILDROP_CASE_CODE_SALT", ""))
 
     upload_dir: str = field(default_factory=lambda: os.getenv("VEILDROP_UPLOAD_DIR", "data/uploads"))
 

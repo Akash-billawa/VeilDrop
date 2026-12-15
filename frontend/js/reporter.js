@@ -30,16 +30,15 @@ window.VeilReporter = (() => {
     return data;
   }
 
-  /* Only the case ID and the recovery secret are held, and only for this browser tab.
-     The report title/summary/details are deliberately NOT stored — they are the most
-     sensitive thing the reporter typed, and the workspace recovers them by decrypting
-     the vault copy instead. */
-  function storeReporter(caseId, recovery) {
-    try { sessionStorage.setItem("veildrop-reporter", JSON.stringify({ case_id: caseId, recovery })); } catch (_) {}
-  }
-  function loadReporter() { try { return JSON.parse(sessionStorage.getItem("veildrop-reporter") || "null"); } catch (_) { return null; } }
+  /* Case credentials stay in page memory only. The case ID is kept in
+     sessionStorage (tab-scoped). The case code / recovery secret is NEVER
+     written to storage. */
+  let memoryReporter = null;
+  function storeReporter(caseId, recovery) { memoryReporter = { case_id: caseId, recovery: recovery }; }
+  function loadReporter() { return memoryReporter; }
   function storeCaseId(id) { try { sessionStorage.setItem("veildrop-case-id", id); } catch (_) {} }
   function clearReporter() {
+    memoryReporter = null;
     try { sessionStorage.removeItem("veildrop-reporter"); sessionStorage.removeItem("veildrop-case-id"); } catch (_) {}
   }
   /* Returns null when no case is open — callers must send the reporter to /access
@@ -47,16 +46,36 @@ window.VeilReporter = (() => {
   function loadCaseId() { try { return sessionStorage.getItem("veildrop-case-id") || null; } catch (_) { return null; } }
 
   const C = window.VeilCrypto;
+  const PQ = window.VeilPQ;
+
+  let cachedSalt = null;
+  async function deploymentSalt() {
+    if (cachedSalt !== null) return cachedSalt;
+    try {
+      const cfg = await apiFetch("/api/v1/config");
+      cachedSalt = (cfg && cfg.case_code_salt) || "";
+    } catch (_) { cachedSalt = ""; }
+    return cachedSalt;
+  }
 
   /* Unwrap the case DEK and decrypt every message we hold the key for.
      Returns { dek, report, ok } — report is the decrypted initial submission. */
   async function decryptCase(caseData, recoverySecret) {
     if (!caseData || !caseData.envelope || !recoverySecret) return { ok: false, report: null, messages: [] };
-    let secretBytes;
-    try { secretBytes = C.hexToBytes(String(recoverySecret).trim().toLowerCase()); }
-    catch (_) { return { ok: false, report: null, messages: [] }; }
+    let kek;
+    const raw = String(recoverySecret).trim();
+    const words = PQ ? PQ.parseCode(raw) : null;
+    if (words) {
+      try { kek = (await PQ.deriveCaseKeys(words, await deploymentSalt())).kek; }
+      catch (_) { return { ok: false, report: null, messages: [] }; }
+    } else {
+      let secretBytes;
+      try { secretBytes = C.hexToBytes(raw.toLowerCase()); }
+      catch (_) { return { ok: false, report: null, messages: [] }; }
+      try { kek = await C.deriveKek(secretBytes); }
+      catch (_) { return { ok: false, report: null, messages: [] }; }
+    }
     try {
-      const kek = await C.deriveKek(secretBytes);
       const dek = await C.unwrapDek(kek, C.hexToBytes(caseData.envelope.wrapped_dek));
       const messages = [];
       let report = null;
@@ -440,7 +459,7 @@ window.VeilReporter = (() => {
           <span class="icon">${U.icon("lock")}</span>
           <div class="alert-body">
             <span class="alert-title">Ready to seal</span>
-            <span>Submitting will encrypt your report and evidence in this browser before anything is sent. You'll receive a case ID and a recovery secret to return.</span>
+            <span>Submitting will encrypt your report and evidence in this browser before anything is sent. You'll receive a case ID and a 7-word case code to return.</span>
           </div>
         </div>
       </div>`;
@@ -515,9 +534,10 @@ window.VeilReporter = (() => {
 
         at(2);
         const dek = C.randomBytes(32);
-        const recoverySecret = C.randomBytes(32);
-        const recovery = C.bytesToHex(recoverySecret);
-        const kek = await C.deriveKek(recoverySecret);
+        const codeWords = PQ.pickWords(7);
+        const recovery = PQ.wordsToCode(codeWords);
+        const caseKeys = await PQ.deriveCaseKeys(codeWords, await deploymentSalt());
+        const kek = caseKeys.kek;
         const wrappedDek = await C.wrapDek(kek, dek);
         const rep = await C.encryptObject(dek, "report", reportObjectId, C.toBytes(reportPlain));
 
@@ -528,7 +548,7 @@ window.VeilReporter = (() => {
         fd.append("tag", C.bytesToHex(rep.tag));
         fd.append("aad", C.bytesToHex(C.objectAad("report", reportObjectId)));
         fd.append("wrapped_dek", C.bytesToHex(wrappedDek));
-        fd.append("envelope_algorithm", "hpke-dhkem-x25519-hkdf-sha256-aes256gcm");
+        fd.append("envelope_algorithm", "veildrop-casecode-argon2id-aes256gcm-v1");
         // Content keys are HKDF-derived (already quantum-safe symmetric).
         // The server envelope suite is v2 (hybrid ML-KEM-768) via /config;
         // the browser wrap format itself is unchanged.
@@ -636,15 +656,15 @@ window.VeilReporter = (() => {
               </div>
               <div class="credential-row">
                 <div>
-                  <div class="credential-label">Recovery secret</div>
+                  <div class="credential-label">Case code (7 words)</div>
                   <div class="secret-value" id="recovery-value">${OBSCURED}</div>
                 </div>
                 <div class="secret-actions">
-                  <button class="btn-icon" id="reveal-recovery" aria-label="Reveal recovery secret">${U.icon("eye")}</button>
+                  <button class="btn-icon" id="reveal-recovery" aria-label="Reveal case code">${U.icon("eye")}</button>
                   <button class="btn-icon" data-copy="${U.esc(creds.recovery)}" aria-label="Copy recovery secret">${U.icon("copy")}</button>
                 </div>
               </div>
-              <p class="credential-warn">If you lose this secret, the case is permanently unreachable — we can't recover it for you, by design.</p>
+              <p class="credential-warn">If you lose this case code, the case is permanently unreachable — we can't recover it for you, by design.</p>
             </div>
 
             <div class="rec-card">
@@ -674,7 +694,7 @@ window.VeilReporter = (() => {
         </main>
       </div>`;
     U.copyAttr(mount);
-    const credsText = `VeilDrop — report credentials\n\nCase ID: ${outcome.case_id}\nRecovery secret: ${creds.recovery}\n\nStore this somewhere safe. It is the only way to return to your report.`;
+    const credsText = `VeilDrop — report credentials\n\nCase ID: ${outcome.case_id}\nCase code (7 words): ${creds.recovery}\n\nStore this somewhere safe. It is the only way to return to your report.`;
     const dl = () => {
       const blob = new Blob([credsText], { type: "text/plain" });
       const a = document.createElement("a");
@@ -737,9 +757,9 @@ window.VeilReporter = (() => {
                   <input class="input mono" id="a-caseid" type="text" value="${prefillId}" placeholder="VEIL-XXXXXXXXXXXX" autocomplete="off" spellcheck="false" />
                 </div>
                 <div class="field">
-                  <label for="a-secret">Recovery secret</label>
+                  <label for="a-secret">Case code or recovery secret</label>
                   <div class="secret-input">
-                    <input class="input mono" id="a-secret" type="password" placeholder="Your recovery secret (64 hex chars)" autocomplete="off" spellcheck="false" />
+                    <input class="input mono" id="a-secret" type="password" placeholder="7-word case code, or old 64-hex recovery secret" autocomplete="off" spellcheck="false" />
                     <button class="btn-icon" type="button" data-secret-toggle="a-secret" aria-label="Show recovery secret">${U.icon("eye")}</button>
                   </div>
                 </div>
@@ -814,7 +834,7 @@ window.VeilReporter = (() => {
         const result = await unlockLive();
         if (result.ok) return;
         if (result.reason === "expired") fail("This case has expired.");
-        else if (result.reason === "wrong-secret") fail("That recovery secret doesn't unlock this case.");
+        else if (result.reason === "wrong-secret") fail("That case code doesn't unlock this case.");
         else if (result.reason === "no-envelope") fail("This case has no reporter envelope.");
         else if (result.reason === "not-found") fail("No case matches that ID on the vault.");
         else if (result.reason === "unreachable") fail("The vault is unreachable, so your credentials could not be checked. Try again in a moment.");
@@ -937,7 +957,7 @@ window.VeilReporter = (() => {
             <span class="icon">${U.icon("alert")}</span>
             <div class="alert-body">
               <span class="alert-title">This case could not be decrypted</span>
-              <span>Your recovery secret didn't unwrap this case's key, so message and report contents stay sealed. Re-enter your credentials to try again.</span>
+              <span>Your case code didn't unwrap this case's key, so message and report contents stay sealed. Re-enter your credentials to try again.</span>
             </div>
           </div>`;
       } else if (!d.envelope) {
@@ -946,7 +966,7 @@ window.VeilReporter = (() => {
             <span class="icon">${U.icon("lock")}</span>
             <div class="alert-body">
               <span class="alert-title">Sealed case · live vault</span>
-              <span>This case is stored as ciphertext. Message contents are only readable with your recovery secret on your device.</span>
+              <span>This case is stored as ciphertext. Message contents are only readable with your case code on your device.</span>
             </div>
           </div>`;
       } else {

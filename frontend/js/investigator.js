@@ -960,7 +960,7 @@ window.VeilInvestigator = (() => {
           <span class="icon">${U.icon("lock")}</span>
           <div class="alert-body">
             <span class="alert-title">Unlock conversation</span>
-            <span>Enter the reporter's recovery secret to decrypt messages in your browser. The vault never sees plaintext.</span>
+            <span>Enter the reporter's case code (or old recovery secret) to decrypt messages in your browser. The vault never sees plaintext.</span>
           </div>
         </div>
         <div class="field" style="margin-bottom:var(--sp-5)">
@@ -1012,11 +1012,19 @@ window.VeilInvestigator = (() => {
 
       unlockBtn.addEventListener("click", async () => {
         const secret = recoveryInput.value.trim();
-        if (!secret) { U.toast("Enter the recovery secret.", "error"); return; }
-        let secretBytes;
-        try { secretBytes = C.hexToBytes(secret); } catch (_) { U.toast("Invalid hex.", "error"); return; }
+        if (!secret) { U.toast("Enter the reporter's case code or recovery secret.", "error"); return; }
         try {
-          const kek = await C.deriveKek(secretBytes);
+          let kek;
+          const PQ = window.VeilPQ;
+          const words = PQ ? PQ.parseCode(secret) : null;
+          if (words) {
+            const cfg = await apiFetch("/api/v1/config").catch(() => ({}));
+            kek = (await PQ.deriveCaseKeys(words, (cfg && cfg.case_code_salt) || "")).kek;
+          } else {
+            let secretBytes;
+            try { secretBytes = C.hexToBytes(secret.toLowerCase()); } catch (_) { U.toast("That is not a 7-word case code or a 64-hex secret.", "error"); return; }
+            kek = await C.deriveKek(secretBytes);
+          }
           dek = await C.unwrapDek(kek, C.hexToBytes(data.envelope.wrapped_dek));
           data._dek = dek;
           for (const m of messages) {
@@ -1037,7 +1045,7 @@ window.VeilInvestigator = (() => {
           if (burnBtn) burnBtn.disabled = false;
           U.toast("Conversation decrypted.", "success");
         } catch (_) {
-          U.toast("Wrong recovery secret — could not unwrap the data key.", "error");
+          U.toast("Wrong case code — could not unwrap the data key.", "error");
         }
       });
 
@@ -1133,7 +1141,7 @@ window.VeilInvestigator = (() => {
           <span class="icon">${U.icon("lock")}</span>
           <div class="alert-body">
             <span class="alert-title">Encrypted evidence</span>
-            <span>Files are encrypted on the reporter's device. Unlock the conversation with the reporter's recovery secret to decrypt a file in your browser. You can also download the sealed ciphertext copy.</span>
+            <span>Files are encrypted on the reporter's device. Unlock the conversation with the reporter case code to decrypt a file in your browser. You can also download the sealed ciphertext copy.</span>
           </div>
         </div>
         <div class="evidence-grid">

@@ -23,6 +23,7 @@ async def public_config() -> dict:
         "crypto_version": settings.crypto_active_version,
         "crypto_suite": get_provider().get_suite().metadata(),
         "version": __version__,
+        "case_code_salt": settings.case_code_salt,
     }
 
 

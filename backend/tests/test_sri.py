@@ -62,7 +62,12 @@ class TestSRI:
         """Every css/js file in frontend/ must be referenced from index.html."""
         referenced = set(_assets())
         on_disk = {
-            p.relative_to(FRONTEND_DIR).as_posix() for p in FRONTEND_DIR.rglob("*") if p.suffix in (".css", ".js")
+            p.relative_to(FRONTEND_DIR).as_posix()
+            for p in FRONTEND_DIR.rglob("*")
+            if p.suffix in (".css", ".js")
+            and not p.as_posix().endswith("node_modules\\" + p.name)
+            and "node_modules" not in p.parts
+            and "js-src" not in p.parts
         }
         unreferenced = on_disk - referenced
         assert not unreferenced, f"assets not referenced in index.html: {sorted(unreferenced)}"
