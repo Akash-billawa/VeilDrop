@@ -489,9 +489,7 @@ async def register_recipient_key(req: RegisterRecipientKeyRequest, request: Requ
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid hex encoding") from None
     try:
-        return await rk_svc.register_recipient_key(
-            session["investigator_id"], mlkem, mldsa, x25519, wrapped
-        )
+        return await rk_svc.register_recipient_key(session["investigator_id"], mlkem, mldsa, x25519, wrapped)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from None
 

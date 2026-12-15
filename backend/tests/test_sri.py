@@ -55,7 +55,11 @@ class TestSRI:
         for path, attrs in _assets().items():
             fpath = FRONTEND_DIR / path
             assert fpath.is_file(), f"referenced asset does not exist: {path}"
-            expected = "sha384-" + _sha384_b64(fpath.read_bytes())
+            raw = fpath.read_bytes()
+            # Hash LF-normalised bytes, matching scripts/refresh-sri.cjs, so a
+            # CRLF checkout (Windows) and an LF checkout (CI/Linux) agree.
+            normalised = raw.replace(bytes([13, 10]), bytes([10])).replace(bytes([13]), bytes([10]))
+            expected = "sha384-" + _sha384_b64(normalised)
             assert attrs["integrity"] == expected, f"SRI hash mismatch for {path}"
 
     def test_all_assets_actually_referenced(self):

@@ -42,9 +42,7 @@ def bucket_key(limit_type: str, request: Request | None) -> str:
     """
     salt = get_settings().rate_limit_salt or get_settings().session_secret
     raw_ip = client_ip(request) if request else "unknown"
-    digest = hmac.new(
-        salt.encode(), f"{limit_type}:{raw_ip}".encode(), hashlib.sha256
-    ).hexdigest()
+    digest = hmac.new(salt.encode(), f"{limit_type}:{raw_ip}".encode(), hashlib.sha256).hexdigest()
     return f"{limit_type}:{digest[:32]}"
 
 
