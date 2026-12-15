@@ -37,11 +37,13 @@ USER veildrop
 EXPOSE 8000
 
 # Readiness, not liveness: the container is only useful when the database answers.
+# The port follows $PORT when the host sets it (Render); local runs use 8000.
 HEALTHCHECK --interval=30s --timeout=4s --start-period=25s --retries=3 \
-  CMD curl -fsS http://127.0.0.1:8000/ready >/dev/null || exit 1
+  CMD sh -c 'curl -fsS http://127.0.0.1:${PORT:-8000}/ready >/dev/null || exit 1'
 
 # Proxy headers are off on purpose: uvicorn would rewrite request.client from
 # X-Forwarded-For for any local peer, bypassing VEILDROP_TRUST_PROXY. The app
 # reads that header itself, and only when the operator turns trust on.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", \
-     "--no-proxy-headers", "--timeout-graceful-shutdown", "20"]
+# Shell form so $PORT (Render) is expanded at start; exec keeps PID 1 signals.
+CMD sh -c 'exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} \
+     --no-proxy-headers --timeout-graceful-shutdown 20'
