@@ -11,6 +11,27 @@ from ..database import get_pool, require_row
 
 logger = logging.getLogger(__name__)
 
+SIZE_BUCKETS = (1024, 4096, 16384, 65536, 262144, 1048576)
+BUCKET_CONTENT_TYPE = "application/octet-stream"
+
+
+def size_bucket(n: int) -> int:
+    """Round a client-claimed size up to the next padded bucket.
+
+    The vault stores bucket sizes only, never a true file size: for v3
+    evidence the browser already sends the bucket, and for legacy uploads
+    this normalisation keeps the column bucket-shaped either way.
+    """
+    if n <= 0:
+        return SIZE_BUCKETS[0]
+    for bucket in SIZE_BUCKETS:
+        if n <= bucket:
+            return bucket
+    size = SIZE_BUCKETS[-1]
+    while size < n:
+        size *= 2
+    return size
+
 
 async def store(
     case_id: str,
@@ -40,6 +61,7 @@ async def store(
         await f.write(encrypted_data)
 
     encrypted_size = len(encrypted_data)
+    stored_size = size_bucket(original_size)
 
     async with pool.acquire() as conn:
         row = require_row(
@@ -53,9 +75,9 @@ async def store(
                 case_id,
                 object_key,
                 crypto_metadata,
-                original_size,
+                stored_size,
                 encrypted_size,
-                content_type,
+                BUCKET_CONTENT_TYPE,
             ),
             "insert evidence",
         )

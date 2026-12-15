@@ -107,6 +107,31 @@ async function testAadParsing() {
   ok("object AAD parse/format roundtrip");
 }
 
+async function testV3Codec() {
+  const dek = C.randomBytes(32);
+  const data = new Uint8Array(150000);
+  for (let i = 0; i < data.length; i++) data[i] = i % 251;
+  const blob = await C.encryptFileV3(dek, "file-v3", data);
+  assert.strictEqual(C.isV3Blob(blob), true);
+  assert.strictEqual(C.bucketSize(150000), 262144);
+  assert.strictEqual(C.bucketSize(0), 1024);
+  assert.strictEqual(C.bucketSize(1025), 4096);
+  const out = await C.decryptFileAny(dek, "file-v3", blob);
+  assert.deepStrictEqual(out, data);
+  const tampered = new Uint8Array(blob);
+  tampered[200] ^= 1;
+  await assert.rejects(() => C.decryptFileAny(dek, "file-v3", tampered), "tampered chunk must fail");
+  await assert.rejects(() => C.decryptFileAny(dek, "file-other", blob), "wrong object id must fail");
+  const swapped = new Uint8Array(blob);
+  const chunkA = blob.slice(9, 9 + 28);
+  swapped.set(chunkA, blob.length - 28);
+  await assert.rejects(() => C.decryptFileAny(dek, "file-v3", swapped), "moved chunk must fail");
+  const empty = await C.encryptFileV3(dek, "file-empty", new Uint8Array(0));
+  const emptyOut = await C.decryptFileAny(dek, "file-empty", empty);
+  assert.strictEqual(emptyOut.length, 0);
+  ok("v3 chunked codec: roundtrip, bucket, tamper, reorder, wrong-id, empty");
+}
+
 (async () => {
   await testRandomAndHex();
   await testWrapUnwrap();
@@ -117,5 +142,6 @@ async function testAadParsing() {
   await testVectorWrappedDek();
   await testVectorObjects();
   await testAadParsing();
+  await testV3Codec();
   console.log("\n" + passed + " checks passed.");
 })().catch((e) => { console.error("FAILED:", e); process.exit(1); });

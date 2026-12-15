@@ -306,7 +306,7 @@ window.VeilReporter = (() => {
         <div class="field">
           <label class="check">
             <input type="checkbox" id="f-ev-confirm" />
-            <span class="check-text">I confirm these files don't contain my personal identity details<span class="hint">Stripping metadata (author, GPS, device) is recommended before upload.</span></span>
+            <span class="check-text">I confirm these files don't contain my personal identity details<span class="hint">Images are re-encoded on this device to strip metadata. File sizes are padded to buckets before upload.</span></span>
           </label>
         </div>
       </div>`;
@@ -342,7 +342,25 @@ window.VeilReporter = (() => {
       }
     };
     const addFiles = async (files) => {
-      const added = [...files].map((f) => ({ name: f.name, raw: f, fp: null }));
+      const added = [];
+      for (const f of files) {
+        let cleaned = f;
+        /* Re-encode images to strip EXIF/GPS/device metadata. The output is a
+           PNG with no metadata segments. Non-images pass through unchanged. */
+        if (f.type && f.type.startsWith("image/") && typeof createImageBitmap === "function") {
+          try {
+            const bmp = await createImageBitmap(f);
+            const canvas = document.createElement("canvas");
+            canvas.width = bmp.width;
+            canvas.height = bmp.height;
+            canvas.getContext("2d").drawImage(bmp, 0, 0);
+            const blob2 = await new Promise((res2) => canvas.toBlob(res2, "image/png"));
+            if (bmp.close) bmp.close();
+            if (blob2) cleaned = new File([blob2], f.name.replace(/\.[^.]+$/, "") + ".png", { type: "image/png" });
+          } catch (_) { cleaned = f; }
+        }
+        added.push({ name: cleaned.name, raw: cleaned, fp: null });
+      }
       if (!added.length) return;
       wizardState.files.push(...added);
       paint();
@@ -568,17 +586,17 @@ window.VeilReporter = (() => {
           try {
             const objectId = "file-" + C.uuid();
             const bytes = new Uint8Array(await f.raw.arrayBuffer());
-            const blob = await C.encryptFile(dek, objectId, bytes);
+            const blob = await C.encryptFileV3(dek, objectId, bytes);
             const efd = new FormData();
             efd.append("encrypted_data", C.bytesToHex(blob));
             efd.append("crypto_metadata", JSON.stringify({
               algorithm: "AES-256-GCM",
-              version: 1,
+              version: 3,
               file_id: objectId,
-              original_size: bytes.length,
+              size_bucket: C.bucketSize(bytes.length),
             }));
-            efd.append("original_size", String(bytes.length));
-            efd.append("content_type", f.raw.type || "application/octet-stream");
+            efd.append("original_size", String(C.bucketSize(bytes.length)));
+            efd.append("content_type", "application/octet-stream");
             await apiFetch(`/api/v1/reporter/cases/${encodeURIComponent(res.case_id)}/evidence`, { method: "POST", body: efd });
           } catch (_) {
             failedFiles.push(f.name);
@@ -1363,7 +1381,7 @@ window.VeilReporter = (() => {
       meta = meta || {};
       const objectId = meta.file_id || meta.object_key || "";
       if (!objectId) throw new Error("Evidence object id missing from metadata");
-      const bytes = await C.decryptFile(data._dek, objectId, C.hexToBytes(res.encrypted_data));
+      const bytes = await C.decryptFileAny(data._dek, objectId, C.hexToBytes(res.encrypted_data));
       const name = "veildrop-evidence-" + evidenceId.slice(0, 8) + extFor(res.content_type);
       saveBytes(bytes, name, res.content_type || "application/octet-stream");
       btn.textContent = "Downloaded";

@@ -1242,7 +1242,7 @@ window.VeilInvestigator = (() => {
             meta = meta || {};
             const objectId = meta.file_id || meta.object_key || f.object_key || "";
             if (!objectId) throw new Error("Evidence object id missing from metadata");
-            const bytes = await C.decryptFile(data._dek, objectId, C.hexToBytes(res.encrypted_data));
+            const bytes = await C.decryptFileAny(data._dek, objectId, C.hexToBytes(res.encrypted_data));
             const name = "veildrop-evidence-" + id.slice(0, 8) + invExtFor(f.content_type);
             invSaveBytes(bytes, name, f.content_type || "application/octet-stream");
             U.toast("Evidence decrypted and downloaded.", "success");
