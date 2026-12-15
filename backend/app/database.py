@@ -122,6 +122,9 @@ async def init_db(p: Pool) -> None:
                 "signing": "Ed25519+ML-DSA-65",
                 "envelope": "HPKE-BASE-DUAL-KEM",
             }
+            # One active version is allowed (uq_crypto_versions_one_active):
+            # switch v1 off before inserting v2 as the active row.
+            await conn.execute("UPDATE crypto_versions SET active = false WHERE version = 1 AND active")
             await conn.execute(
                 "INSERT INTO crypto_versions (version, algorithm_name, parameters, active) "
                 "VALUES (2, $1, $2::JSONB, true)",
