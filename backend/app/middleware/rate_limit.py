@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 import time
 from collections.abc import Callable
@@ -31,6 +33,19 @@ def client_ip(request: Request) -> str:
             if first:
                 return first
     return request.client.host if request.client else "unknown"
+
+
+def bucket_key(limit_type: str, request: Request | None) -> str:
+    """HMAC-hashed bucket key. Raw IPs are never stored or logged.
+
+    Old raw-IP keys in the DB expire by cleanup and are never reused.
+    """
+    salt = get_settings().rate_limit_salt or get_settings().session_secret
+    raw_ip = client_ip(request) if request else "unknown"
+    digest = hmac.new(
+        salt.encode(), f"{limit_type}:{raw_ip}".encode(), hashlib.sha256
+    ).hexdigest()
+    return f"{limit_type}:{digest[:32]}"
 
 
 async def _check(key: str, max_reqs: int, window: float) -> bool:
@@ -108,12 +123,12 @@ def rate_limit(limit_type: str):
 
             max_reqs, window = limits.get(limit_type, (30, 60.0))
 
-            client_key = f"{limit_type}:{client_ip(request)}" if request else f"{limit_type}:unknown"
+            client_key = bucket_key(limit_type, request)
 
             await _cleanup(window)
 
             if not await _check(client_key, max_reqs, window):
-                logger.warning("Rate limit exceeded: %s", client_key)
+                logger.warning("Rate limit exceeded for type %s", limit_type)
                 raise HTTPException(status_code=429, detail="Too many requests. Please wait.")
 
             return await func(*args, **kwargs)

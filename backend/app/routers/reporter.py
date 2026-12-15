@@ -85,7 +85,8 @@ async def create_case(
 
 
 @router.get("/cases/{case_id}")
-async def get_case(case_id: str):
+@rate_limit("reporter_read")
+async def get_case(case_id: str, request: Request):
     case = await case_svc.get_case(case_id)
     if not case:
         raise HTTPException(status_code=404, detail="Case not found")
@@ -143,8 +144,10 @@ async def get_case(case_id: str):
 
 
 @router.post("/cases/{case_id}/messages")
+@rate_limit("reporter_message")
 async def submit_message(
     case_id: str,
+    request: Request,
     ciphertext: str = Form(...),
     nonce: str = Form(...),
     tag: str = Form(...),
@@ -180,7 +183,8 @@ async def submit_message(
 
 
 @router.post("/cases/{case_id}/messages/{message_id}/consume")
-async def consume_message(case_id: str, message_id: str):
+@rate_limit("reporter_message")
+async def consume_message(case_id: str, message_id: str, request: Request):
     case = await case_svc.get_case(case_id)
     if not case:
         raise HTTPException(status_code=404, detail="Case not found")
@@ -201,6 +205,7 @@ async def consume_message(case_id: str, message_id: str):
 
 
 @router.post("/cases/{case_id}/evidence")
+@rate_limit("reporter_upload")
 async def upload_evidence(
     case_id: str,
     request: Request,
@@ -241,7 +246,8 @@ async def upload_evidence(
 
 
 @router.get("/cases/{case_id}/evidence/{evidence_id}")
-async def download_evidence(case_id: str, evidence_id: str):
+@rate_limit("reporter_upload")
+async def download_evidence(case_id: str, evidence_id: str, request: Request):
     case = await case_svc.get_case(case_id)
     if not case:
         raise HTTPException(status_code=404, detail="Case not found")

@@ -44,7 +44,14 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             response.headers["Content-Security-Policy"] = csp
 
         if duration > 1.0:
-            logger.warning("Slow request: %.2fs %s %s", duration, request.method, request.url.path)
+            route = request.scope.get("route")
+            template = getattr(route, "path", None) if route else None
+            logger.warning(
+                "Slow request: %.2fs %s %s",
+                duration,
+                request.method,
+                template if isinstance(template, str) else "__unmatched__",
+            )
 
         return response
 

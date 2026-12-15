@@ -33,8 +33,6 @@ class JsonFormatter(logging.Formatter):
         "path",
         "status_code",
         "duration_ms",
-        "client_ip",
-        "user_agent",
     }
 
     def format(self, record: logging.LogRecord) -> str:
@@ -92,10 +90,9 @@ class RequestLogMiddleware(BaseHTTPMiddleware):
             extra={
                 "correlation_id": correlation_id,
                 "method": request.method,
-                "path": request.url.path,
+                "path": _route_template(request),
                 "status_code": response.status_code,
                 "duration_ms": round(duration_ms, 2),
-                "client_ip": request.client.host if request.client else None,
             },
         )
         return response
