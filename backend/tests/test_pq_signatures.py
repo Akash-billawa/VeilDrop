@@ -11,8 +11,8 @@ import pytest
 from app.crypto import get_provider
 from app.crypto.provider import CryptoProvider, CryptoVersion
 from app.crypto.signing import (
-    HYBRID_SIG_SIZE,
     HYBRID_SIG_MAGIC,
+    HYBRID_SIG_SIZE,
     MLDSA65_PUBLIC_SIZE,
     MLDSA65_SIG_SIZE,
     SigningEngine,
@@ -36,7 +36,7 @@ class TestHybridPacking:
     def test_sizes(self, engine: SigningEngine) -> None:
         assert MLDSA65_SIG_SIZE == 3309
         assert MLDSA65_PUBLIC_SIZE == 1952
-        assert HYBRID_SIG_SIZE == len(HYBRID_SIG_MAGIC) + 64 + MLDSA65_SIG_SIZE
+        assert len(HYBRID_SIG_MAGIC) + 64 + MLDSA65_SIG_SIZE == HYBRID_SIG_SIZE
 
     def test_pack_unpack_roundtrip(self, engine: SigningEngine) -> None:
         ed = b"e" * 64
@@ -160,9 +160,7 @@ class TestReceiptVerificationCompat:
         ts = "2026-12-15T00:00:00+00:00"
         canonical = canonical_receipt("VEIL-PQ", "hash1", 2, ts)
         packed = get_provider().sign_hybrid(ed_sk, pq_sk, canonical.encode())
-        ok = verify_hybrid_receipt(
-            "VEIL-PQ", "hash1", 2, ts, packed.hex(), ed_pk.hex(), pq_pk.hex()
-        )
+        ok = verify_hybrid_receipt("VEIL-PQ", "hash1", 2, ts, packed.hex(), ed_pk.hex(), pq_pk.hex())
         assert ok is True
 
     def test_hybrid_receipt_without_pq_key_fails(self, hybrid_keys) -> None:
@@ -177,9 +175,5 @@ class TestReceiptVerificationCompat:
         ts = "2026-08-06T12:00:00+00:00"
         canonical = canonical_receipt("VEIL-OLD", "abc123", 1, ts)
         sig = engine.sign(sk, canonical.encode())
-        assert (
-            verify_hybrid_receipt("VEIL-OLD", "abc123", 1, ts, sig.hex(), pk.hex()) is True
-        )
-        assert (
-            verify_hybrid_receipt("VEIL-OLD", "abc124", 1, ts, sig.hex(), pk.hex()) is False
-        )
+        assert verify_hybrid_receipt("VEIL-OLD", "abc123", 1, ts, sig.hex(), pk.hex()) is True
+        assert verify_hybrid_receipt("VEIL-OLD", "abc124", 1, ts, sig.hex(), pk.hex()) is False

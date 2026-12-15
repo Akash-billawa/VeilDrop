@@ -131,12 +131,8 @@ async def init_db(p: Pool) -> None:
         else:
             # Upgraded installs: v2 is the active suite (was inactive before
             # the post-quantum upgrade). Idempotent; safe on every boot.
-            await conn.execute(
-                "UPDATE crypto_versions SET active = false WHERE version = 1 AND active"
-            )
-            await conn.execute(
-                "UPDATE crypto_versions SET active = true WHERE version = 2 AND NOT active"
-            )
+            await conn.execute("UPDATE crypto_versions SET active = false WHERE version = 1 AND active")
+            await conn.execute("UPDATE crypto_versions SET active = true WHERE version = 2 AND NOT active")
 
         logger.info("Database schema and RLS initialized")
 
