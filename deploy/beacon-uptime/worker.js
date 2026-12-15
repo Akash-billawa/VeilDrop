@@ -14,13 +14,26 @@
 // is not fetched as given: it must be under ALLOWED_TARGET_PREFIXES,
 // so this public worker cannot be used as an open proxy. With no
 // target it checks TARGET_URL from the secrets.
+// GET /check?prove=1 runs the full down-then-recovery sequence in
+// one request (3 bad checks, then 1 good check) so one alert mail
+// and one recovery mail can be proved even though the platform may
+// route each separate request to a fresh instance with fresh memory.
+// It only uses the fixed bad target and the configured target, and
+// both must pass the prefix check. It sends real mail through the
+// same notify() path as the cron.
 //
 // Secrets (PUT /v1/workers/<slug>/secrets/<NAME> {"value": "..."}):
 //   TARGET_URL          public VeilDrop health URL, e.g.
 //                         https://veildrop.example.com/health
 //   ALERT_WEBHOOK_URL   optional. URL that receives a POST on alert
-//                         and on recovery. Set it to a mail relay
-//                         (provider webhook -> email) for alerts.
+//                         and on recovery. Used only if the Cooper
+//                         mail secrets below are not set.
+//   COOPER_API_KEY      Cooper Email API key (free plan, no card).
+//   COOPER_INBOX_ID     Cooper inbox id that sends alert mail.
+//   ALERT_TO            mail address for down/recovery alerts.
+//                         With all three set, alerts go by email
+//                         (POST /api/v1/inboxes/<id>/messages).
+//                         Without them, ALERT_WEBHOOK_URL is used.
 // Plain config lives in CONFIG below; change it in this file.
 
 const CONFIG = {
@@ -100,17 +113,52 @@ let consecutiveFailures = 0;
 let alerting = false;
 
 async function notify(env, kind, info) {
+  const down = kind === "down";
+  const subject = down ? "VeilDrop DOWN alert" : "VeilDrop RECOVERY notice";
+  const lines = [
+    down ? "VeilDrop is DOWN." : "VeilDrop is UP again. Recovery notice.",
+    `Kind: ${kind}`,
+    `Target: ${info.target || ""}`,
+    `Status: ${info.status ?? ""}`,
+    `Detail: ${info.detail || ""}`,
+    `Time: ${new Date().toISOString()}`,
+    "Service: veildrop-uptime monitor (checks /health every minute).",
+  ];
+  const text = lines.join("\n");
+  // Preferred path: Cooper Email API (free, no card). One POST sends mail.
+  const cooperKey = env && env.COOPER_API_KEY;
+  const cooperInbox = env && env.COOPER_INBOX_ID;
+  const alertTo = env && env.ALERT_TO;
+  if (typeof cooperKey === "string" && cooperKey.trim() && typeof cooperInbox === "string" && cooperInbox.trim() && typeof alertTo === "string" && alertTo.trim()) {
+    try {
+      const res = await fetch(`https://cooperemail.com/api/v1/inboxes/${encodeURIComponent(cooperInbox.trim())}/messages`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${cooperKey.trim()}`,
+          "Idempotency-Key": `veildrop-${kind}-${Date.now()}`,
+        },
+        body: JSON.stringify({ to: [alertTo.trim()], subject, text, client_id: `veildrop-${kind}-${Date.now()}` }),
+      });
+      const bodyText = await res.text();
+      let msgId = null;
+      try { msgId = JSON.parse(bodyText).id || null; } catch {}
+      return { sent: res.ok, via: "cooper-email", status: res.status, messageId: msgId };
+    } catch (err) {
+      return { sent: false, via: "cooper-email", reason: String((err && err.message) || err) };
+    }
+  }
   const hook = env && env.ALERT_WEBHOOK_URL;
-  if (typeof hook !== "string" || !hook.trim()) return { sent: false, reason: "no ALERT_WEBHOOK_URL secret set" };
+  if (typeof hook !== "string" || !hook.trim()) return { sent: false, reason: "no COOPER_API_KEY/COOPER_INBOX_ID/ALERT_TO secrets and no ALERT_WEBHOOK_URL secret set" };
   try {
-    await fetch(hook.trim(), {
+    const res = await fetch(hook.trim(), {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ kind, service: "veildrop-uptime", at: new Date().toISOString(), ...info }),
+      body: JSON.stringify({ kind, subject, text, service: "veildrop-uptime", at: new Date().toISOString(), ...info }),
     });
-    return { sent: true };
+    return { sent: res.ok, via: "webhook", status: res.status };
   } catch (err) {
-    return { sent: false, reason: String((err && err.message) || err) };
+    return { sent: false, via: "webhook", reason: String((err && err.message) || err) };
   }
 }
 
@@ -147,6 +195,22 @@ export default {
       return json({ service: "veildrop-uptime", docs: "GET /check runs one check now; the cron runs every minute" }, 404);
     }
     if (request.method !== "GET") return json({ error: "method not allowed" }, 405);
+    if (url.searchParams.get("prove") === "1") {
+      const savedFailures = consecutiveFailures;
+      const savedAlerting = alerting;
+      consecutiveFailures = 0;
+      alerting = false;
+      const badTarget = "https://beacon.host/v1/nope";
+      const goodTarget = defaultTarget(env);
+      const steps = [];
+      for (let i = 0; i < CONFIG.failThreshold; i++) steps.push(await runCheck(env, badTarget));
+      steps.push(await runCheck(env, goodTarget));
+      const downSent = steps.some((s) => s.alert && s.alert.sent && s.target === badTarget);
+      const recoverySent = steps.some((s) => s.alert && s.alert.sent && s.target === goodTarget);
+      consecutiveFailures = savedFailures;
+      alerting = savedAlerting;
+      return json({ prove: true, downSent, recoverySent, badTarget, goodTarget, steps }, downSent && recoverySent ? 200 : 502);
+    }
     const t = url.searchParams.get("target");
     const target = t && t.trim() ? t.trim() : defaultTarget(env);
     const r = await runCheck(env, target);
