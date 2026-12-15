@@ -3,7 +3,12 @@
 All notable changes to VeilDrop. Versions follow semantic versioning; the
 version is served by `GET /health`.
 
-## Unreleased
+## 1.0.0 — 2026-12-15
+
+Builds on 0.9.0. This release closes the deploy, operations, and verification
+gaps listed in `docs/COMPLETION-PLAN.md`. The external uptime check (W28)
+stays open: it needs a public host and a monitor account. See
+`docs/RELEASE-HANDOFF-1.0.0.md`.
 
 ### Fixed
 
