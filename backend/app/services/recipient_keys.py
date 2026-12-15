@@ -67,9 +67,7 @@ def load_root_key() -> tuple[bytes, bytes]:
     except FileExistsError:
         return load_root_key()
     with os.fdopen(fd, "wb") as handle:
-        handle.write(
-            private_key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
-        )
+        handle.write(private_key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()))
     _root_key = (private_key.private_bytes_raw(), private_key.public_key().public_bytes_raw())
     return _root_key
 
@@ -86,9 +84,7 @@ def canonical_key_bytes(investigator_id: str, mlkem_pub: bytes, mldsa_pub: bytes
     )
 
 
-def sign_recipient_key(
-    investigator_id: str, mlkem_pub: bytes, mldsa_pub: bytes, x25519_pub: bytes
-) -> bytes:
+def sign_recipient_key(investigator_id: str, mlkem_pub: bytes, mldsa_pub: bytes, x25519_pub: bytes) -> bytes:
     seed, _ = load_root_key()
     root = MLDSA65PrivateKey.from_seed_bytes(seed)
     return root.sign(canonical_key_bytes(investigator_id, mlkem_pub, mldsa_pub, x25519_pub))
@@ -124,8 +120,7 @@ async def register_recipient_key(
     pool = await get_pool()
     async with pool.acquire() as conn, conn.transaction():
         await conn.execute(
-            "UPDATE recipient_keys SET active = false, retired_at = now() "
-            "WHERE investigator_id = $1 AND active",
+            "UPDATE recipient_keys SET active = false, retired_at = now() WHERE investigator_id = $1 AND active",
             investigator_id,
         )
         row = require_row(

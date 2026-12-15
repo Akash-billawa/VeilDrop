@@ -88,9 +88,7 @@ class TestRecipientKeyService:
             await rk_svc.register_recipient_key(inv_id, *second)
             stored = await rk_svc.get_active_recipient_key(inv_id)
             assert stored["mlkem_public_key"] == second[0].hex()
-            rows = await pool.fetch(
-                "SELECT active FROM recipient_keys WHERE investigator_id = $1", inv_id
-            )
+            rows = await pool.fetch("SELECT active FROM recipient_keys WHERE investigator_id = $1", inv_id)
             assert sum(1 for r in rows if r["active"]) == 1
         finally:
             await _cleanup_investigators(pool, [inv_id])

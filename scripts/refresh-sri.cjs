@@ -34,7 +34,11 @@ const updated = original.replace(/<(link|script)\b[^>]*>/g, (tag) => {
     return tag;
   }
 
-  const content = fs.readFileSync(filePath);
+  const raw = fs.readFileSync(filePath);
+  // Hash LF-normalised bytes so the result is identical on every platform
+  // (a Windows checkout may hold CRLF line endings; the served bytes are LF).
+  const lfOnly = raw.toString("utf8").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const content = Buffer.from(lfOnly, "utf8");
   const hash = "sha384-" + crypto.createHash("sha384").update(content).digest("base64");
   const previousHash = (tag.match(/\bintegrity="([^"]*)"/) || [])[1];
   const changed = previousHash !== hash;
