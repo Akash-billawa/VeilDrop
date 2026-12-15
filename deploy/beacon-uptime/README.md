@@ -36,7 +36,7 @@ Set with `PUT /v1/workers/veildrop-uptime/secrets/<NAME>` and body
 
 | Secret | Value | Notes |
 |---|---|---|
-| `TARGET_URL` | `https://<veil-drop-public-host>/health` | The real check target. Until VeilDrop has a public URL, leave it unset: the worker then checks `https://beacon.host/` to prove itself. Add the host prefix to `allowedTargetPrefixes` in `worker.js` and redeploy first. |
+| `TARGET_URL` | `https://veildrop.dpdns.org/health` | Set 2026-12-15 (Render demo `veildrop-demo` behind the DigitalPlat custom domain). If unset, the worker checks `https://beacon.host/` to prove itself. Add the host prefix to `allowedTargetPrefixes` in `worker.js` and redeploy first. |
 | `ALERT_WEBHOOK_URL` | Optional webhook URL | Receives `POST {"kind":"down"\|"recovery", ...}`. Point it at a mail relay webhook to get email alerts. beacon.host cannot send email itself. |
 
 ## Deploy
@@ -47,7 +47,7 @@ Needs the API key in `~/.config/beacon/config.json` (`apiKey`) or
 ```bash
 cd deploy/beacon-uptime
 bash deploy.sh                 # create + deploy worker veildrop-uptime
-bash deploy.sh https://veil.example.com/health   # also set TARGET_URL
+bash deploy.sh https://veildrop.dpdns.org/health   # also set TARGET_URL
 ```
 
 Manual test after deploy:
