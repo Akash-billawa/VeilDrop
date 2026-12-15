@@ -71,7 +71,14 @@ class Settings:
     # Build stamp shown by /health (git sha or release id). Set at build time.
     build_stamp: str = field(default_factory=lambda: os.getenv("VEILDROP_BUILD", ""))
 
-        # Hybrid post-quantum envelope (ML-KEM-768 + X25519) is v2 and the default
+    # WebAuthn (passkeys). RP ID must equal the host the SPA is served from:
+    # "localhost" for local development, the public host name in production
+    # (render.yaml sets veildrop.dpdns.org for the demo). Password sign-in
+    # stays available as the recovery path.
+    webauthn_rp_id: str = field(default_factory=lambda: os.getenv("VEILDROP_WEBAUTHN_RP_ID", "localhost"))
+    webauthn_rp_name: str = field(default_factory=lambda: os.getenv("VEILDROP_WEBAUTHN_RP_NAME", "VeilDrop"))
+
+    # Hybrid post-quantum envelope (ML-KEM-768 + X25519) is v2 and the default
     # for new server-side envelopes. v1 stays readable for stored data.
     crypto_active_version: int = field(default_factory=lambda: int(os.getenv("VEILDROP_CRYPTO_VERSION", "2")))
     argon2_time_cost: int = field(default_factory=lambda: int(os.getenv("VEILDROP_ARGON2_TIME", "3")))

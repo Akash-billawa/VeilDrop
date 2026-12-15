@@ -1,7 +1,7 @@
 # VeilDrop — Completion Plan, 0 → 100
 
 Last updated: 2026-12-15
-Status: P1–P5, P7, P8 and P9 done (release v1.0.0). Open: W28 gate D only — alert delivery (beacon.host worker `veildrop-uptime` live 2026-12-15, now checks `https://veildrop.dpdns.org/health`; email alerts still need an `ALERT_WEBHOOK_URL` mail relay).
+Status: P1–P5, P7, P8 and P9 done (release v1.0.0). Passkey code shipped 2026-12-15; a real-device enrollment ceremony is still pending on a user device. Open: W28 gate D only — alert delivery (beacon.host worker `veildrop-uptime` live 2026-12-15, now checks `https://veildrop.dpdns.org/health`; email alerts still need an `ALERT_WEBHOOK_URL` mail relay).
 Owner: project maintainer.
 
 This document is the single source of truth for finishing VeilDrop.
@@ -669,6 +669,7 @@ Every gate tick needs a row here. Short rows. Command, result, date.
 | 2026-12-15 | Final audit | — | re-read plan; `pytest -q`, ruff, mypy, WCAG static, SRI check, crypto tests, `e2e-report.py --url :8026`, `e2e-investigator.py --url :8027`, CI run 49419990082 on `aadb483` | 166 passed, 5 skipped; tools clean; report PASS `VEIL-3504301F2134`; investigator 21/21; all 6 CI jobs success; only W28 and W44 stay open |
 | 2026-12-15 | W44 | A/B/C/D | bump to 1.0.0; `pytest -q`; `e2e-report.py`; `e2e-investigator.py`; SRI check; CI run 49475852415 on `6880036` | 166 passed, 5 skipped; report PASS; investigator 21/21; SRI up to date; all 6 CI jobs success; tag `v1.0.0` pushed; by akash approval. W28 stays open as an accepted risk |
 | 2026-12-15 | W28 | A/C | deploy + verify beacon.host worker `veildrop-uptime` (`deploy/beacon-uptime/`); `GET /check`; `/check?target=<404 URL>`; `/check?target=<disallowed host>`; `GET /v1/workers/veildrop-uptime/crons` | `/check` ok for default target `https://beacon.host/`; 404 target counted as failure; disallowed host refused; cron runs 06:20 and 06:21 UTC status 200. Gates B/D stay OPEN: no public VeilDrop URL yet, no `ALERT_WEBHOOK_URL` (beacon.host cannot send email). P6 row stays unticked |
+| 2026-12-15 | Passkeys (code) | — | WebAuthn register/login routes + frontend buttons shipped; `backend/tests/test_webauthn.py` (challenge one-use, sign-count clone check, credential ownership); targeted pytest | Automated tests prove the endpoint logic. A real-device ceremony was NOT run (no authenticator on the build PC); W11 device gates stay unticked. Password sign-in stays as recovery |
 | — | — | — | — | — |
 
 ---

@@ -67,7 +67,7 @@ Calm, clear, precise, human. No jargon on reporter screens. No fear-based copy (
 | `#/submit` | Submit report wizard (details → evidence → review → protect & submit → case created) | reporter |
 | `#/access` | Access existing case | reporter |
 | `#/case` | Reporter case workspace (conversation / evidence / details) | reporter |
-| `#/investigator/login` | Investigator login (Argon2id password; passkeys planned) | investigator |
+| `#/investigator/login` | Investigator login (passkeys; Argon2id password as recovery) | investigator |
 | `#/investigator/overview` | Overview dashboard + priority queue | investigator |
 | `#/investigator/cases` | Cases queue + filters + table | investigator |
 | `#/investigator/critical` | Critical cases queue | investigator |

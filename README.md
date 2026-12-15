@@ -2,14 +2,14 @@
 
 Post-quantum-ready zero-knowledge anonymous reporting and secure evidence exchange platform.
 
-All sensitive content is encrypted in the browser before transmission. The server stores only ciphertext. Investigators sign in with Argon2id credentials and decrypt content client-side. Passkeys (WebAuthn) are planned, not shipped.
+All sensitive content is encrypted in the browser before transmission. The server stores only ciphertext. Investigators sign in with Argon2id credentials and decrypt content client-side. Passkeys (WebAuthn) are shipped; the password stays as recovery.
 
 ## Features
 
 - **Client-side encryption** — AES-256-GCM + HKDF + HPKE envelope protocol; keys never leave the browser
 - **Zero-knowledge server** — database stores only ciphertext and wrapped keys; server cannot read reports
 - **Anonymous reporting** — reporters access cases via Case ID + 256-bit Recovery Secret, no account required
-- **Investigator identity** — Argon2id password login with server-side sessions and role-based access. Passkeys (WebAuthn) are planned, not shipped; see [ROADMAP.md](ROADMAP.md).
+- **Investigator identity** — Argon2id password login with server-side sessions and role-based access. Passkeys (WebAuthn) are shipped for sign-in; the Argon2id password stays as recovery. See [ROADMAP.md](ROADMAP.md).
 - **Burn-on-read** — messages self-destruct after viewing
 - **Signed receipts** — Ed25519-signed audit trail for every submission
 - **Post-quantum ready** — ML-KEM-768 + X25519 hybrid HPKE registered, activated when browser support lands

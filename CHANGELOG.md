@@ -3,6 +3,14 @@
 All notable changes to VeilDrop. Versions follow semantic versioning; the
 version is served by `GET /health`.
 
+## Unreleased
+
+- **Passkey sign-in for investigators (WebAuthn).** Enroll a passkey after
+  password sign-in in Settings; sign in with the passkey, with the password
+  kept as recovery. Challenges are one-use and expire in 5 minutes, and a
+  sign-count check blocks cloned credentials. A real-device ceremony still
+  needs a person at a browser; automated tests cover the endpoint logic.
+
 ## 1.0.0 — 2026-12-15
 
 Builds on 0.9.0. This release closes the deploy, operations, and verification

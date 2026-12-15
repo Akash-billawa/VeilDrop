@@ -23,13 +23,19 @@ class TestLicence:
 
 
 class TestPasskeyClaim:
-    def test_architecture_marks_webauthn_as_not_implemented(self) -> None:
-        text = ARCH.read_text(encoding="utf-8")
-        assert "not implemented" in text.lower(), "ARCHITECTURE must not present WebAuthn as shipped"
+    def test_architecture_marks_webauthn_as_shipped_with_device_ceremony_pending(self) -> None:
+        text = ARCH.read_text(encoding="utf-8").lower()
+        assert "webauthn / passkeys (shipped" in text, (
+            "ARCHITECTURE must mark WebAuthn as shipped now that routes exist"
+        )
+        assert "real-device ceremony" in text, "ARCHITECTURE must keep the device ceremony open"
+        assert "(not implemented)" not in text, "ARCHITECTURE still calls WebAuthn not implemented"
 
-    def test_roadmap_marks_webauthn_as_open(self) -> None:
-        text = ROADMAP.read_text(encoding="utf-8")
-        assert "not built" in text.lower() or "open item" in text.lower()
+    def test_roadmap_marks_webauthn_device_ceremony_as_open(self) -> None:
+        text = ROADMAP.read_text(encoding="utf-8").lower()
+        assert "webauthn / passkeys" in text
+        assert "real-device ceremony" in text and "own device" in text, "ROADMAP must keep the device ceremony open"
+        assert "routes are not built" not in text, "ROADMAP still says passkey routes are not built"
 
     def test_public_site_makes_no_passkey_claim(self) -> None:
         site = (REPO_ROOT / "frontend" / "js" / "site.js").read_text(encoding="utf-8").lower()

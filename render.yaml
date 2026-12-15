@@ -31,6 +31,9 @@ services:
         value: "0"
       - key: VEILDROP_LOG_FORMAT
         value: json
+      # Passkey RP ID must match the public host name exactly.
+      - key: VEILDROP_WEBAUTHN_RP_ID
+        value: veildrop.dpdns.org
 
 databases:
   - name: veildrop-demo-db

@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import json
 import logging
-from typing import Annotated
+import uuid as uuid_module
+from typing import Annotated, Any
 
+import webauthn
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, Request
 from pydantic import BaseModel
+from webauthn.helpers import base64url_to_bytes, generate_challenge, options_to_json
+from webauthn.helpers.structs import AuthenticatorTransport, PublicKeyCredentialDescriptor
 
 from ..config import get_settings
 from ..middleware.rate_limit import rate_limit
@@ -88,6 +93,213 @@ async def get_session(session: SessionDep):
         "role": session["role"],
         "username": session.get("username"),
     }
+
+
+# -- WebAuthn passkeys ------------------------------------------------------
+# Login uses discoverable credentials: the options response is the same for
+# everyone (no user name is asked, so there is nothing to enumerate), and
+# the credential the browser picks identifies the investigator on verify.
+# Registration always needs a password session first. Password sign-in
+# stays available as the recovery path. Challenges are one-use rows in
+# webauthn_challenges (migration 002), deleted on any verify attempt.
+
+
+class PasskeyCredentialRequest(BaseModel):
+    credential: dict[str, Any]
+
+
+def _expected_origins(request: Request) -> list[str]:
+    rp_id = get_settings().webauthn_rp_id
+    origins = [str(request.base_url).rstrip("/")]
+    for origin in (f"https://{rp_id}", f"http://{rp_id}"):
+        if origin not in origins:
+            origins.append(origin)
+    return origins
+
+
+def _options_json(options) -> dict:
+    return json.loads(options_to_json(options))
+
+
+def _credential_id_bytes(credential: dict) -> bytes:
+    raw = credential.get("id") or credential.get("rawId") or ""
+    return base64url_to_bytes(raw) if raw else b""
+
+
+def _descriptors(rows: list[dict]) -> list[PublicKeyCredentialDescriptor]:
+    out: list[PublicKeyCredentialDescriptor] = []
+    for row in rows:
+        transports: list[AuthenticatorTransport] | None = None
+        raw = row.get("transports")
+        if raw:
+            values: list[AuthenticatorTransport] = []
+            for item in raw:
+                try:
+                    values.append(AuthenticatorTransport(item))
+                except (ValueError, TypeError):
+                    continue
+            transports = values or None
+        out.append(PublicKeyCredentialDescriptor(id=bytes(row["credential_id"]), transports=transports))
+    return out
+
+
+@router.post("/auth/passkey/login/options")
+@rate_limit("auth")
+async def passkey_login_options(request: Request):
+    s = get_settings()
+    challenge = generate_challenge()
+    await auth_svc.create_webauthn_challenge(challenge, "login")
+    options = webauthn.generate_authentication_options(
+        rp_id=s.webauthn_rp_id, challenge=challenge, allow_credentials=[]
+    )
+    return _options_json(options)
+
+
+@router.post("/auth/passkey/login/verify")
+@rate_limit("auth")
+async def passkey_login_verify(req: PasskeyCredentialRequest, request: Request):
+    s = get_settings()
+    credential = req.credential if isinstance(req.credential, dict) else {}
+    generic = HTTPException(status_code=401, detail="Passkey sign-in failed")
+    try:
+        challenge_bytes = base64url_to_bytes(str(credential.get("response", {}).get("clientDataJSON", "")))
+        challenge = json.loads(challenge_bytes).get("challenge", "")
+        expected = (
+            await auth_svc.consume_webauthn_challenge(base64url_to_bytes(challenge), "login") if challenge else None
+        )
+    except Exception:
+        expected = None
+    if expected is None:
+        await _audit_safe("auth_failure", severity="warning", details={"method": "passkey"})
+        raise generic
+    stored = await auth_svc.get_webauthn_credential(_credential_id_bytes(credential))
+    if not stored:
+        await _audit_safe("auth_failure", severity="warning", details={"method": "passkey"})
+        raise generic
+    try:
+        verified = webauthn.verify_authentication_response(
+            credential=credential,
+            expected_challenge=expected,
+            expected_rp_id=s.webauthn_rp_id,
+            expected_origin=_expected_origins(request),
+            credential_public_key=bytes(stored["public_key"]),
+            credential_current_sign_count=int(stored["sign_count"]),
+        )
+    except Exception as e:
+        logger.warning("Passkey login verify failed: %s", type(e).__name__)
+        await _audit_safe("auth_failure", severity="warning", details={"method": "passkey"})
+        raise generic from None
+    if not auth_svc.sign_count_is_fresh(int(stored["sign_count"]), int(verified.new_sign_count)):
+        logger.warning("Passkey sign-count clone check failed")
+        await _audit_safe("auth_failure", severity="warning", details={"method": "passkey", "reason": "sign_count"})
+        raise generic
+    investigator_id = str(stored["investigator_id"])
+    investigator = await auth_svc.get_investigator(investigator_id)
+    if not investigator or not investigator.get("active"):
+        await _audit_safe(
+            "auth_failure", severity="warning", investigator_id=investigator_id, details={"method": "passkey"}
+        )
+        raise generic
+    await auth_svc.update_webauthn_sign_count(bytes(stored["credential_id"]), int(verified.new_sign_count))
+    session = await auth_svc.create_session(investigator_id)
+    await _audit_safe("auth_success", severity="info", investigator_id=investigator_id, details={"method": "passkey"})
+    return {
+        "session_token": session["session_token"],
+        "expires_at": session["expires_at"],
+        "investigator_id": investigator_id,
+        "role": investigator["role"],
+        "username": investigator["username"],
+    }
+
+
+@router.post("/auth/passkey/register/options")
+async def passkey_register_options(request: Request, session: SessionDep):
+    s = get_settings()
+    investigator_id = session["investigator_id"]
+    username = session.get("username") or investigator_id
+    try:
+        user_id = uuid_module.UUID(investigator_id).bytes
+    except (ValueError, AttributeError, TypeError):
+        raise HTTPException(status_code=400, detail="Passkey registration failed") from None
+    existing = await auth_svc.list_webauthn_credentials(investigator_id)
+    challenge = generate_challenge()
+    await auth_svc.create_webauthn_challenge(challenge, "register", investigator_id)
+    options = webauthn.generate_registration_options(
+        rp_id=s.webauthn_rp_id,
+        rp_name=s.webauthn_rp_name,
+        user_id=user_id,
+        user_name=username,
+        user_display_name=username,
+        challenge=challenge,
+        exclude_credentials=_descriptors(existing),
+    )
+    return _options_json(options)
+
+
+@router.post("/auth/passkey/register/verify")
+@rate_limit("auth")
+async def passkey_register_verify(req: PasskeyCredentialRequest, request: Request, session: SessionDep):
+    s = get_settings()
+    investigator_id = session["investigator_id"]
+    credential = req.credential if isinstance(req.credential, dict) else {}
+    fail = HTTPException(status_code=400, detail="Passkey registration failed")
+    try:
+        challenge_bytes = base64url_to_bytes(str(credential.get("response", {}).get("clientDataJSON", "")))
+        challenge = json.loads(challenge_bytes).get("challenge", "")
+        expected = (
+            await auth_svc.consume_webauthn_challenge(base64url_to_bytes(challenge), "register", investigator_id)
+            if challenge
+            else None
+        )
+    except Exception:
+        expected = None
+    if expected is None:
+        await _audit_safe(
+            "auth_failure",
+            severity="warning",
+            investigator_id=investigator_id,
+            details={"method": "passkey", "stage": "register"},
+        )
+        raise fail
+    try:
+        verified = webauthn.verify_registration_response(
+            credential=credential,
+            expected_challenge=expected,
+            expected_rp_id=s.webauthn_rp_id,
+            expected_origin=_expected_origins(request),
+        )
+    except Exception as e:
+        logger.warning("Passkey registration verify failed: %s", type(e).__name__)
+        await _audit_safe(
+            "auth_failure",
+            severity="warning",
+            investigator_id=investigator_id,
+            details={"method": "passkey", "stage": "register"},
+        )
+        raise fail from None
+    credential_id = bytes(verified.credential_id)
+    owner = await auth_svc.get_webauthn_credential(credential_id)
+    if owner is not None and str(owner["investigator_id"]) != investigator_id:
+        await _audit_safe(
+            "auth_failure",
+            severity="warning",
+            investigator_id=investigator_id,
+            details={"method": "passkey", "stage": "register", "reason": "credential_owned_elsewhere"},
+        )
+        raise fail
+    ctype = getattr(verified.credential_type, "value", verified.credential_type)
+    transports = credential.get("transports") if isinstance(credential.get("transports"), list) else None
+    await auth_svc.store_webauthn_credential(
+        investigator_id,
+        credential_id,
+        bytes(verified.credential_public_key),
+        str(ctype),
+        [str(t) for t in transports] if transports else None,
+    )
+    await _audit_safe(
+        "passkey_registered", severity="info", investigator_id=investigator_id, details={"method": "passkey"}
+    )
+    return {"status": "passkey_registered"}
 
 
 @router.get("/cases")

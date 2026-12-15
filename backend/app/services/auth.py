@@ -195,3 +195,87 @@ async def get_investigator(investigator_id: str) -> dict | None:
             investigator_id,
         )
         return dict(row) if row else None
+
+
+# -- WebAuthn (passkeys) ----------------------------------------------------
+# Challenges live in the database (migration 002), one row per ceremony.
+# They expire after 5 minutes and are deleted on any verify attempt, win
+# or lose, so a captured response can never be replayed.
+
+WEBAUTHN_CHALLENGE_TTL_MINUTES = 5
+
+
+def sign_count_is_fresh(stored: int, presented: int) -> bool:
+    """Clone detection. Authenticators without a counter always send 0;
+    when both sides are 0 there is nothing to compare. Otherwise the
+    presented count must strictly increase."""
+    return presented > stored or (stored == 0 and presented == 0)
+
+
+async def create_webauthn_challenge(challenge: bytes, purpose: str, investigator_id: str | None = None) -> None:
+    pool = await get_pool()
+    expires_at = datetime.now(UTC) + timedelta(minutes=WEBAUTHN_CHALLENGE_TTL_MINUTES)
+    async with pool.acquire() as conn:
+        await conn.execute("DELETE FROM webauthn_challenges WHERE expires_at < now()")
+        await conn.execute(
+            "INSERT INTO webauthn_challenges (challenge, investigator_id, purpose, expires_at) VALUES ($1, $2, $3, $4)",
+            challenge,
+            investigator_id,
+            purpose,
+            expires_at,
+        )
+
+
+async def consume_webauthn_challenge(
+    challenge: bytes,
+    purpose: str,
+    investigator_id: str | None = None,
+) -> bytes | None:
+    """Take a challenge out of the store. Returns it only when the row
+    exists, matches the purpose (and investigator, when given), and has
+    not expired. The row is deleted either way: one attempt per challenge."""
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT investigator_id, purpose, expires_at FROM webauthn_challenges WHERE challenge = $1",
+            challenge,
+        )
+        if row is None:
+            return None
+        await conn.execute("DELETE FROM webauthn_challenges WHERE challenge = $1", challenge)
+        if row["purpose"] != purpose or row["expires_at"] < datetime.now(UTC):
+            return None
+        if investigator_id is not None and str(row["investigator_id"]) != investigator_id:
+            return None
+        return challenge
+
+
+async def list_webauthn_credentials(investigator_id: str) -> list[dict]:
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT credential_id, transports FROM webauthn_credentials WHERE investigator_id = $1",
+            investigator_id,
+        )
+        return [dict(r) for r in rows]
+
+
+async def get_webauthn_credential(credential_id: bytes) -> dict | None:
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT credential_id, investigator_id, public_key, sign_count "
+            "FROM webauthn_credentials WHERE credential_id = $1",
+            credential_id,
+        )
+        return dict(row) if row else None
+
+
+async def update_webauthn_sign_count(credential_id: bytes, sign_count: int) -> None:
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE webauthn_credentials SET sign_count = $2, last_used_at = now() WHERE credential_id = $1",
+            credential_id,
+            sign_count,
+        )
