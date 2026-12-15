@@ -60,7 +60,7 @@ VeilDrop cannot guarantee confidentiality when the endpoint (browser/OS) respons
 | **Ciphertext Tampering** | AES-GCM authentication failure. | Authenticated encryption with AAD |
 | **Credential Phishing** | Passwords never stored plaintext; Argon2id hashing. Phishing-resistant WebAuthn is the target. | Argon2id login today; WebAuthn planned |
 | **XSS** | Cannot extract keys from non-extractable CryptoKey objects. | CSP + safe rendering + no eval |
-| **Long-term Quantum** | Protected by optional ML-KEM extension. | Versioned crypto provider abstraction |
+| **Long-term Quantum** | Protected by hybrid ML-KEM-768 (envelope, crypto v2 default) and ML-DSA-65 (receipt/audit signatures). AES-256-GCM/HKDF-SHA-256 unchanged. | Versioned crypto provider abstraction |
 
 ### Explicitly Not Protected
 

@@ -290,20 +290,22 @@ checks another URL only if it starts with a prefix in `allowedTargetPrefixes`
 in `worker.js` (HTTPS only, no URL user info), so the public worker is not an
 open proxy.
 
-Verified live 2026-12-15: `GET /check` returned `ok:true` for the default
-target `https://beacon.host/`; a 404 target counted as a failure; a disallowed
-host was refused; and `GET /v1/workers/veildrop-uptime/crons` showed
-successful cron runs at 06:20 and 06:21 UTC. That proves the worker and the
-cron, not the final alert. beacon.host cannot send email, so email alerts
-need `ALERT_WEBHOOK_URL` set to a mail-relay webhook.
+Verified live 2026-12-15: the public demo is at
+`https://veildrop.dpdns.org/` (Render free service `veildrop-demo`,
+`render.yaml`; free limits apply — sleeps after 15 idle minutes, demo
+only, no real case files). `GET /health` and `/ready` return 200 there,
+and `GET /api/v1/config` reports crypto v2. The worker `TARGET_URL`
+secret was switched to `https://veildrop.dpdns.org/health` and
+redeployed: `GET /check` returned `ok:true` for it, a 404 target on the
+same host counted failures 1/3 to 3/3, and the recovery check returned
+`ok:true`. Economic proof that the alert fires is still missing:
+beacon.host cannot send email, so down/recovery email alerts need
+`ALERT_WEBHOOK_URL` set to a mail-relay webhook, then one down alert
+and one recovery notice must be seen.
 
-W28 stays open in `docs/COMPLETION-PLAN.md` until VeilDrop has a public HTTPS
-URL. Then: add the host prefix to `allowedTargetPrefixes`, redeploy, set the
-`TARGET_URL` secret to `https://<public-host>/health`, set
-`ALERT_WEBHOOK_URL`, prove a down alert and a recovery notice, and record
-the evidence row. Until then the worker checks `https://beacon.host/` by
-default (no `TARGET_URL` secret set). Failure state is kept in memory, so a
-redeploy or a cold start delays an alert by a few minutes. That is accepted.
+W28 gate D stays open in `docs/COMPLETION-PLAN.md` for that alert
+delivery proof only. Failure state is kept in memory, so a redeploy or
+a cold start delays an alert by a few minutes. That is accepted.
 See `deploy/beacon-uptime/README.md` for deploy and rollback.
 
 ### Log shipping

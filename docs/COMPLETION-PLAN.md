@@ -1,7 +1,7 @@
 # VeilDrop — Completion Plan, 0 → 100
 
 Last updated: 2026-12-15
-Status: P1–P5, P7, P8 and P9 done (release v1.0.0). Open: W28 (external uptime) — accepted risk at sign-off; beacon.host worker `veildrop-uptime` live 2026-12-15, needs the public VeilDrop URL and an alert webhook.
+Status: P1–P5, P7, P8 and P9 done (release v1.0.0). Open: W28 gate D only — alert delivery (beacon.host worker `veildrop-uptime` live 2026-12-15, now checks `https://veildrop.dpdns.org/health`; email alerts still need an `ALERT_WEBHOOK_URL` mail relay).
 Owner: project maintainer.
 
 This document is the single source of truth for finishing VeilDrop.
@@ -53,7 +53,7 @@ The parts:
 |---|---|---|
 | API | FastAPI app. Serves the API and the SPA. | `backend/app/main.py` |
 | Database | PostgreSQL 16, 12+ tables, row-level security | `backend/app/database.py` |
-| Crypto | AES-256-GCM, HKDF, HPKE X25519, Ed25519, hybrid ML-KEM V2 (inactive) | `backend/app/crypto/` |
+| Crypto | AES-256-GCM, HKDF, HPKE hybrid X25519+ML-KEM-768 (v2 default), Ed25519+ML-DSA-65 hybrid signatures | `backend/app/crypto/` |
 | Routers | reporter, investigator, admin | `backend/app/routers/` |
 | Services | auth, case, envelope, message, evidence, receipt, audit, metrics | `backend/app/services/` |
 | Middleware | security headers, rate limit, JSON request log | `backend/app/middleware/` |
@@ -544,7 +544,7 @@ Gate D for this phase: on a clean host, `docker compose up` serves the SPA over 
 | W25 | Live Prometheus with the rules | [x] | [x] | [x] | [x] | Prometheus 3.1.0 with the shipped config: target `up`, 4 rules healthy, p99 expression 0.00495 s; `VeilDropAuthFailureSpike` FIRED at ratio 0.88 after 5 min of 401s |
 | W26 | Multi-worker metrics or one pinned worker | [x] | [x] | [x] | [x] | `test_deploy_assets::test_single_worker_is_pinned_and_documented`; live scrape of the single-worker app returned counters |
 | W27 | Log shipping and retention | [x] | [x] | [x] | [x] | Live: app JSON logs → Fluent Bit 3.2.3 (tail + loki output) → Loki 3.3.2; 41 records, 0 errors, `{job="veildrop"}` returns `correlation_id`, `status_code`, `duration_ms` |
-| W28 | External uptime check | [x] | [ ] | [x] | [ ] | beacon.host worker `veildrop-uptime` live 2026-12-15 (`deploy/beacon-uptime/`, cron 1/min, `/check` ok, failure counted, cron runs 06:20/06:21 UTC 200). Gates B/D stay open: VeilDrop has no public URL yet and no alert webhook is set (beacon.host cannot send email) |
+| W28 | External uptime check | [x] | [x] | [x] | [ ] | beacon.host worker `veildrop-uptime` live 2026-12-15 (`deploy/beacon-uptime/`, cron 1/min). Public demo `https://veildrop.dpdns.org/health` verified 200 (custom domain cert live 2026-12-15); `TARGET_URL` switched to it; `/check` ok, 404 target counted 1/3→3/3 then recovery ok. Gate D stays open: no `ALERT_WEBHOOK_URL` set, so down/recovery email alerts are not yet delivered (beacon.host cannot send email) |
 | W29 | Load test with recorded numbers | [x] | [x] | [x] | [x] | 382 req/s `/health`, 242 req/s `/ready`, numbers in ops §5d |
 | W32 | Ops doc complete for Linux | [x] | [x] | [x] | [x] | §5b container, §5c Linux scripts, §5d capacity |
 
@@ -585,7 +585,7 @@ Gate D: the section 10 block is fully ticked, the tag exists, and the release no
 | P3 Security core | 6 items × 4 gates | [x] | 2026-12-15 |
 | P4 Feature truth | 5 items × 4 gates | [x] | 2026-12-15 |
 | P5 Deploy | 7 items × 4 gates | [x] | 2026-12-15 |
-| P6 Operations | 8 items × 4 gates | [ ] | open: W28-B/D (needs a public host and an external monitor account) |
+| P6 Operations | 8 items × 4 gates | [ ] | open: W28-D only (alert delivery; monitor live on `https://veildrop.dpdns.org/health`, email alerts need an `ALERT_WEBHOOK_URL` mail relay) |
 | P7 Build tooling | 1 item × 4 gates | [x] | 2026-12-14 |
 | P8 Verification | 3 items × 4 gates | [x] | 2026-12-15 |
 | P9 Release | 1 item × 4 gates | [x] | 2026-12-15 |

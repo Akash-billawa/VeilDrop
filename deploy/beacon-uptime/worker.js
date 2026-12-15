@@ -6,9 +6,9 @@
 // worker posts an alert to ALERT_WEBHOOK_URL (a secret), and one
 // recovery notice when checks pass again. State is kept in memory;
 // a beacon.host redeploy or a cold start resets the counters, which
-// only delays an alert by a few minutes. The default target is the
-// beacon /health page used to prove the deploy until VeilDrop itself
-// has a public URL; set the TARGET_URL secret to the real URL.
+// only delays an alert by a few minutes. TARGET_URL is set to
+// https://veildrop.dpdns.org/health (Render demo); if the secret is
+// unset the worker checks https://beacon.host/ to prove itself.
 //
 // GET /check?target=<url> runs one check now (manual test). The URL
 // is not fetched as given: it must be under ALLOWED_TARGET_PREFIXES,
