@@ -54,6 +54,10 @@ class Settings:
     # previously issued case codes stop deriving the same keys, so only
     # rotate together with a code cut-off decision.
     case_code_salt: str = field(default_factory=lambda: os.getenv("VEILDROP_CASE_CODE_SALT", ""))
+    # Offline org-root ML-DSA key used to sign recipient public keys.
+    # Set VEILDROP_ORG_ROOT_KEY_PATH to a file outside the web root in
+    # production; when unset a key is generated next to the receipt key.
+    org_root_key_path: str = field(default_factory=lambda: os.getenv("VEILDROP_ORG_ROOT_KEY_PATH", ""))
 
     upload_dir: str = field(default_factory=lambda: os.getenv("VEILDROP_UPLOAD_DIR", "data/uploads"))
 

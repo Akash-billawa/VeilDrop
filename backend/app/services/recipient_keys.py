@@ -1,0 +1,191 @@
+from __future__ import annotations
+
+import hashlib
+import logging
+import os
+from pathlib import Path
+
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
+from cryptography.hazmat.primitives.serialization import (
+    Encoding,
+    NoEncryption,
+    PrivateFormat,
+    load_pem_private_key,
+)
+
+from ..config import get_settings
+from ..crypto.signing import MLDSA65_PUBLIC_SIZE, MLDSA65_SIG_SIZE
+from ..database import get_pool, require_row
+from .audit import record as audit_record
+
+logger = logging.getLogger(__name__)
+
+_BACKEND_DIR = Path(__file__).resolve().parents[2]
+
+ALGORITHM = "hybrid-mlkem768-x25519-mldsa65-v1"
+MLKEM_PUBLIC_SIZE = 1184
+X25519_PUBLIC_SIZE = 32
+ROOT_DOMAIN = "veildrop-recipient-key|v1"
+
+_root_key: tuple[bytes, bytes] | None = None
+
+
+def reset_root_key_cache() -> None:
+    global _root_key
+    _root_key = None
+
+
+def _root_path() -> Path:
+    configured = get_settings().org_root_key_path
+    if configured:
+        p = Path(configured)
+        return p if p.is_absolute() else _BACKEND_DIR / p
+    return _BACKEND_DIR / "config" / "org_root_mldsa.pem"
+
+
+def load_root_key() -> tuple[bytes, bytes]:
+    """Return (seed, raw public key) for the org root ML-DSA key.
+
+    Generated once next to the receipt keys when no file exists. In
+    production point VEILDROP_ORG_ROOT_KEY_PATH at an offline root and
+    publish only its public key; the server code path is identical.
+    """
+    global _root_key
+    if _root_key is not None:
+        return _root_key
+    path = _root_path()
+    if path.exists():
+        obj = load_pem_private_key(path.read_bytes(), password=None)
+        if not isinstance(obj, MLDSA65PrivateKey):
+            raise ValueError("org root key is not ML-DSA-65")
+        _root_key = (obj.private_bytes_raw(), obj.public_key().public_bytes_raw())
+        return _root_key
+    path.parent.mkdir(parents=True, exist_ok=True)
+    private_key = MLDSA65PrivateKey.generate()
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        return load_root_key()
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(
+            private_key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
+        )
+    _root_key = (private_key.private_bytes_raw(), private_key.public_key().public_bytes_raw())
+    return _root_key
+
+
+def canonical_key_bytes(investigator_id: str, mlkem_pub: bytes, mldsa_pub: bytes, x25519_pub: bytes) -> bytes:
+    return b"|".join(
+        [
+            ROOT_DOMAIN.encode(),
+            investigator_id.encode(),
+            mlkem_pub,
+            mldsa_pub,
+            x25519_pub,
+        ]
+    )
+
+
+def sign_recipient_key(
+    investigator_id: str, mlkem_pub: bytes, mldsa_pub: bytes, x25519_pub: bytes
+) -> bytes:
+    seed, _ = load_root_key()
+    root = MLDSA65PrivateKey.from_seed_bytes(seed)
+    return root.sign(canonical_key_bytes(investigator_id, mlkem_pub, mldsa_pub, x25519_pub))
+
+
+def root_public_key_hex() -> str:
+    _, pub = load_root_key()
+    return pub.hex()
+
+
+def validate_key_material(mlkem_pub: bytes, mldsa_pub: bytes, x25519_pub: bytes) -> None:
+    if len(mlkem_pub) != MLKEM_PUBLIC_SIZE:
+        raise ValueError(f"ML-KEM-768 public key must be {MLKEM_PUBLIC_SIZE} bytes")
+    if len(mldsa_pub) != MLDSA65_PUBLIC_SIZE:
+        raise ValueError(f"ML-DSA-65 public key must be {MLDSA65_PUBLIC_SIZE} bytes")
+    if len(x25519_pub) != X25519_PUBLIC_SIZE:
+        raise ValueError(f"X25519 public key must be {X25519_PUBLIC_SIZE} bytes")
+
+
+async def register_recipient_key(
+    investigator_id: str,
+    mlkem_pub: bytes,
+    mldsa_pub: bytes,
+    x25519_pub: bytes,
+    wrapped_private_key: bytes,
+) -> dict:
+    validate_key_material(mlkem_pub, mldsa_pub, x25519_pub)
+    if not wrapped_private_key:
+        raise ValueError("wrapped private key blob is required")
+    signature = sign_recipient_key(investigator_id, mlkem_pub, mldsa_pub, x25519_pub)
+    if len(signature) != MLDSA65_SIG_SIZE:
+        raise ValueError("unexpected root signature size")
+    pool = await get_pool()
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.execute(
+            "UPDATE recipient_keys SET active = false, retired_at = now() "
+            "WHERE investigator_id = $1 AND active",
+            investigator_id,
+        )
+        row = require_row(
+            await conn.fetchrow(
+                """
+                INSERT INTO recipient_keys
+                    (investigator_id, mlkem_public_key, mldsa_public_key, x25519_public_key,
+                     wrapped_private_key, root_signature, algorithm)
+                VALUES ($1, $2, $3, $4, $5, $6, $7)
+                RETURNING key_id, created_at
+                """,
+                investigator_id,
+                mlkem_pub,
+                mldsa_pub,
+                x25519_pub,
+                wrapped_private_key,
+                signature,
+                ALGORITHM,
+            ),
+            "insert recipient key",
+        )
+    await audit_record(
+        "recipient_key_registered",
+        severity="info",
+        investigator_id=investigator_id,
+        details={"algorithm": ALGORITHM, "key_id": str(row["key_id"])},
+    )
+    return {
+        "key_id": str(row["key_id"]),
+        "created_at": row["created_at"].isoformat(),
+        "algorithm": ALGORITHM,
+        "root_public_key": root_public_key_hex(),
+        "root_signature": signature.hex(),
+    }
+
+
+async def get_active_recipient_key(investigator_id: str) -> dict | None:
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT key_id, investigator_id, mlkem_public_key, mldsa_public_key, "
+            "x25519_public_key, wrapped_private_key, root_signature, algorithm, created_at "
+            "FROM recipient_keys WHERE investigator_id = $1 AND active "
+            "ORDER BY created_at DESC LIMIT 1",
+            investigator_id,
+        )
+    if not row:
+        return None
+    return {
+        "key_id": str(row["key_id"]),
+        "investigator_id": str(row["investigator_id"]),
+        "mlkem_public_key": bytes(row["mlkem_public_key"]).hex(),
+        "mldsa_public_key": bytes(row["mldsa_public_key"]).hex(),
+        "x25519_public_key": bytes(row["x25519_public_key"]).hex(),
+        "wrapped_private_key": bytes(row["wrapped_private_key"]).hex(),
+        "root_signature": bytes(row["root_signature"]).hex(),
+        "algorithm": row["algorithm"],
+        "created_at": row["created_at"].isoformat(),
+    }
+
+
+def key_fingerprint(mlkem_pub_hex: str) -> str:
+    return hashlib.sha256(bytes.fromhex(mlkem_pub_hex)).hexdigest()[:16]

@@ -112,6 +112,79 @@ function x25519Shared(secret, pub) {
   return x25519.getSharedSecret(secret, pub);
 }
 
+var RECIPIENT_DOMAIN = "veildrop-recipient-key|v1";
+var RECIPIENT_ALGORITHM = "hybrid-mlkem768-x25519-mldsa65-v1";
+
+/* Recipient identity: ML-KEM-768 + X25519 hybrid encryption keys and an
+ * ML-DSA-65 signing key. Private seeds are wrapped client-side with a key
+ * derived from the investigator password + deployment salt (Argon2id),
+ * done by callers via deriveSecretWrapKey. The server stores only public
+ * keys, the wrapped blob, and the org-root signature. */
+function generateRecipientKeyMaterial() {
+  var kemSeed = randomBytes(64);
+  var kem = ml_kem768.keygen(kemSeed);
+  var xSeed = randomBytes(32);
+  var xPub = x25519.getPublicKey(xSeed);
+  var dsaSeed = randomBytes(32);
+  var dsa = ml_dsa65.keygen(dsaSeed);
+  return {
+    kemSeed: kemSeed,
+    kemSecretKey: kem.secretKey,
+    kemPublicKey: kem.publicKey,
+    xSeed: xSeed,
+    xPublicKey: xPub,
+    dsaSeed: dsaSeed,
+    dsaSecretKey: dsa.secretKey,
+    dsaPublicKey: dsa.publicKey,
+    algorithm: RECIPIENT_ALGORITHM,
+  };
+}
+function packPrivateSeeds(material) {
+  return concat(concat(concat(material.kemSeed, material.xSeed), material.dsaSeed), material.kemSecretKey.subarray(0, 0));
+}
+function unpackPrivateSeeds(bytes) {
+  return {
+    kemSeed: bytes.slice(0, 64),
+    xSeed: bytes.slice(64, 96),
+    dsaSeed: bytes.slice(96, 128),
+  };
+}
+async function deriveSecretWrapKey(password, deploymentSaltHex, investigatorId) {
+  var saltBase = await argonSalt(deploymentSaltHex);
+  var salt = sha256(concat(concat(saltBase, utf8("|recipient-wrap|")), utf8(String(investigatorId || ""))));
+  var master = await argon2idAsync(utf8(String(password || "")), salt, ARGON);
+  return hkdf(sha256, master, salt, utf8(RECIPIENT_DOMAIN + "|wrap"), 32);
+}
+function canonicalRecipientBytes(investigatorId, kemPub, dsaPub, xPub) {
+  var parts = [utf8(RECIPIENT_DOMAIN), utf8(String(investigatorId)), kemPub, dsaPub, xPub];
+  var out = new Uint8Array(0);
+  parts.forEach(function (p, i) {
+    if (i) out = concat(out, utf8("|"));
+    out = concat(out, p);
+  });
+  return out;
+}
+function verifyRecipientKey(rootPub, rootSig, investigatorId, kemPub, dsaPub, xPub) {
+  try {
+    return ml_dsa65.verify(rootSig, canonicalRecipientBytes(investigatorId, kemPub, dsaPub, xPub), rootPub);
+  } catch (_) {
+    return false;
+  }
+}
+function hybridEncapsulate(kemPub, xPub) {
+  var kem = ml_kem768.encapsulate(kemPub);
+  var xSecret = randomBytes(32);
+  var xShared = x25519.getSharedSecret(xSecret, xPub);
+  var xCipher = x25519.getPublicKey(xSecret);
+  var shared = hkdf(sha256, concat(kem.sharedSecret, xShared), new Uint8Array(32), utf8(RECIPIENT_DOMAIN + "|hybrid"), 32);
+  return { kemCipherText: kem.cipherText, xCipherText: xCipher, sharedSecret: shared };
+}
+function hybridDecapsulate(kemCipherText, xCipherText, kemSecretKey, xSeed) {
+  var kemShared = ml_kem768.decapsulate(kemCipherText, kemSecretKey);
+  var xShared = x25519.getSharedSecret(xSeed, xCipherText);
+  return hkdf(sha256, concat(kemShared, xShared), new Uint8Array(32), utf8(RECIPIENT_DOMAIN + "|hybrid"), 32);
+}
+
 var ROOT = typeof window !== "undefined" ? window : globalThis;
 
 ROOT.VeilPQ = {
@@ -130,6 +203,16 @@ ROOT.VeilPQ = {
   mlDsaVerify: mlDsaVerify,
   x25519GetPublicKey: x25519GetPublicKey,
   x25519Shared: x25519Shared,
+  RECIPIENT_DOMAIN: RECIPIENT_DOMAIN,
+  RECIPIENT_ALGORITHM: RECIPIENT_ALGORITHM,
+  generateRecipientKeyMaterial: generateRecipientKeyMaterial,
+  packPrivateSeeds: packPrivateSeeds,
+  unpackPrivateSeeds: unpackPrivateSeeds,
+  deriveSecretWrapKey: deriveSecretWrapKey,
+  canonicalRecipientBytes: canonicalRecipientBytes,
+  verifyRecipientKey: verifyRecipientKey,
+  hybridEncapsulate: hybridEncapsulate,
+  hybridDecapsulate: hybridDecapsulate,
   _argon2idAsync: argon2idAsync,
   _sha256: sha256,
   _hkdf: hkdf,

@@ -25,6 +25,7 @@ from ..services import case as case_svc
 from ..services import envelope as env_svc
 from ..services import evidence as ev_svc
 from ..services import message as msg_svc
+from ..services import recipient_keys as rk_svc
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/investigator", tags=["investigator"])
@@ -465,6 +466,47 @@ async def download_evidence(
         "crypto_metadata": target["crypto_metadata"],
         "original_size": target["original_size"],
     }
+
+
+class RegisterRecipientKeyRequest(BaseModel):
+    mlkem_public_key: str
+    mldsa_public_key: str
+    x25519_public_key: str
+    wrapped_private_key: str
+
+
+@router.post("/keys/recipient")
+@rate_limit("auth")
+async def register_recipient_key(req: RegisterRecipientKeyRequest, request: Request, session: SessionDep):
+    """Register this investigator's hybrid PQ public keys. Private seeds
+    never leave the browser; only the client-wrapped blob is stored. The
+    org root signs the key material before it is stored."""
+    try:
+        mlkem = bytes.fromhex(req.mlkem_public_key)
+        mldsa = bytes.fromhex(req.mldsa_public_key)
+        x25519 = bytes.fromhex(req.x25519_public_key)
+        wrapped = bytes.fromhex(req.wrapped_private_key)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid hex encoding") from None
+    try:
+        return await rk_svc.register_recipient_key(
+            session["investigator_id"], mlkem, mldsa, x25519, wrapped
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
+
+
+@router.get("/keys/recipient")
+async def get_recipient_key(session: SessionDep):
+    key = await rk_svc.get_active_recipient_key(session["investigator_id"])
+    if not key:
+        raise HTTPException(status_code=404, detail="No recipient key registered")
+    return {"key": key, "root_public_key": rk_svc.root_public_key_hex()}
+
+
+@router.get("/keys/recipient/root")
+async def get_recipient_root_key():
+    return {"root_public_key": rk_svc.root_public_key_hex(), "algorithm": "ML-DSA-65"}
 
 
 @router.post("/cases/{case_id}/messages")
