@@ -182,5 +182,39 @@ async def get_active_recipient_key(investigator_id: str) -> dict | None:
     }
 
 
+async def list_active_recipient_keys() -> list[dict]:
+    """Public halves of every active investigator recipient key.
+
+    Reporters fetch this before sealing a report, verify each root signature
+    locally, and wrap the case DEK to each key. No private material is
+    returned.
+    """
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            """
+            SELECT rk.key_id, rk.investigator_id, rk.mlkem_public_key, rk.mldsa_public_key,
+                   rk.x25519_public_key, rk.root_signature, rk.algorithm, rk.created_at
+            FROM recipient_keys rk
+            JOIN investigators i ON i.investigator_id = rk.investigator_id
+            WHERE rk.active AND i.active
+            ORDER BY rk.created_at ASC
+            """
+        )
+    return [
+        {
+            "key_id": str(row["key_id"]),
+            "investigator_id": str(row["investigator_id"]),
+            "mlkem_public_key": bytes(row["mlkem_public_key"]).hex(),
+            "mldsa_public_key": bytes(row["mldsa_public_key"]).hex(),
+            "x25519_public_key": bytes(row["x25519_public_key"]).hex(),
+            "root_signature": bytes(row["root_signature"]).hex(),
+            "algorithm": row["algorithm"],
+            "created_at": row["created_at"].isoformat(),
+        }
+        for row in rows
+    ]
+
+
 def key_fingerprint(mlkem_pub_hex: str) -> str:
     return hashlib.sha256(bytes.fromhex(mlkem_pub_hex)).hexdigest()[:16]

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import logging
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 import asyncpg
@@ -11,7 +13,60 @@ from .config import get_settings
 
 logger = logging.getLogger(__name__)
 
-pool: Pool | None = None
+pool: RLSPool | None = None
+
+# Per-request database security context. The pool wrapper copies these values
+# into PostgreSQL session settings (app.investigator_id / app.role) on every
+# connection checkout, so row-level security policies see the caller identity.
+_investigator_ctx: ContextVar[str] = ContextVar("app_investigator_id", default="")
+_role_ctx: ContextVar[str] = ContextVar("app_role", default="")
+
+
+def set_db_context(investigator_id: str, role: str) -> None:
+    _investigator_ctx.set(investigator_id or "")
+    _role_ctx.set(role or "")
+
+
+def clear_db_context() -> None:
+    _investigator_ctx.set("")
+    _role_ctx.set("")
+
+
+class RLSPool:
+    """Pool wrapper that sets the RLS session settings for each checkout.
+
+    Reporter requests run with an empty context (the reporter RLS policies
+    apply). Investigator and admin requests run with their id and role set,
+    so the assignment-scoped policies are the only path in.
+    """
+
+    def __init__(self, inner: Pool) -> None:
+        self._inner = inner
+
+    @asynccontextmanager
+    async def acquire(self):
+        conn = await self._inner.acquire()
+        try:
+            await conn.execute(
+                "SELECT set_config('app.investigator_id', $1, false), set_config('app.role', $2, false)",
+                _investigator_ctx.get(),
+                _role_ctx.get(),
+            )
+            yield conn
+        finally:
+            try:
+                await conn.execute(
+                    "SELECT set_config('app.investigator_id', '', false), set_config('app.role', '', false)"
+                )
+            except Exception:
+                pass
+            await self._inner.release(conn)
+
+    async def close(self) -> None:
+        await self._inner.close()
+
+    def __getattr__(self, name: str):
+        return getattr(self._inner, name)
 
 # Numbered SQL files applied in order. 001_initial is the baseline; new schema
 # changes are new files, never edits to an applied one.
@@ -140,10 +195,10 @@ async def init_db(p: Pool) -> None:
         logger.info("Database schema and RLS initialized")
 
 
-async def get_pool() -> Pool:
+async def get_pool() -> RLSPool:
     global pool
     if pool is None:
-        pool = await create_pool()
+        pool = RLSPool(await create_pool())
     return pool
 
 

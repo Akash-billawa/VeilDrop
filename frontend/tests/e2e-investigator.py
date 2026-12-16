@@ -92,42 +92,82 @@ def db(prep):
     return asyncio.run(run())
 
 
-def setup_investigator(case_id: str) -> str:
-    async def prep(pool, auth, case_svc, env_svc) -> str:
+async def _ensure_inv(pool, auth) -> str:
+    async with pool.acquire() as conn:
+        inv_id = await conn.fetchval(
+            "SELECT investigator_id FROM investigators WHERE username = $1",
+            INV_USER,
+        )
+    if inv_id is None:
+        inv_id = (
+            await auth.create_investigator(
+                INV_USER, INV_PASS, "investigator", "E2E Inv"
+            )
+        )["investigator_id"]
+    else:
+        inv_id = str(inv_id)
         async with pool.acquire() as conn:
-            inv_id = await conn.fetchval(
-                "SELECT investigator_id FROM investigators WHERE username = $1",
+            await conn.execute(
+                "UPDATE investigators SET password_hash = $1, active = true WHERE username = $2",
+                auth.hash_password(INV_PASS),
                 INV_USER,
             )
-        if inv_id is None:
-            inv_id = (
-                await auth.create_investigator(
-                    INV_USER, INV_PASS, "investigator", "E2E Inv"
-                )
-            )["investigator_id"]
-        else:
-            inv_id = str(inv_id)
-            async with pool.acquire() as conn:
-                await conn.execute(
-                    "UPDATE investigators SET password_hash = $1, active = true WHERE username = $2",
-                    auth.hash_password(INV_PASS),
-                    INV_USER,
-                )
+    return inv_id
+
+
+def ensure_investigator() -> str:
+    """Create (or reset the password of) the test investigator before report filing.
+
+    The investigator must exist and have registered a recipient key BEFORE the
+    reporter submits, because the reporter seals the case key to the active
+    recipient public keys at submission time.
+    """
+
+    async def prep(pool, auth, case_svc, env_svc) -> str:
+        return await _ensure_inv(pool, auth)
+
+    return db(prep)
+
+
+def setup_investigator(case_id: str) -> str:
+    async def prep(pool, auth, case_svc, env_svc) -> str:
+        inv_id = await _ensure_inv(pool, auth)
         try:
             await case_svc.assign_case(case_id, inv_id, "read")
         except ValueError:
             pass
-        reporter_env = await env_svc.get_for_recipient(case_id, f"reporter-{case_id}")
-        if reporter_env and not await env_svc.get_for_recipient(case_id, inv_id):
-            await env_svc.create_investigator_envelope(
-                case_id,
-                inv_id,
-                bytes(reporter_env["wrapped_dek"]),
-                reporter_env["algorithm"],
-            )
+        # The envelopes were created by the reporter (sealed to this
+        # investigator's recipient public key). Assignment never copies the
+        # reporter's wrapped key.
         return inv_id
 
     return db(prep)
+
+
+def register_inv_keys(url: str) -> bool:
+    """Register the investigator's hybrid recipient key through the UI."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_context().new_page()
+        try:
+            inv_login(page, url)
+            page.goto(f"{url}/#/investigator/settings", wait_until="networkidle")
+            page.wait_for_timeout(1200)
+            if page.query_selector("#s-recipient-password") is None:
+                return False
+            page.fill("#s-recipient-password", INV_PASS)
+            page.click("#recipient-key-register")
+            page.wait_for_timeout(4000)
+            for _ in range(30):
+                status = page.query_selector("#recipient-key-status")
+                if status and "Registered" in (status.inner_text() or ""):
+                    return True
+                page.wait_for_timeout(1000)
+            return False
+        finally:
+            browser.close()
 
 
 def grant_write(case_id: str) -> str:
@@ -202,6 +242,11 @@ def inv_open(page, url: str, case_id: str, secret: str) -> None:
     page.wait_for_timeout(3500)
 
 
+def inv_unlock_with_password(page, url: str, case_id: str) -> None:
+    """Open a case using the investigator's own password (recipient key)."""
+    inv_open(page, url, case_id, INV_PASS)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", default="http://127.0.0.1:8000")
@@ -213,13 +258,16 @@ def main() -> int:
     proc = boot_server(args.url)
     checks: list[tuple[str, bool]] = []
     try:
+        ensure_investigator()
+        keys_ok = register_inv_keys(args.url)
+        checks.append(("recipient key registered", keys_ok))
         with sync_playwright() as p:
             browser = p.chromium.launch()
             page = browser.new_context().new_page()
             case_id, secret = submit_report(page, args.url)
             print(f"[e2e] report filed: {case_id} secret_len={len(secret or '')}")
             checks.append(
-                ("credentials page shown", "RECOVERY SECRET" in page.inner_text("body"))
+                ("credentials page shown", "CASE CODE" in page.inner_text("body").upper())
             )
             open_reporter_case(page, args.url, case_id, secret)
             checks.append(
@@ -252,7 +300,7 @@ def main() -> int:
             checks.append(
                 ("unlock form shown", ipage.query_selector("#inv-recovery") is not None)
             )
-            inv_open(ipage, args.url, case_id, secret)
+            inv_open(ipage, args.url, case_id, INV_PASS)
             text = ipage.inner_text("body")
             checks.append(("investigator decrypts the report", TITLE in text))
             checks.append(
@@ -295,7 +343,7 @@ def main() -> int:
             ierrors = []
             ipage.on("pageerror", lambda exc: ierrors.append(str(exc)))
             inv_login(ipage, args.url)
-            inv_open(ipage, args.url, case_id, secret)
+            inv_open(ipage, args.url, case_id, INV_PASS)
             checks.append(
                 (
                     "composer shown after write grant",
@@ -327,7 +375,7 @@ def main() -> int:
             rpage.wait_for_timeout(2500)
 
             ipage.reload(wait_until="networkidle")
-            inv_open(ipage, args.url, case_id, secret)
+            inv_open(ipage, args.url, case_id, INV_PASS)
             sealed = ipage.query_selector("[data-reveal]") is not None
             checks.append(("burn message arrives sealed", sealed))
             if sealed:
@@ -340,7 +388,7 @@ def main() -> int:
                 )
             )
             ipage.reload(wait_until="networkidle")
-            inv_open(ipage, args.url, case_id, secret)
+            inv_open(ipage, args.url, case_id, INV_PASS)
             checks.append(
                 (
                     "after reload the burn text is gone",

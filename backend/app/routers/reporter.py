@@ -14,9 +14,57 @@ from ..services import envelope as env_svc
 from ..services import evidence as ev_svc
 from ..services import message as msg_svc
 from ..services import receipt as receipt_svc
+from ..services.reporter_auth import PROOF_HEADER, proof_hash, verify_proof
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/reporter", tags=["reporter"])
+
+MAX_RECIPIENT_ENVELOPES = 500
+
+
+def _parse_recipient_envelopes(raw: str | None) -> list[dict] | None:
+    if raw is None or raw == "":
+        return None
+    try:
+        obj = json.loads(raw)
+    except (ValueError, TypeError):
+        raise ValueError("recipient_envelopes must be valid JSON") from None
+    if not isinstance(obj, list) or len(obj) > MAX_RECIPIENT_ENVELOPES:
+        raise ValueError("recipient_envelopes must be a bounded list")
+    parsed: list[dict] = []
+    seen: set[str] = set()
+    for item in obj:
+        if not isinstance(item, dict):
+            raise ValueError("recipient envelope must be an object")
+        inv_id = item.get("investigator_id")
+        algorithm = item.get("algorithm")
+        wrapped = item.get("wrapped_dek")
+        if (
+            not isinstance(inv_id, str)
+            or not inv_id
+            or len(inv_id) > 64
+            or not isinstance(algorithm, str)
+            or not algorithm.startswith("hybrid-")
+            or len(algorithm) > 128
+            or not isinstance(wrapped, str)
+        ):
+            raise ValueError("invalid recipient envelope")
+        try:
+            wrapped_bytes = bytes.fromhex(wrapped)
+        except ValueError:
+            raise ValueError("invalid recipient envelope hex") from None
+        if not wrapped_bytes or len(wrapped_bytes) > 4096 or inv_id in seen:
+            raise ValueError("invalid recipient envelope")
+        seen.add(inv_id)
+        parsed.append({"investigator_id": inv_id, "algorithm": algorithm, "wrapped_dek": wrapped_bytes})
+    return parsed
+
+
+def _require_proof(case: dict, request: Request) -> None:
+    """Every case-scoped reporter request must present the derived proof."""
+    presented = request.headers.get(PROOF_HEADER)
+    if not verify_proof(case.get("reporter_proof_hash"), presented):
+        raise HTTPException(status_code=403, detail="Reporter credentials required")
 
 
 @router.post("/cases")
@@ -35,7 +83,18 @@ async def create_case(
     category: str | None = Form(None),
     priority: str | None = Form(None),
     burn_after_read: bool = Form(False),
+    reporter_proof: str | None = Form(None),
+    recipient_envelopes: str | None = Form(None),
 ):
+    try:
+        parsed_proof_hash = proof_hash(reporter_proof)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
+    try:
+        parsed_recipients = _parse_recipient_envelopes(recipient_envelopes)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
+
     try:
         parsed = env_svc.parse_versioned_envelope(envelope, require_wrapped=True)
         if parsed is not None:
@@ -60,24 +119,36 @@ async def create_case(
     if len(ct) > 1_048_576:
         raise HTTPException(status_code=413, detail="Report payload exceeds maximum size")
 
+    settings = get_settings()
+    if ttl_days is not None and (ttl_days < 1 or ttl_days > settings.max_case_ttl_days):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Retention must be between 1 and {settings.max_case_ttl_days} days",
+        )
+
     reporter_meta = {}
     if category:
         reporter_meta["category"] = category
     if priority:
         reporter_meta["priority"] = priority
 
-    result = await case_svc.create_case(
-        ciphertext=ct,
-        nonce=n,
-        tag=t,
-        aad=ad,
-        wrapped_dek=wd,
-        envelope_algorithm=envelope_algorithm,
-        crypto_version=crypto_version,
-        reporter_meta=reporter_meta if reporter_meta else None,
-        ttl_days=ttl_days,
-        burn_after_read=burn_after_read,
-    )
+    try:
+        result = await case_svc.create_case(
+            ciphertext=ct,
+            nonce=n,
+            tag=t,
+            aad=ad,
+            wrapped_dek=wd,
+            envelope_algorithm=envelope_algorithm,
+            crypto_version=crypto_version,
+            reporter_meta=reporter_meta if reporter_meta else None,
+            ttl_days=ttl_days,
+            burn_after_read=burn_after_read,
+            reporter_proof_hash=parsed_proof_hash,
+            recipient_envelopes=parsed_recipients,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
 
     ch = get_provider().compute_content_hash(ct)
     receipt = await receipt_svc.issue(result["case_id"], ch, crypto_version)
@@ -103,8 +174,9 @@ async def get_case(case_id: str, request: Request):
     case = await case_svc.get_case(case_id)
     if not case:
         raise HTTPException(status_code=404, detail="Case not found")
-    if case["status"] == "expired":
-        raise HTTPException(status_code=410, detail="This case has expired")
+    _require_proof(case, request)
+    if case["status"] in ("expired", "closed"):
+        raise HTTPException(status_code=410, detail=f"This case is {case['status']}")
 
     messages = await msg_svc.list_for_case(case_id)
     evidence = await ev_svc.list_for_case(case_id)
@@ -172,6 +244,7 @@ async def submit_message(
     case = await case_svc.get_case(case_id)
     if not case:
         raise HTTPException(status_code=404, detail="Case not found")
+    _require_proof(case, request)
     if case["status"] in ("closed", "expired"):
         raise HTTPException(status_code=410, detail=f"Case is {case['status']}")
 
@@ -189,6 +262,9 @@ async def submit_message(
             ad = bytes.fromhex(aad) if aad else b""
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"Invalid envelope: {e}") from None
+
+    if len(ct) > 1_048_576:
+        raise HTTPException(status_code=413, detail="Message payload exceeds maximum size")
 
     result = await msg_svc.store(
         case_id=case_id,
@@ -209,6 +285,7 @@ async def consume_message(case_id: str, message_id: str, request: Request):
     case = await case_svc.get_case(case_id)
     if not case:
         raise HTTPException(status_code=404, detail="Case not found")
+    _require_proof(case, request)
     if case["status"] in ("closed", "expired"):
         raise HTTPException(status_code=410, detail=f"Case is {case['status']}")
 
@@ -234,6 +311,7 @@ async def upload_evidence(
     case = await case_svc.get_case(case_id)
     if not case:
         raise HTTPException(status_code=404, detail="Case not found")
+    _require_proof(case, request)
     if case["status"] in ("closed", "expired"):
         raise HTTPException(status_code=410, detail=f"Case is {case['status']}")
 
@@ -256,13 +334,21 @@ async def upload_evidence(
     except (ValueError, json.JSONDecodeError, TypeError):
         raise HTTPException(status_code=400, detail="Invalid data format") from None
 
-    result = await ev_svc.store(
-        case_id=case_id,
-        encrypted_data=enc,
-        crypto_metadata=meta,
-        original_size=size,
-        content_type=content_type if isinstance(content_type, str) else None,
-    )
+    if not isinstance(meta, dict):
+        raise HTTPException(status_code=400, detail="Invalid data format")
+    if len(enc) > get_settings().max_upload_size:
+        raise HTTPException(status_code=413, detail="Evidence exceeds maximum size")
+
+    try:
+        result = await ev_svc.store(
+            case_id=case_id,
+            encrypted_data=enc,
+            crypto_metadata=meta,
+            original_size=size,
+            content_type=content_type if isinstance(content_type, str) else None,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from None
     return result
 
 
@@ -272,8 +358,9 @@ async def download_evidence(case_id: str, evidence_id: str, request: Request):
     case = await case_svc.get_case(case_id)
     if not case:
         raise HTTPException(status_code=404, detail="Case not found")
-    if case["status"] == "expired":
-        raise HTTPException(status_code=410, detail="This case has expired")
+    _require_proof(case, request)
+    if case["status"] in ("closed", "expired"):
+        raise HTTPException(status_code=410, detail=f"This case is {case['status']}")
 
     evidence_list = await ev_svc.list_for_case(case_id)
     target = next((e for e in evidence_list if str(e["evidence_id"]) == evidence_id), None)

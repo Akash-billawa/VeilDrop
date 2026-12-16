@@ -6,6 +6,7 @@ from .. import __version__
 from ..config import get_settings
 from ..crypto import get_provider
 from ..services import receipt as receipt_svc
+from ..services import recipient_keys as rk_svc
 
 router = APIRouter(prefix="/api/v1", tags=["public"])
 
@@ -24,6 +25,21 @@ async def public_config() -> dict:
         "crypto_suite": get_provider().get_suite().metadata(),
         "version": __version__,
         "case_code_salt": settings.case_code_salt,
+    }
+
+
+@router.get("/recipient-keys")
+async def recipient_keys() -> dict:
+    """Public recipient encryption keys for reporters to seal against.
+
+    Each entry is an active investigator's hybrid ML-KEM-768 + X25519 public
+    key. The org root signs the canonical key material; reporters verify the
+    signature before wrapping the case key.
+    """
+    return {
+        "keys": await rk_svc.list_active_recipient_keys(),
+        "root_public_key": rk_svc.root_public_key_hex(),
+        "algorithm": rk_svc.ALGORITHM,
     }
 
 

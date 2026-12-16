@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import secrets
 from contextlib import asynccontextmanager
@@ -35,6 +37,22 @@ def _configure_logging(settings) -> None:
             level=level,
             format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         )
+    # The default uvicorn access log writes full request paths, which include
+    # case IDs. The structured request log above records route templates only.
+    logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
+
+
+async def _expiry_sweeper() -> None:
+    while True:
+        await asyncio.sleep(60)
+        try:
+            stale = await expire_stale_cases()
+            if stale:
+                logger.info("Expired %d stale cases", stale)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Expiry sweep failed")
 
 
 @asynccontextmanager
@@ -50,12 +68,18 @@ async def lifespan(app: FastAPI):
     if stale:
         logger.info("Expired %d stale cases on startup", stale)
 
+    sweeper = asyncio.create_task(_expiry_sweeper())
+
     logger.info("VeilDrop ready (configured address %s:%s; actual bind is logged by uvicorn)", s.host, s.port)
 
-    yield
-
-    await close_pool()
-    logger.info("VeilDrop shut down")
+    try:
+        yield
+    finally:
+        sweeper.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await sweeper
+        await close_pool()
+        logger.info("VeilDrop shut down")
 
 
 s = get_settings()

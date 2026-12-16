@@ -17,7 +17,7 @@ async def record(
     case_id: str | None = None,
     investigator_id: str | None = None,
     details: dict | None = None,
-    sign: bool = False,
+    sign: bool = True,
 ) -> dict:
     pool = await get_pool()
     canonical = {

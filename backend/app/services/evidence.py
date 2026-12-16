@@ -43,13 +43,10 @@ async def store(
     settings = get_settings()
     pool = await get_pool()
 
-    async with pool.acquire() as conn:
-        count = await conn.fetchval(
-            "SELECT COUNT(*) FROM encrypted_evidence WHERE case_id = $1",
-            case_id,
-        )
-        if count >= settings.max_files_per_case:
-            raise ValueError(f"Case already has maximum of {settings.max_files_per_case} files")
+    if not isinstance(crypto_metadata, dict):
+        raise ValueError("crypto_metadata must be a JSON object")
+    if len(encrypted_data) > settings.max_upload_size:
+        raise ValueError(f"Evidence exceeds maximum size of {settings.max_upload_size} bytes")
 
     content_hash = hashlib.sha256(encrypted_data).hexdigest()
     object_key = f"{content_hash}.enc"
@@ -63,7 +60,16 @@ async def store(
     encrypted_size = len(encrypted_data)
     stored_size = size_bucket(original_size)
 
-    async with pool.acquire() as conn:
+    async with pool.acquire() as conn, conn.transaction():
+        # Serialize the per-case file count so parallel uploads cannot exceed
+        # max_files_per_case.
+        await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", case_id)
+        count = await conn.fetchval(
+            "SELECT COUNT(*) FROM encrypted_evidence WHERE case_id = $1",
+            case_id,
+        )
+        if count >= settings.max_files_per_case:
+            raise ValueError(f"Case already has maximum of {settings.max_files_per_case} files")
         row = require_row(
             await conn.fetchrow(
                 """

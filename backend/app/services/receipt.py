@@ -213,16 +213,18 @@ async def issue(case_id: str, ciphertext_hash: str, crypto_version: int = 1) -> 
 
     async with pool.acquire() as conn, conn.transaction():
         key_id = await _key_id(conn, ed_pk, ALG_ED25519)
-        await _key_id(conn, pq_pk, ALG_MLDSA65)
+        pq_key_id = await _key_id(conn, pq_pk, ALG_MLDSA65)
         await conn.execute(
             """
-            INSERT INTO signed_receipts (case_id, ciphertext_hash, signature, signing_key_id, created_at)
-            VALUES ($1, $2, $3, $4, $5)
+            INSERT INTO signed_receipts
+                (case_id, ciphertext_hash, signature, signing_key_id, pq_signing_key_id, created_at)
+            VALUES ($1, $2, $3, $4, $5, $6)
             """,
             case_id,
             ciphertext_hash,
             signature,
             key_id,
+            pq_key_id,
             created_at,
         )
 
@@ -313,10 +315,13 @@ async def get_receipt(case_id: str) -> dict | None:
         row = await conn.fetchrow(
             """
             SELECT sr.case_id, sr.ciphertext_hash, sr.signature, sr.created_at,
+                   sr.pq_signing_key_id,
                    rk.public_key as verification_key, rk.algorithm as key_algorithm,
+                   pq.public_key as pq_verification_key,
                    c.crypto_version
             FROM signed_receipts sr
             JOIN receipt_keys rk ON sr.signing_key_id = rk.key_id
+            LEFT JOIN receipt_keys pq ON sr.pq_signing_key_id = pq.key_id
             LEFT JOIN cases c ON sr.case_id = c.case_id
             WHERE sr.case_id = $1
             ORDER BY sr.created_at DESC LIMIT 1
@@ -326,15 +331,19 @@ async def get_receipt(case_id: str) -> dict | None:
         if not row:
             return None
         pq_pk_hex: str | None = None
-        pq_row = await conn.fetchrow(
-            """
-            SELECT public_key FROM receipt_keys
-            WHERE algorithm = $1 ORDER BY created_at ASC LIMIT 1
-            """,
-            ALG_MLDSA65,
-        )
-        if pq_row is not None:
-            pq_pk_hex = bytes(pq_row["public_key"]).hex()
+        if row["pq_verification_key"] is not None:
+            pq_pk_hex = bytes(row["pq_verification_key"]).hex()
+        elif row["pq_signing_key_id"] is None:
+            # Legacy receipts signed before the PQ key binding existed.
+            pq_row = await conn.fetchrow(
+                """
+                SELECT public_key FROM receipt_keys
+                WHERE algorithm = $1 ORDER BY created_at ASC LIMIT 1
+                """,
+                ALG_MLDSA65,
+            )
+            if pq_row is not None:
+                pq_pk_hex = bytes(pq_row["public_key"]).hex()
         return {
             "case_id": row["case_id"],
             "ciphertext_hash": row["ciphertext_hash"],

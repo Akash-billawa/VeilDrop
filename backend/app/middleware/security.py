@@ -7,6 +7,8 @@ import uuid
 from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from ..database import clear_db_context
+
 logger = logging.getLogger(__name__)
 
 
@@ -59,8 +61,12 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
 class CorrelationMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
+        clear_db_context()
         correlation_id = request.headers.get("X-Correlation-ID", str(uuid.uuid4()))
         request.state.correlation_id = correlation_id
-        response: Response = await call_next(request)
+        try:
+            response: Response = await call_next(request)
+        finally:
+            clear_db_context()
         response.headers["X-Correlation-ID"] = correlation_id
         return response
