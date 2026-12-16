@@ -37,6 +37,8 @@ node_modules/
 # Ad-hoc screenshots / probe output from UI work
 *.png
 !frontend/img/*.png
+!docs/screenshots/*.png
+!docs/assets/*.png
 .playwright-mcp/
 
 # Editor / OS
