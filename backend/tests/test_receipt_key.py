@@ -14,6 +14,9 @@ import pytest
 import pytest_asyncio
 from app.config import get_settings
 from app.services import receipt
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey, MLDSA65PublicKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 DB_URL = os.getenv(
     "VEILDROP_DATABASE_URL",
@@ -68,6 +71,39 @@ class TestSigningKeyFile:
         mode = (tmp_path / "signing.pem").stat().st_mode & 0o777
         if os.name == "posix":
             assert mode == 0o600
+
+
+class TestOfflineRoot:
+    def test_root_signature_is_published_and_verifies(self, tmp_path, monkeypatch):
+        root = MLDSA65PrivateKey.generate()
+        ed = Ed25519PrivateKey.generate().public_key()
+        pq = root.public_key()  # any ML-DSA-65 receipt key for this check
+        ed_pk = ed.public_bytes(Encoding.Raw, PublicFormat.Raw)
+        pq_pk = pq.public_bytes_raw()
+        canonical = receipt.canonical_receipt_key_bytes(ed_pk, pq_pk)
+        sig = root.sign(canonical)
+        sig_path = tmp_path / "receipt_rootsig.sig"
+        sig_path.write_bytes(sig)
+        monkeypatch.setenv("VEILDROP_RECEIPT_ROOT_PUBLIC_KEY", root.public_key().public_bytes_raw().hex())
+        monkeypatch.setenv("VEILDROP_RECEIPT_ROOT_SIG_PATH", str(sig_path))
+        get_settings.cache_clear()
+        try:
+            info = receipt.root_signature_info()
+        finally:
+            get_settings.cache_clear()
+        assert info is not None
+        assert info["root_signature"] == sig.hex()
+        root_pub = MLDSA65PublicKey.from_public_bytes(bytes.fromhex(info["root_public_key"]))
+        root_pub.verify(bytes.fromhex(info["root_signature"]), canonical)
+
+    def test_no_root_config_returns_none(self, monkeypatch):
+        monkeypatch.delenv("VEILDROP_RECEIPT_ROOT_PUBLIC_KEY", raising=False)
+        monkeypatch.delenv("VEILDROP_RECEIPT_ROOT_SIG_PATH", raising=False)
+        get_settings.cache_clear()
+        try:
+            assert receipt.root_signature_info() is None
+        finally:
+            get_settings.cache_clear()
 
 
 class TestIssuedReceipts:

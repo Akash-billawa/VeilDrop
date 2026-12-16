@@ -123,7 +123,8 @@ class TestRecipientKeyRoutes:
                 assert unauth.status_code == 401
 
                 before = await client.get("/api/v1/investigator/keys/recipient", headers=headers)
-                assert before.status_code == 404
+                assert before.status_code == 200
+                assert before.json()["key"] is None
 
                 res = await client.post(
                     "/api/v1/investigator/keys/recipient",

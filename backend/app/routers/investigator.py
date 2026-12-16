@@ -6,7 +6,7 @@ import uuid as uuid_module
 from typing import Annotated, Any
 
 import webauthn
-from fastapi import APIRouter, Depends, Form, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Form, Header, HTTPException, Request, Response
 from pydantic import BaseModel
 from webauthn.helpers import base64url_to_bytes, generate_challenge, options_to_json
 from webauthn.helpers.structs import (
@@ -29,6 +29,33 @@ from ..services import recipient_keys as rk_svc
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/investigator", tags=["investigator"])
+SESSION_COOKIE = "veildrop_session"
+
+
+def _request_is_https(request: Request) -> bool:
+    return request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").lower() == "https"
+
+
+def _set_session_cookie(response: Response, request: Request, token: str) -> None:
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=get_settings().session_expire_minutes * 60,
+        httponly=True,
+        secure=_request_is_https(request),
+        samesite="strict",
+        path="/",
+    )
+
+
+def _clear_session_cookie(response: Response, request: Request) -> None:
+    response.delete_cookie(
+        SESSION_COOKIE,
+        httponly=True,
+        secure=_request_is_https(request),
+        samesite="strict",
+        path="/",
+    )
 
 
 class LoginRequest(BaseModel):
@@ -44,10 +71,14 @@ async def _audit_safe(event_type: str, **kw) -> None:
         logger.warning("Failed to record audit event %s: %s", event_type, e)
 
 
-async def require_session(authorization: str = Header(None)) -> dict:
-    if not authorization or not authorization.startswith("Bearer "):
+async def require_session(request: Request, authorization: str = Header(None)) -> dict:
+    token = ""
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization.removeprefix("Bearer ")
+    elif SESSION_COOKIE in request.cookies:
+        token = request.cookies.get(SESSION_COOKIE, "")
+    if not token:
         raise HTTPException(status_code=401, detail="Authentication required")
-    token = authorization.removeprefix("Bearer ")
     session = await auth_svc.validate_session(token)
     if not session:
         raise HTTPException(status_code=401, detail="Session expired or invalid")
@@ -70,12 +101,13 @@ def require_role(min_role: str):
 
 @router.post("/auth/login")
 @rate_limit("auth")
-async def login(req: LoginRequest, request: Request):
+async def login(req: LoginRequest, request: Request, response: Response):
     investigator = await auth_svc.authenticate_password(req.username, req.password)
     if not investigator:
         await _audit_safe("auth_failure", severity="warning", details={"username": req.username})
         raise HTTPException(status_code=401, detail="Invalid credentials")
     session = await auth_svc.create_session(investigator["investigator_id"])
+    _set_session_cookie(response, request, session["session_token"])
     await _audit_safe("auth_success", severity="info", investigator_id=investigator["investigator_id"])
     return {
         "session_token": session["session_token"],
@@ -87,7 +119,8 @@ async def login(req: LoginRequest, request: Request):
 
 
 @router.post("/auth/logout")
-async def logout(session: SessionDep):
+async def logout(session: SessionDep, request: Request, response: Response):
+    _clear_session_cookie(response, request)
     await auth_svc.revoke_session(session["session_id"])
     await _audit_safe("auth_logout", severity="info", investigator_id=session["investigator_id"])
     return {"status": "logged_out"}
@@ -164,7 +197,7 @@ async def passkey_login_options(request: Request):
 
 @router.post("/auth/passkey/login/verify")
 @rate_limit("auth")
-async def passkey_login_verify(req: PasskeyCredentialRequest, request: Request):
+async def passkey_login_verify(req: PasskeyCredentialRequest, request: Request, response: Response):
     s = get_settings()
     credential = req.credential if isinstance(req.credential, dict) else {}
     generic = HTTPException(status_code=401, detail="Passkey sign-in failed")
@@ -209,6 +242,7 @@ async def passkey_login_verify(req: PasskeyCredentialRequest, request: Request):
         raise generic
     await auth_svc.update_webauthn_sign_count(bytes(stored["credential_id"]), int(verified.new_sign_count))
     session = await auth_svc.create_session(investigator_id)
+    _set_session_cookie(response, request, session["session_token"])
     await _audit_safe("auth_success", severity="info", investigator_id=investigator_id, details={"method": "passkey"})
     return {
         "session_token": session["session_token"],
@@ -497,8 +531,6 @@ async def register_recipient_key(req: RegisterRecipientKeyRequest, request: Requ
 @router.get("/keys/recipient")
 async def get_recipient_key(session: SessionDep):
     key = await rk_svc.get_active_recipient_key(session["investigator_id"])
-    if not key:
-        raise HTTPException(status_code=404, detail="No recipient key registered")
     return {"key": key, "root_public_key": rk_svc.root_public_key_hex()}
 
 
@@ -511,10 +543,11 @@ async def get_recipient_root_key():
 async def send_message(
     session: SessionDep,
     case_id: str,
-    ciphertext: str = Form(...),
-    nonce: str = Form(...),
-    tag: str = Form(...),
+    ciphertext: str | None = Form(None),
+    nonce: str | None = Form(None),
+    tag: str | None = Form(None),
     aad: str = Form(""),
+    envelope: str | None = Form(None),
     crypto_version: int = Form(1),
     burn_after_read: bool = Form(False),
 ):
@@ -529,12 +562,19 @@ async def send_message(
         raise HTTPException(status_code=410, detail=f"Case is {case['status']}")
 
     try:
-        ct = bytes.fromhex(ciphertext)
-        n = bytes.fromhex(nonce)
-        t = bytes.fromhex(tag)
-        ad = bytes.fromhex(aad) if aad else b""
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid hex encoding") from None
+        parsed = env_svc.parse_versioned_envelope(envelope)
+        if parsed is not None:
+            ct, n, t, ad = parsed["ciphertext"], parsed["nonce"], parsed["tag"], parsed["aad"]
+            crypto_version = parsed["crypto_version"]
+        else:
+            if not (ciphertext and nonce and tag):
+                raise ValueError("envelope or legacy cryptographic fields are required")
+            ct = bytes.fromhex(ciphertext)
+            n = bytes.fromhex(nonce)
+            t = bytes.fromhex(tag)
+            ad = bytes.fromhex(aad) if aad else b""
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=f"Invalid envelope: {e}") from None
 
     result = await msg_svc.store(
         case_id=case_id,

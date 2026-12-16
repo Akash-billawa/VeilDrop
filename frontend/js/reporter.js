@@ -561,16 +561,18 @@ window.VeilReporter = (() => {
 
         at(3);
         const fd = new FormData();
-        fd.append("ciphertext", C.bytesToHex(rep.ciphertext));
-        fd.append("nonce", C.bytesToHex(rep.nonce));
-        fd.append("tag", C.bytesToHex(rep.tag));
-        fd.append("aad", C.bytesToHex(C.objectAad("report", reportObjectId)));
-        fd.append("wrapped_dek", C.bytesToHex(wrappedDek));
-        fd.append("envelope_algorithm", "veildrop-casecode-argon2id-aes256gcm-v1");
+        // One versioned envelope object. AAD binds the report object id.
+        fd.append("envelope", JSON.stringify({
+          version: 1,
+          suite_id: "veildrop-casecode-argon2id-aes256gcm-v1",
+          wrapped_key: C.bytesToHex(wrappedDek),
+          nonce: C.bytesToHex(rep.nonce),
+          tag: C.bytesToHex(rep.tag),
+          aad: C.bytesToHex(C.objectAad("report", reportObjectId)),
+          ciphertext: C.bytesToHex(rep.ciphertext),
+          crypto_version: 1,
+        }));
         // Content keys are HKDF-derived (already quantum-safe symmetric).
-        // The server envelope suite is v2 (hybrid ML-KEM-768) via /config;
-        // the browser wrap format itself is unchanged.
-        fd.append("crypto_version", "1");
         fd.append("ttl_days", String(ttl));
         fd.append("burn_after_read", wizardState.burnOnRead ? "true" : "false");
         if (wizardState.type) fd.append("category", wizardState.type);
@@ -1270,11 +1272,15 @@ window.VeilReporter = (() => {
         const tag = C.bytesToHex(enc.tag);
         const aad = C.bytesToHex(C.objectAad("message", objectId));
         const fd = new FormData();
-        fd.append("ciphertext", ciphertext);
-        fd.append("nonce", nonce);
-        fd.append("tag", tag);
-        fd.append("aad", aad);
-        fd.append("crypto_version", "1");
+        fd.append("envelope", JSON.stringify({
+          version: 1,
+          suite_id: "veildrop-message-aes256gcm-v1",
+          nonce,
+          tag,
+          aad,
+          ciphertext,
+          crypto_version: 1,
+        }));
         fd.append("burn_after_read", burn ? "true" : "false");
         const res = await apiFetch("/api/v1/reporter/cases/" + encodeURIComponent(caseId) + "/messages", { method: "POST", body: fd });
         const now = new Date().toISOString();

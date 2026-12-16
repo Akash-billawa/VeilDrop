@@ -1,10 +1,74 @@
 from __future__ import annotations
 
+import json
 import logging
 
 from ..database import get_pool, require_row
 
 logger = logging.getLogger(__name__)
+
+ENVELOPE_KEYS = {
+    "version",
+    "suite_id",
+    "wrapped_key",
+    "nonce",
+    "tag",
+    "ciphertext",
+    "aad",
+    "crypto_version",
+}
+ENVELOPE_VERSIONS = {1, 2, 3}
+
+
+def parse_versioned_envelope(raw: str | None, *, require_wrapped: bool = False) -> dict | None:
+    """Parse the single versioned envelope JSON sent by browsers.
+
+    Returns decoded bytes for the route, or None when no envelope was sent
+    (legacy Form fields stay accepted for old clients). Raises ValueError on
+    bad shape or bad hex, and the route turns that into HTTP 400.
+    """
+    if raw is None or raw == "":
+        return None
+    try:
+        obj = json.loads(raw)
+    except (ValueError, TypeError):
+        raise ValueError("envelope must be valid JSON") from None
+    if not isinstance(obj, dict):
+        raise ValueError("envelope must be a JSON object")
+    unknown = set(obj) - ENVELOPE_KEYS
+    if unknown:
+        raise ValueError("unknown envelope fields: " + ", ".join(sorted(unknown)))
+    version = obj.get("version")
+    if not isinstance(version, int) or version not in ENVELOPE_VERSIONS:
+        raise ValueError("unsupported envelope version")
+    suite_id = obj.get("suite_id")
+    if not isinstance(suite_id, str) or not suite_id.startswith("veildrop-"):
+        raise ValueError("invalid suite_id")
+    try:
+        ciphertext = bytes.fromhex(str(obj.get("ciphertext", "")))
+        nonce = bytes.fromhex(str(obj.get("nonce", "")))
+        tag = bytes.fromhex(str(obj.get("tag", "")))
+        aad = bytes.fromhex(str(obj.get("aad", "")))
+        wrapped = bytes.fromhex(str(obj.get("wrapped_key", ""))) if obj.get("wrapped_key") else b""
+    except ValueError:
+        raise ValueError("invalid hex in envelope") from None
+    if not ciphertext or not nonce or not tag:
+        raise ValueError("envelope is missing required fields")
+    if require_wrapped and not wrapped:
+        raise ValueError("envelope is missing wrapped_key")
+    crypto_version = obj.get("crypto_version", 1)
+    if not isinstance(crypto_version, int) or crypto_version < 1:
+        raise ValueError("invalid crypto_version")
+    return {
+        "version": version,
+        "suite_id": suite_id,
+        "ciphertext": ciphertext,
+        "nonce": nonce,
+        "tag": tag,
+        "aad": aad,
+        "wrapped_key": wrapped,
+        "crypto_version": crypto_version,
+    }
 
 
 async def get_for_recipient(case_id: str, recipient_id: str) -> dict | None:
