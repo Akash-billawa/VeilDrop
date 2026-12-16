@@ -377,6 +377,14 @@ carries SRI hashes on every asset (enforced by `backend/tests/test_sri.py`).
   unchanged and already symmetric/quantum-safe. Browser-side ML-KEM
   sealing is still deferred until WebCrypto ML-KEM is universal.
   Keep BOTH receipt key files (`*.pem` and `*_mldsa.pem`) backed up.
+- **Offline receipt root (optional):** sign the current receipt key pair on
+  an offline machine with `python scripts/sign-receipt-key.py ROOT.pem
+  verify.pem verify_mldsa.pem receipt_rootsig.sig`, copy only the `.sig`
+  file to the server, and set `VEILDROP_RECEIPT_ROOT_PUBLIC_KEY` (hex) and
+  optionally `VEILDROP_RECEIPT_ROOT_SIG_PATH`. `/api/v1/receipts/keys` then
+  publishes `root_public_key` and `root_signature` so third parties can
+  verify the receipt keys against the offline root. The root private key
+  never sits on the web server.
 - **Never** log, store, or transmit private keys, session secrets, or recovery
   secrets in clear text outside the encrypted backup.
 
