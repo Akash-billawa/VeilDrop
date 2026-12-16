@@ -3,6 +3,18 @@
    Token-driven; no arbitrary values. Loads after pages.css.
    ============================================================ */
 
+/* ---- Demo sleep notice ---- */
+.demo-notice {
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--accent-soft);
+  border-bottom: var(--border-width) solid var(--border);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-normal);
+  text-align: center;
+}
+.demo-notice strong { color: var(--text); }
+
 /* ---- Scroll-aware nav ---- */
 .site-nav { transition: background var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease), border-color var(--dur-2) var(--ease); }
 .site-nav.scrolled { background: var(--surface); box-shadow: var(--shadow-sm); border-bottom-color: transparent; }
