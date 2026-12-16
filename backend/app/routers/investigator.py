@@ -72,11 +72,11 @@ async def _audit_safe(event_type: str, **kw) -> None:
 
 
 async def require_session(request: Request, authorization: str = Header(None)) -> dict:
-    token = ""
+    token: str | None = None
     if authorization and authorization.startswith("Bearer "):
         token = authorization.removeprefix("Bearer ")
     elif SESSION_COOKIE in request.cookies:
-        token = request.cookies.get(SESSION_COOKIE, "")
+        token = request.cookies.get(SESSION_COOKIE)
     if not token:
         raise HTTPException(status_code=401, detail="Authentication required")
     session = await auth_svc.validate_session(token)
