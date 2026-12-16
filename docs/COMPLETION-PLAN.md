@@ -746,7 +746,7 @@ These are the decisions that block one or more items. Settle each with a one-lin
 |---|---|---|---|---|
 | D1 | Passkeys: build or remove the claim | W11, W30, W31 | Build (L) / remove claim (S) | **Remove the claim.** Building WebAuthn needs a challenge store, two ceremonies, recovery, and browser tests; the release date does not carry it |
 | D2 | Contacts: real address or no contact channel | W04, W13 | Env address + real endpoint / static text only | **Env address + mailto handoff.** No mail server to run; the form opens the user's mail client |
-| D3 | Session tokens: keep in JS or move to cookies | W08 | Keep with a documented trade-off / httpOnly cookie + CSRF | **Keep in `sessionStorage`, documented.** No inline scripts and SRI on every asset bound the XSS risk |
+| D3 | Session tokens: keep in JS or move to cookies | W08 | Keep with a documented trade-off / httpOnly cookie + CSRF | **Moved to an HttpOnly, SameSite=Strict cookie** (`veildrop_session`). `sessionStorage` now holds only display metadata, never the token. `SameSite=Strict` covers CSRF; Bearer API clients still work |
 | D4 | Migrations: Alembic or numbered SQL | W20, W22 | Alembic / plain SQL | **Numbered SQL.** The schema is one bootstrap file already; Alembic would add a dependency and a rewrite for no gain at this size |
 | D5 | Workers: one pinned, or multi-process metrics | W26, W29 | One worker / prometheus_client multiprocess | **One worker, pinned and documented.** Scale out after the counters move |
 | D6 | Host OS for production | W16, W18, W23 | Linux container / Windows host | **Linux container.** Compose for small deploys, systemd for a VM |

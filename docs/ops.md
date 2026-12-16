@@ -354,14 +354,15 @@ and run `promtool check rules` after editing it. Alerts:
 
 ### Session tokens
 
-Investigators authenticate with `POST /api/v1/investigator/auth/login` and
-receive a bearer token. The SPA keeps it in `sessionStorage`, so it dies with
-the tab, rather than in `localStorage`, which would outlive the session. The
-trade-off is explicit: JavaScript can read the token, so any script injection
-would read it too. That is why the shipped page has no inline scripts, loads
-only same-origin code, and carries SRI hashes on every asset (enforced by
-`backend/tests/test_sri.py`). A move to an HttpOnly cookie would need CSRF
-tokens and a cookie flow; it is not implemented.
+Investigators authenticate with `POST /api/v1/investigator/auth/login` (or
+a passkey). The server sets the session token in an `HttpOnly`, `Secure`
+(on HTTPS), `SameSite=Strict` cookie named `veildrop_session`; JavaScript
+cannot read it. `sessionStorage` keeps only display metadata (investigator
+id, role, user name, expiry), never the token, and dies with the tab. The
+cookie flow relies on `SameSite=Strict` for CSRF protection; API clients
+can still send `Authorization: Bearer <token>` when they need to. The
+shipped page has no inline scripts, loads only same-origin code, and
+carries SRI hashes on every asset (enforced by `backend/tests/test_sri.py`).
 
 ## 4. Key lifecycle
 

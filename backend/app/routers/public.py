@@ -37,4 +37,8 @@ async def receipt_keys() -> dict:
     string, and every key we have signed with is listed here, with its
     algorithm. Pre-upgrade receipts verify with the Ed25519 key alone.
     """
-    return {"keys": await receipt_svc.public_keys()}
+    payload: dict = {"keys": await receipt_svc.public_keys()}
+    root_info = receipt_svc.root_signature_info()
+    if root_info is not None:
+        payload.update(root_info)
+    return payload

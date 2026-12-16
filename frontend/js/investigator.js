@@ -13,13 +13,17 @@ window.VeilInvestigator = (() => {
 
   let session = null;
 
-  function storeSession(s) { try { sessionStorage.setItem(SKEY, JSON.stringify(s)); } catch (_) {} }
+  /* The session token lives only in an HttpOnly cookie, never in JS or
+     sessionStorage. Storage holds display metadata after sign-in only. */
+  function storeSession(s) {
+    const meta = { expires_at: s.expires_at, investigator_id: s.investigator_id, role: s.role, username: s.username };
+    try { sessionStorage.setItem(SKEY, JSON.stringify(meta)); } catch (_) {}
+  }
   function loadSession() { try { return JSON.parse(sessionStorage.getItem(SKEY) || "null"); } catch (_) { return null; } }
 
   async function apiFetch(path, opts = {}) {
     const headers = Object.assign({}, opts.headers || {});
-    if (session && session.session_token) headers.Authorization = "Bearer " + session.session_token;
-    const res = await fetch(API + path, Object.assign({}, opts, { headers }));
+    const res = await fetch(API + path, Object.assign({}, opts, { headers, credentials: "same-origin" }));
     let data = null;
     try { data = await res.json(); } catch (_) {}
     if (!res.ok) {
@@ -94,8 +98,7 @@ window.VeilInvestigator = (() => {
 
   function finishLogin(res) {
     session = {
-      session_token: res.session_token,
-      expires_at: res.expires_at,
+                expires_at: res.expires_at,
       investigator_id: res.investigator_id,
       role: res.role,
       username: res.username,
@@ -171,6 +174,8 @@ window.VeilInvestigator = (() => {
         }),
       });
       say("Registered. The org root signed your public keys (" + (res.algorithm || "") + ").");
+      const badge = document.querySelector("#recipient-key-badge");
+      if (badge) { badge.textContent = "Registered"; badge.className = "badge badge-success"; }
       U.toast("Recipient PQ keys registered.", "success");
     } catch (err) {
       say("Registration failed. " + (err.detail || err.message || "Try again."));
@@ -284,7 +289,6 @@ window.VeilInvestigator = (() => {
           body: JSON.stringify({ username: handle, password: pass }),
         });
         session = {
-          session_token: res.session_token,
           expires_at: res.expires_at,
           investigator_id: res.investigator_id,
           role: res.role,
@@ -1095,11 +1099,15 @@ window.VeilInvestigator = (() => {
             const enc = await C.encryptObject(dek, "message", objectId, C.toBytes(text));
             const aadHex = C.bytesToHex(C.objectAad("message", objectId));
             const fd = new FormData();
-            fd.append("ciphertext", C.bytesToHex(enc.ciphertext));
-            fd.append("nonce", C.bytesToHex(enc.nonce));
-            fd.append("tag", C.bytesToHex(enc.tag));
-            fd.append("aad", aadHex);
-            fd.append("crypto_version", "1");
+            fd.append("envelope", JSON.stringify({
+              version: 1,
+              suite_id: "veildrop-message-aes256gcm-v1",
+              nonce: C.bytesToHex(enc.nonce),
+              tag: C.bytesToHex(enc.tag),
+              aad: aadHex,
+              ciphertext: C.bytesToHex(enc.ciphertext),
+              crypto_version: 1,
+            }));
             fd.append("burn_after_read", String(burn));
             const result = await apiFetch(`/api/v1/investigator/cases/${encodeURIComponent(data.case_id)}/messages`, { method: "POST", body: fd });
             messages.push({
@@ -1639,8 +1647,10 @@ window.VeilInvestigator = (() => {
       sessionPasswordHint = pw ? pw.value : "";
       registerRecipientKeys(rkBtn);
     });
-    apiFetch("/api/v1/investigator/keys/recipient").then(() => {
-      if (rkBadge) { rkBadge.textContent = "Registered"; rkBadge.className = "badge badge-success"; }
+    apiFetch("/api/v1/investigator/keys/recipient").then((res) => {
+      if (!rkBadge) return;
+      if (res && res.key) { rkBadge.textContent = "Registered"; rkBadge.className = "badge badge-success"; }
+      else { rkBadge.textContent = "Not registered"; }
     }).catch(() => {
       if (rkBadge) { rkBadge.textContent = "Not registered"; }
     });

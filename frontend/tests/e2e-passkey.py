@@ -197,6 +197,28 @@ def main() -> int:
             checks.append(("passkey added message", "Passkey added" in status))
             checks.append(("credential stored in database", credential_count(inv_id) >= 1))
 
+            # Settings recipient-key UI: register PQ keys from the browser.
+            pw_input = page.query_selector("#s-recipient-password")
+            checks.append(("recipient key form in Settings", pw_input is not None))
+            rk_reqs = []
+            page.on("response", lambda r: rk_reqs.append(f"{r.status} {r.request.method}") if "keys/recipient" in r.url else None)
+            page.fill("#s-recipient-password", INV_PASS)
+            page.click("#recipient-key-register")
+            rk_status = ""
+            for _ in range(120):
+                page.wait_for_timeout(500)
+                rk_el = page.query_selector("#recipient-key-status")
+                rk_status = rk_el.inner_text() if rk_el else ""
+                if rk_status:
+                    break
+            rk_badge = ""
+            b_el = page.query_selector("#recipient-key-badge")
+            if b_el:
+                rk_badge = b_el.inner_text()
+            if "Registered" not in rk_status or "Registered" not in rk_badge:
+                print("[passkey-e2e] recipient status:", repr(rk_status), "badge:", repr(rk_badge), "reqs:", rk_reqs)
+            checks.append(("recipient keys registered in UI", "Registered" in rk_status and "Registered" in rk_badge))
+
             page.click("[data-logout]")
             page.wait_for_timeout(2000)
             checks.append(("signed out to login", "login" in page.url))
@@ -214,7 +236,8 @@ def main() -> int:
             print("[passkey-e2e] url:", page.url)
             checks.append(("passkey sign-in reaches overview", "overview" in page.url))
             stored = page.evaluate("sessionStorage.getItem('veildrop-investigator') || ''")
-            checks.append(("session stored after passkey sign-in", "session_token" in stored))
+            checks.append(("session metadata shown after passkey sign-in", "investigator_id" in stored))
+            checks.append(("session token not in sessionStorage", "session_token" not in stored))
             checks.append(("no page errors", not errors))
             if errors:
                 print("[passkey-e2e] page errors:", errors[:5])

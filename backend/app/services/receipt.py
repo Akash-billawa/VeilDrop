@@ -143,6 +143,41 @@ def canonical_receipt(case_id: str, ciphertext_hash: str, crypto_version: int, t
     return f"case_id={case_id}&ciphertext_hash={ciphertext_hash}&crypto_ver={crypto_version}&ts={timestamp}"
 
 
+def canonical_receipt_key_bytes(ed_pk: bytes, pq_pk: bytes) -> bytes:
+    """Bytes an offline root signs to endorse a receipt key pair."""
+    return b"veildrop-receipt-key|v1|" + ed_pk.hex().encode() + b"|" + pq_pk.hex().encode()
+
+
+def root_signature_info() -> dict | None:
+    """Public offline-root endorsement of the current receipt key pair.
+
+    The server holds only the signature file and the root public key hex.
+    Returns None when no root signature is configured.
+    """
+    settings = get_settings()
+    root_pk = settings.receipt_root_public_key.strip().lower()
+    if not root_pk:
+        return None
+    sig_path = Path(settings.receipt_root_sig_path) if settings.receipt_root_sig_path else None
+    if sig_path is None:
+        pk_path = _resolve(settings.receipt_verify_key_path)
+        sig_path = pk_path.with_name(pk_path.stem + "_rootsig.sig")
+    elif not sig_path.is_absolute():
+        sig_path = _BACKEND_DIR / sig_path
+    if not sig_path.exists():
+        return None
+    sig = sig_path.read_bytes()
+    if len(sig) != 3309:
+        logger.warning("Receipt root signature file has an unexpected size: %s", sig_path)
+        return None
+    try:
+        bytes.fromhex(root_pk)
+    except ValueError:
+        logger.warning("Receipt root public key is not valid hex")
+        return None
+    return {"root_public_key": root_pk, "root_signature": sig.hex()}
+
+
 async def _key_id(conn, public_key: bytes, algorithm: str) -> str:
     """Return the receipt_keys id for this public key, creating the row once."""
     row = await conn.fetchrow(

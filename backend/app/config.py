@@ -69,6 +69,11 @@ class Settings:
     receipt_verify_key_path: str = field(
         default_factory=lambda: os.getenv("VEILDROP_RECEIPT_VERIFY_KEY_PATH", "config/receipt_verify_key.pem")
     )
+    # Optional offline-root signature over the receipt key pair. The root
+    # private key never sits on the web server; an operator signs the pair
+    # offline with scripts/sign-receipt-key.py and places only the .sig file.
+    receipt_root_sig_path: str = field(default_factory=lambda: os.getenv("VEILDROP_RECEIPT_ROOT_SIG_PATH", ""))
+    receipt_root_public_key: str = field(default_factory=lambda: os.getenv("VEILDROP_RECEIPT_ROOT_PUBLIC_KEY", ""))
 
     # Public site contact address, rendered by the SPA from GET /api/v1/config.
     # Empty means the site shows no address and no mailto links.

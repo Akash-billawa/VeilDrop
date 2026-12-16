@@ -69,9 +69,23 @@ async function testArgon2id() {
   ok("Argon2id matches Python argon2-cffi (RFC 9106)");
 }
 
+function testHybridRecipient() {
+  const h = v.hybrid_recipient;
+  const kem = PQ.mlKemKeygen(hx(h.kem_seed_hex));
+  const shared = PQ.hybridDecapsulate(
+    hx(h.kem_ciphertext_hex),
+    hx(h.x_ephemeral_pub_hex),
+    kem.secretKey,
+    hx(h.x_seed_hex)
+  );
+  assert.strictEqual(tohex(shared), h.shared_secret_hex);
+  ok("Hybrid X25519+ML-KEM-768 combiner matches Python HKDF");
+}
+
 (async () => {
   testMlkem();
   testMldsa();
+  testHybridRecipient();
   await testArgon2id();
   console.log("\n" + passed + " checks passed.");
 })().catch((e) => {

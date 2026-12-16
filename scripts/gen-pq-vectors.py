@@ -10,8 +10,11 @@ import json
 import os
 
 from argon2.low_level import Type, hash_secret_raw
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 OUT = os.path.join("backend", "tests", "vectors", "pq_v1.json")
 
@@ -43,6 +46,20 @@ master = hash_secret_raw(
     version=19,
 )
 
+# Hybrid X25519 + ML-KEM-768 recipient wrap combiner, matching pq-entry.js:
+# HKDF-SHA256(zero salt, info="veildrop-recipient-key|v1|hybrid")
+# over kem_shared || x25519_shared.
+x_seed = bytes([7] * 32)
+x_ephemeral = X25519PrivateKey.from_private_bytes(bytes([5] * 32))
+x_ephemeral_pub = x_ephemeral.public_key().public_bytes_raw()
+x_shared = X25519PrivateKey.from_private_bytes(x_seed).exchange(x_ephemeral.public_key())
+hybrid_secret = HKDF(
+    algorithm=hashes.SHA256(),
+    length=32,
+    salt=b"\x00" * 32,
+    info=b"veildrop-recipient-key|v1|hybrid",
+).derive(kem_ss + x_shared)
+
 vectors = {
     "mlkem768": {
         "seed_hex": kem_seed.hex(),
@@ -64,6 +81,13 @@ vectors = {
         "t": 3,
         "p": 1,
         "master_hex": master.hex(),
+    },
+    "hybrid_recipient": {
+        "kem_seed_hex": kem_seed.hex(),
+        "x_seed_hex": x_seed.hex(),
+        "x_ephemeral_pub_hex": x_ephemeral_pub.hex(),
+        "kem_ciphertext_hex": kem_ct.hex(),
+        "shared_secret_hex": hybrid_secret.hex(),
     },
 }
 

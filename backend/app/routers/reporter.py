@@ -23,12 +23,13 @@ router = APIRouter(prefix="/api/v1/reporter", tags=["reporter"])
 @rate_limit("case_creation")
 async def create_case(
     request: Request,
-    ciphertext: str = Form(...),
-    nonce: str = Form(...),
-    tag: str = Form(...),
+    ciphertext: str | None = Form(None),
+    nonce: str | None = Form(None),
+    tag: str | None = Form(None),
     aad: str = Form(""),
-    wrapped_dek: str = Form(...),
+    wrapped_dek: str | None = Form(None),
     envelope_algorithm: str = Form("hpke-dhkem-x25519-aes256gcm"),
+    envelope: str | None = Form(None),
     crypto_version: int = Form(1),
     ttl_days: int | None = Form(None),
     category: str | None = Form(None),
@@ -36,13 +37,25 @@ async def create_case(
     burn_after_read: bool = Form(False),
 ):
     try:
-        ct = bytes.fromhex(ciphertext)
-        n = bytes.fromhex(nonce)
-        t = bytes.fromhex(tag)
-        ad = bytes.fromhex(aad) if aad else b""
-        wd = bytes.fromhex(wrapped_dek)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid hex encoding in cryptographic fields") from None
+        parsed = env_svc.parse_versioned_envelope(envelope, require_wrapped=True)
+        if parsed is not None:
+            ct = parsed["ciphertext"]
+            n = parsed["nonce"]
+            t = parsed["tag"]
+            ad = parsed["aad"]
+            wd = parsed["wrapped_key"]
+            envelope_algorithm = parsed["suite_id"]
+            crypto_version = parsed["crypto_version"]
+        else:
+            if not (ciphertext and nonce and tag and wrapped_dek):
+                raise ValueError("envelope or legacy cryptographic fields are required")
+            ct = bytes.fromhex(ciphertext)
+            n = bytes.fromhex(nonce)
+            t = bytes.fromhex(tag)
+            ad = bytes.fromhex(aad) if aad else b""
+            wd = bytes.fromhex(wrapped_dek)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=f"Invalid envelope: {e}") from None
 
     if len(ct) > 1_048_576:
         raise HTTPException(status_code=413, detail="Report payload exceeds maximum size")
@@ -148,10 +161,11 @@ async def get_case(case_id: str, request: Request):
 async def submit_message(
     case_id: str,
     request: Request,
-    ciphertext: str = Form(...),
-    nonce: str = Form(...),
-    tag: str = Form(...),
+    ciphertext: str | None = Form(None),
+    nonce: str | None = Form(None),
+    tag: str | None = Form(None),
     aad: str = Form(""),
+    envelope: str | None = Form(None),
     crypto_version: int = Form(1),
     burn_after_read: bool = Form(False),
 ):
@@ -162,12 +176,19 @@ async def submit_message(
         raise HTTPException(status_code=410, detail=f"Case is {case['status']}")
 
     try:
-        ct = bytes.fromhex(ciphertext)
-        n = bytes.fromhex(nonce)
-        t = bytes.fromhex(tag)
-        ad = bytes.fromhex(aad) if aad else b""
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid hex encoding") from None
+        parsed = env_svc.parse_versioned_envelope(envelope)
+        if parsed is not None:
+            ct, n, t, ad = parsed["ciphertext"], parsed["nonce"], parsed["tag"], parsed["aad"]
+            crypto_version = parsed["crypto_version"]
+        else:
+            if not (ciphertext and nonce and tag):
+                raise ValueError("envelope or legacy cryptographic fields are required")
+            ct = bytes.fromhex(ciphertext)
+            n = bytes.fromhex(nonce)
+            t = bytes.fromhex(tag)
+            ad = bytes.fromhex(aad) if aad else b""
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=f"Invalid envelope: {e}") from None
 
     result = await msg_svc.store(
         case_id=case_id,
