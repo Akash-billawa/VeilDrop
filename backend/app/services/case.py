@@ -29,6 +29,8 @@ async def create_case(
     reporter_meta: dict | None = None,
     ttl_days: int | None = None,
     burn_after_read: bool = False,
+    reporter_proof_hash: bytes | None = None,
+    recipient_envelopes: list[dict] | None = None,
 ) -> dict:
     from ..config import get_settings
 
@@ -37,6 +39,8 @@ async def create_case(
 
     if ttl_days is None:
         ttl_days = settings.default_case_ttl_days
+    if ttl_days < 1:
+        raise ValueError("Retention must be at least 1 day")
     ttl_days = min(ttl_days, settings.max_case_ttl_days)
 
     case_id = generate_case_id()
@@ -47,14 +51,15 @@ async def create_case(
     async with pool.acquire() as conn, conn.transaction():
         await conn.execute(
             """
-            INSERT INTO cases (case_id, status, reporter_meta, created_at, expires_at, crypto_version)
-            VALUES ($1, 'open', $2::JSONB, $3, $4, $5)
+            INSERT INTO cases (case_id, status, reporter_meta, created_at, expires_at, crypto_version, reporter_proof_hash)
+            VALUES ($1, 'open', $2::JSONB, $3, $4, $5, $6)
             """,
             case_id,
             reporter_meta if reporter_meta else None,
             now,
             expires_at,
             crypto_version,
+            reporter_proof_hash,
         )
         await conn.execute(
             """
@@ -80,6 +85,17 @@ async def create_case(
             wrapped_dek,
             envelope_algorithm,
         )
+        for item in recipient_envelopes or []:
+            await conn.execute(
+                """
+                INSERT INTO case_envelopes (case_id, recipient_id, recipient_type, wrapped_dek, key_version, algorithm)
+                VALUES ($1, $2, 'investigator', $3, 1, $4)
+                """,
+                case_id,
+                item["investigator_id"],
+                item["wrapped_dek"],
+                item["algorithm"],
+            )
 
     await audit_record("case_created", severity="info", case_id=case_id, details={"ttl_days": ttl_days})
     logger.info("Case created: %s", case_id)
@@ -97,10 +113,23 @@ async def get_case(case_id: str) -> dict | None:
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
             "SELECT case_id, status, reporter_meta, created_at, expires_at, "
-            "closed_at, crypto_version FROM cases WHERE case_id = $1",
+            "closed_at, crypto_version, reporter_proof_hash FROM cases WHERE case_id = $1",
             case_id,
         )
-        return dict(row) if row else None
+    if not row:
+        return None
+    data = dict(row)
+    expires = data.get("expires_at")
+    if data["status"] not in ("expired", "closed") and expires is not None and expires <= datetime.now(UTC):
+        # Lazy expiry: do not wait for a restart or the sweeper to deny access.
+        try:
+            await expire_case(case_id)
+        except Exception:
+            logger.warning("Lazy expiry failed for %s", case_id)
+        data["status"] = "expired"
+        if data.get("closed_at") is None:
+            data["closed_at"] = datetime.now(UTC)
+    return data
 
 
 async def expire_case(case_id: str) -> bool:

@@ -18,6 +18,13 @@ window.VeilReporter = (() => {
   const API = "";
 
   async function apiFetch(path, opts = {}) {
+    opts = Object.assign({}, opts);
+    const headers = Object.assign({}, opts.headers || {});
+    const casePath = /^\/api\/v1\/reporter\/cases\/([^/?#]+)/.exec(path);
+    if (casePath && memoryReporter && memoryReporter.proof && decodeURIComponent(casePath[1]) === memoryReporter.case_id) {
+      headers["X-Reporter-Proof"] = memoryReporter.proof;
+    }
+    opts.headers = headers;
     const res = await fetch(API + path, opts);
     let data = null;
     try { data = await res.json(); } catch (_) {}
@@ -34,7 +41,7 @@ window.VeilReporter = (() => {
      sessionStorage (tab-scoped). The case code / recovery secret is NEVER
      written to storage. */
   let memoryReporter = null;
-  function storeReporter(caseId, recovery) { memoryReporter = { case_id: caseId, recovery: recovery }; }
+  function storeReporter(caseId, recovery, proof) { memoryReporter = { case_id: caseId, recovery: recovery, proof: proof || null }; }
   function loadReporter() { return memoryReporter; }
   function storeCaseId(id) { try { sessionStorage.setItem("veildrop-case-id", id); } catch (_) {} }
   function clearReporter() {
@@ -58,24 +65,61 @@ window.VeilReporter = (() => {
     return cachedSalt;
   }
 
-  /* Unwrap the case DEK and decrypt every message we hold the key for.
-     Returns { dek, report, ok } — report is the decrypted initial submission. */
-  async function decryptCase(caseData, recoverySecret) {
-    if (!caseData || !caseData.envelope || !recoverySecret) return { ok: false, report: null, messages: [] };
-    let kek;
-    const raw = String(recoverySecret).trim();
+  /* Derive the KEK from the case code or a legacy 64-hex secret. */
+  async function deriveKekFromSecret(recoverySecret) {
+    const raw = String(recoverySecret || "").trim();
+    if (!raw) return null;
     const words = PQ ? PQ.parseCode(raw) : null;
-    if (words) {
-      try { kek = (await PQ.deriveCaseKeys(words, await deploymentSalt())).kek; }
-      catch (_) { return { ok: false, report: null, messages: [] }; }
-    } else {
-      let secretBytes;
-      try { secretBytes = C.hexToBytes(raw.toLowerCase()); }
-      catch (_) { return { ok: false, report: null, messages: [] }; }
-      try { kek = await C.deriveKek(secretBytes); }
-      catch (_) { return { ok: false, report: null, messages: [] }; }
-    }
     try {
+      if (words) return (await PQ.deriveCaseKeys(words, await deploymentSalt())).kek;
+      return await C.deriveKek(C.hexToBytes(raw.toLowerCase()));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /* Build one hybrid envelope per active investigator recipient key. The
+     server only ever stores these wrapped copies; it cannot open them. */
+  async function buildRecipientEnvelopes(dek) {
+    try {
+      const res = await apiFetch("/api/v1/recipient-keys");
+      const keys = res && Array.isArray(res.keys) ? res.keys : [];
+      if (!keys.length || !PQ) return [];
+      const rootPub = res.root_public_key ? C.hexToBytes(res.root_public_key) : null;
+      if (!rootPub) return [];
+      const out = [];
+      for (const k of keys) {
+        try {
+          const kemPub = C.hexToBytes(k.mlkem_public_key);
+          const dsaPub = C.hexToBytes(k.mldsa_public_key);
+          const xPub = C.hexToBytes(k.x25519_public_key);
+          const sig = C.hexToBytes(k.root_signature);
+          if (!PQ.verifyRecipientKey(rootPub, sig, k.investigator_id, kemPub, dsaPub, xPub)) continue;
+          const enc = PQ.hybridEncapsulate(kemPub, xPub);
+          const wrapped = await C.wrapDek(enc.sharedSecret, dek);
+          const blob = new Uint8Array(enc.xCipherText.length + enc.kemCipherText.length + wrapped.length);
+          blob.set(enc.xCipherText, 0);
+          blob.set(enc.kemCipherText, enc.xCipherText.length);
+          blob.set(wrapped, enc.xCipherText.length + enc.kemCipherText.length);
+          out.push({
+            investigator_id: k.investigator_id,
+            algorithm: "hybrid-mlkem768-x25519-aes256gcm-v1",
+            wrapped_dek: C.bytesToHex(blob),
+          });
+        } catch (_) { /* skip a key that does not verify */ }
+      }
+      return out;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /* Unwrap the case DEK and decrypt every message we hold the key for.
+     Returns { dek, report, ok, proof } — report is the decrypted initial submission. */
+  async function decryptCaseWithKek(caseData, kek) {
+    if (!caseData || !caseData.envelope || !kek) return { ok: false, report: null, messages: [] };
+    try {
+      const proof = await C.deriveReporterProof(kek);
       const dek = await C.unwrapDek(kek, C.hexToBytes(caseData.envelope.wrapped_dek));
       const messages = [];
       let report = null;
@@ -97,10 +141,16 @@ window.VeilReporter = (() => {
         }
         messages.push({ ...m, _plaintext: plaintext, _parsed: parsed });
       }
-      return { ok: true, dek, messages, report };
+      return { ok: true, dek, messages, report, proof };
     } catch (_) {
       return { ok: false, report: null, messages: [] };
     }
+  }
+
+  async function decryptCase(caseData, recoverySecret) {
+    const kek = await deriveKekFromSecret(recoverySecret);
+    if (!kek) return { ok: false, report: null, messages: [] };
+    return decryptCaseWithKek(caseData, kek);
   }
 
   function retentionLabel(createdAt, expiresAt) {
@@ -556,6 +606,8 @@ window.VeilReporter = (() => {
         const recovery = PQ.wordsToCode(codeWords);
         const caseKeys = await PQ.deriveCaseKeys(codeWords, await deploymentSalt());
         const kek = caseKeys.kek;
+        const proof = await C.deriveReporterProof(kek);
+        const recipientEnvelopes = await buildRecipientEnvelopes(dek);
         const wrappedDek = await C.wrapDek(kek, dek);
         const rep = await C.encryptObject(dek, "report", reportObjectId, C.toBytes(reportPlain));
 
@@ -576,8 +628,11 @@ window.VeilReporter = (() => {
         fd.append("ttl_days", String(ttl));
         fd.append("burn_after_read", wizardState.burnOnRead ? "true" : "false");
         if (wizardState.type) fd.append("category", wizardState.type);
+        fd.append("reporter_proof", proof);
+        if (recipientEnvelopes.length) fd.append("recipient_envelopes", JSON.stringify(recipientEnvelopes));
 
         const res = await apiFetch("/api/v1/reporter/cases", { method: "POST", body: fd });
+        memoryReporter = { case_id: res.case_id, recovery, proof };
 
         /* The case now exists on the vault. From here a failure must not discard it —
            report which attachments didn't make it and let the reporter retry those. */
@@ -606,7 +661,7 @@ window.VeilReporter = (() => {
         }
 
         allDone();
-        storeReporter(res.case_id, recovery);
+        storeReporter(res.case_id, recovery, proof);
         storeCaseId(res.case_id);
         renderCaseCreated(mount, res, { recovery, failedFiles });
       } catch (e) {
@@ -827,16 +882,29 @@ window.VeilReporter = (() => {
 
       const unlockLive = async () => {
         try {
-          const data = await apiFetch("/api/v1/reporter/cases/" + encodeURIComponent(id));
+          /* Derive the access proof locally first: the vault now refuses
+             case data to callers that cannot prove they hold the case code. */
+          const kek = await deriveKekFromSecret(secret);
+          if (!kek) return { ok: false, reason: "wrong-secret" };
+          const proof = await C.deriveReporterProof(kek);
+          let data;
+          try {
+            data = await apiFetch("/api/v1/reporter/cases/" + encodeURIComponent(id), {
+              headers: { "X-Reporter-Proof": proof },
+            });
+          } catch (e) {
+            if (e.status === 403) return { ok: false, reason: "wrong-secret" };
+            throw e;
+          }
           if (!data.envelope || !data.envelope.wrapped_dek) {
             return { ok: false, reason: "no-envelope" };
           }
-          const dek = await decryptCase(data, secret);
+          const dek = await decryptCaseWithKek(data, kek);
           if (!dek.ok || !dek.dek) {
             return { ok: false, reason: "wrong-secret" };
           }
           storeCaseId(id);
-          storeReporter(id, secret);
+          storeReporter(id, secret, proof);
           window.location.hash = "#/case";
           return { ok: true };
         } catch (e) {
@@ -1033,6 +1101,7 @@ window.VeilReporter = (() => {
       if (!mount.isConnected || !mount.querySelector("#case-id")) return;
       const secret = (reporter && reporter.recovery) || "";
       const dec = await decryptCase(data, secret);
+      if (reporter && dec.proof) reporter.proof = dec.proof;
       data._dek = dec.ok ? dec.dek : null;
       data._decrypted = dec.ok;
       data._report = dec.report;

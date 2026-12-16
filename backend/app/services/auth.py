@@ -231,23 +231,43 @@ async def consume_webauthn_challenge(
     purpose: str,
     investigator_id: str | None = None,
 ) -> bytes | None:
-    """Take a challenge out of the store. Returns it only when the row
-    exists, matches the purpose (and investigator, when given), and has
-    not expired. The row is deleted either way: one attempt per challenge."""
+    """Take a challenge out of the store in one atomic step.
+
+    Returns it only when the row exists, matches the purpose and owner, and
+    has not expired. The matching row is deleted, so a challenge is single
+    use. A wrong guess or an expired row does not delete anything else.
+    """
     pool = await get_pool()
     async with pool.acquire() as conn:
-        row = await conn.fetchrow(
-            "SELECT investigator_id, purpose, expires_at FROM webauthn_challenges WHERE challenge = $1",
-            challenge,
-        )
+        if investigator_id is None:
+            row = await conn.fetchrow(
+                """
+                DELETE FROM webauthn_challenges
+                WHERE challenge = $1 AND purpose = $2 AND expires_at > now()
+                  AND investigator_id IS NULL
+                RETURNING challenge
+                """,
+                challenge,
+                purpose,
+            )
+        else:
+            try:
+                row = await conn.fetchrow(
+                    """
+                    DELETE FROM webauthn_challenges
+                    WHERE challenge = $1 AND purpose = $2 AND expires_at > now()
+                      AND investigator_id = $3::uuid
+                    RETURNING challenge
+                    """,
+                    challenge,
+                    purpose,
+                    investigator_id,
+                )
+            except asyncpg.DataError:
+                return None
         if row is None:
             return None
-        await conn.execute("DELETE FROM webauthn_challenges WHERE challenge = $1", challenge)
-        if row["purpose"] != purpose or row["expires_at"] < datetime.now(UTC):
-            return None
-        if investigator_id is not None and str(row["investigator_id"]) != investigator_id:
-            return None
-        return challenge
+        return bytes(row["challenge"])
 
 
 async def list_webauthn_credentials(investigator_id: str) -> list[dict]:

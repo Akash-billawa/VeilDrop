@@ -997,13 +997,13 @@ window.VeilInvestigator = (() => {
           <span class="icon">${U.icon("lock")}</span>
           <div class="alert-body">
             <span class="alert-title">Unlock conversation</span>
-            <span>Enter the reporter's case code (or old recovery secret) to decrypt messages in your browser. The vault never sees plaintext.</span>
+            <span>Enter your password to open your recipient envelope. If this case uses the reporter's case code instead, enter that code. Decryption happens in your browser; the vault never sees plaintext.</span>
           </div>
         </div>
         <div class="field" style="margin-bottom:var(--sp-5)">
-          <label for="inv-recovery">Recovery secret</label>
+          <label for="inv-recovery">Your password or the reporter's case code</label>
           <div class="secret-input">
-            <input class="input mono" id="inv-recovery" type="password" placeholder="Enter the reporter's recovery secret (64 hex chars)" autocomplete="off" spellcheck="false" />
+            <input class="input mono" id="inv-recovery" type="password" placeholder="Your password, or the reporter's case code" autocomplete="off" spellcheck="false" />
             <button class="btn-icon" type="button" data-secret-toggle="inv-recovery" aria-label="Show recovery secret">${U.icon("eye")}</button>
           </div>
           <button class="btn btn-primary" id="inv-unlock" style="margin-top:var(--sp-2)">${U.icon("lock")} Decrypt conversation</button>
@@ -1049,20 +1049,58 @@ window.VeilInvestigator = (() => {
 
       unlockBtn.addEventListener("click", async () => {
         const secret = recoveryInput.value.trim();
-        if (!secret) { U.toast("Enter the reporter's case code or recovery secret.", "error"); return; }
+        if (!secret) { U.toast("Enter your password or the reporter's case code.", "error"); return; }
         try {
-          let kek;
           const PQ = window.VeilPQ;
-          const words = PQ ? PQ.parseCode(secret) : null;
-          if (words) {
-            const cfg = await apiFetch("/api/v1/config").catch(() => ({}));
-            kek = (await PQ.deriveCaseKeys(words, (cfg && cfg.case_code_salt) || "")).kek;
-          } else {
-            let secretBytes;
-            try { secretBytes = C.hexToBytes(secret.toLowerCase()); } catch (_) { U.toast("That is not a 7-word case code or a 64-hex secret.", "error"); return; }
-            kek = await C.deriveKek(secretBytes);
+          let unlocked = null;
+          /* 1) Preferred path: open the investigator's own recipient envelope
+                with the password (wrapped private seeds stored server-side as
+                ciphertext). The server never sees the password or the seeds. */
+          if (PQ && String((data.envelope && data.envelope.algorithm) || "").startsWith("hybrid-")) {
+            try {
+              const cfg = await apiFetch("/api/v1/config").catch(() => ({}));
+              const kr = await apiFetch("/api/v1/investigator/keys/recipient");
+              const key = kr && kr.key;
+              if (key && kr.root_public_key) {
+                const kemPub = C.hexToBytes(key.mlkem_public_key);
+                const dsaPub = C.hexToBytes(key.mldsa_public_key);
+                const xPub = C.hexToBytes(key.x25519_public_key);
+                const sig = C.hexToBytes(key.root_signature);
+                const rootPub = C.hexToBytes(kr.root_public_key);
+                if (PQ.verifyRecipientKey(rootPub, sig, key.investigator_id, kemPub, dsaPub, xPub)) {
+                  const wrapKey = await PQ.deriveSecretWrapKey(secret, (cfg && cfg.case_code_salt) || "", key.investigator_id);
+                  const wblob = C.hexToBytes(key.wrapped_private_key);
+                  const wNonce = wblob.slice(0, 12);
+                  const wTag = wblob.slice(wblob.length - 16);
+                  const wCt = wblob.slice(12, wblob.length - 16);
+                  const seedsPlain = await C.aesGcmDecrypt(wrapKey, wCt, wNonce, wTag, C.toBytes("veildrop-recipient-seeds|v1"));
+                  const seeds = PQ.unpackPrivateSeeds(seedsPlain);
+                  const kem = PQ.mlKemKeygen(seeds.kemSeed);
+                  const blob = C.hexToBytes(data.envelope.wrapped_dek);
+                  const xCt = blob.slice(0, 32);
+                  const kemCt = blob.slice(32, 32 + 1088);
+                  const wrappedDek = blob.slice(32 + 1088);
+                  const shared = PQ.hybridDecapsulate(kemCt, xCt, kem.secretKey, seeds.xSeed);
+                  unlocked = await C.unwrapDek(shared, wrappedDek);
+                }
+              }
+            } catch (_) { unlocked = null; }
           }
-          dek = await C.unwrapDek(kek, C.hexToBytes(data.envelope.wrapped_dek));
+          /* 2) Fallback for cases sealed to the reporter's case code. */
+          if (!unlocked) {
+            let kek;
+            const words = PQ ? PQ.parseCode(secret) : null;
+            if (words) {
+              const cfg = await apiFetch("/api/v1/config").catch(() => ({}));
+              kek = (await PQ.deriveCaseKeys(words, (cfg && cfg.case_code_salt) || "")).kek;
+            } else {
+              let secretBytes;
+              try { secretBytes = C.hexToBytes(secret.toLowerCase()); } catch (_) { U.toast("That is not your password, a 7-word case code, or a 64-hex secret.", "error"); return; }
+              kek = await C.deriveKek(secretBytes);
+            }
+            unlocked = await C.unwrapDek(kek, C.hexToBytes(data.envelope.wrapped_dek));
+          }
+          dek = unlocked;
           data._dek = dek;
           for (const m of messages) {
             if (!m.aad || m._plaintext) continue;

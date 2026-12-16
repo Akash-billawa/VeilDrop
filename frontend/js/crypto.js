@@ -112,6 +112,13 @@
     return hkdf(recoverySecretBytes, toBytes(KEK_INFO), 32, ZERO_SALT);
   }
 
+  /* Deterministic proof the reporter sends to the server on every case-scoped
+     request. Derived from the KEK, so it reveals nothing about the case code and
+     the server stores only its hash. */
+  function deriveReporterProof(kekBytes) {
+    return hkdf(kekBytes, toBytes("veildrop-reporter-proof|v1"), 32, ZERO_SALT).then(bytesToHex);
+  }
+
   function wrapDek(kekBytes, dekBytes) {
     return aesGcmEncrypt(kekBytes, dekBytes).then(function (r) {
       var wrapped = new Uint8Array(r.nonce.length + r.ciphertext.length + r.tag.length);
@@ -298,6 +305,7 @@
     aesGcmEncrypt: aesGcmEncrypt,
     aesGcmDecrypt: aesGcmDecrypt,
     deriveKek: deriveKek,
+    deriveReporterProof: deriveReporterProof,
     wrapDek: wrapDek,
     unwrapDek: unwrapDek,
     deriveObjectKey: deriveObjectKey,

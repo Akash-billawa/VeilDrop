@@ -96,6 +96,13 @@ class Settings:
     # stays available as the recovery path.
     webauthn_rp_id: str = field(default_factory=lambda: os.getenv("VEILDROP_WEBAUTHN_RP_ID", "localhost"))
     webauthn_rp_name: str = field(default_factory=lambda: os.getenv("VEILDROP_WEBAUTHN_RP_NAME", "VeilDrop"))
+    # Exact browser origins allowed to complete passkey ceremonies. When empty
+    # the app derives them from the RP ID only: https://<rp_id> in production,
+    # localhost/127.0.0.1 on the configured port for local development. It never
+    # reads the request Host header.
+    webauthn_origins: list[str] = field(
+        default_factory=lambda: _parse_origins(os.getenv("VEILDROP_WEBAUTHN_ORIGINS", ""))
+    )
 
     # Hybrid post-quantum envelope (ML-KEM-768 + X25519) is v2 and the default
     # for new server-side envelopes. v1 stays readable for stored data.

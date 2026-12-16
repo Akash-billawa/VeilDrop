@@ -68,7 +68,10 @@ async def consume_burn(message_id: str, case_id: str | None = None) -> dict | No
         if not row:
             return None
         await conn.execute(
-            "UPDATE encrypted_messages SET consumed_at = now() WHERE message_id = $1",
+            "UPDATE encrypted_messages "
+            "SET consumed_at = now(), ciphertext = ''::BYTEA, nonce = ''::BYTEA, "
+            "    tag = ''::BYTEA, aad = ''::BYTEA "
+            "WHERE message_id = $1",
             message_id,
         )
         return {

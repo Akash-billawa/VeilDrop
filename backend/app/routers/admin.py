@@ -10,6 +10,7 @@ from ..services import auth as auth_svc
 from ..services import case as case_svc
 from ..services import envelope as env_svc
 from ..services.audit import record as audit
+from ..services.bootstrap import validate_admin_password
 from .investigator import require_role
 
 logger = logging.getLogger(__name__)
@@ -29,7 +30,7 @@ PERMISSIONS = ("read", "write", "admin")  # matches case_assignments CHECK const
 # proxy logs, and browser history. Passwords and key material must not.
 class CreateInvestigatorRequest(BaseModel):
     username: str = Field(min_length=1, max_length=128)
-    password: str = Field(min_length=12, max_length=1024)
+    password: str = Field(min_length=16, max_length=1024)
     role: str = "investigator"
     display_name: str | None = Field(default=None, max_length=256)
 
@@ -79,6 +80,10 @@ async def create_investigator(req: CreateInvestigatorRequest, session: AdminDep)
     if req.role not in ROLES:
         raise HTTPException(status_code=422, detail="Unknown role")
     try:
+        validate_admin_password(req.password)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
+    try:
         result = await auth_svc.create_investigator(
             username=req.username,
             password=req.password,
@@ -106,24 +111,11 @@ async def assign_case(req: AssignCaseRequest, session: SeniorDep):
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
 
-    reporter_env = await env_svc.get_for_recipient(req.case_id, f"reporter-{req.case_id}")
-    if reporter_env:
-        existing = await env_svc.get_for_recipient(req.case_id, req.investigator_id)
-        if not existing:
-            await env_svc.create_investigator_envelope(
-                req.case_id,
-                req.investigator_id,
-                bytes(reporter_env["wrapped_dek"]),
-                reporter_env["algorithm"],
-            )
-            await audit(
-                "envelope_assigned",
-                severity="info",
-                case_id=req.case_id,
-                investigator_id=req.investigator_id,
-                details={"source": "auto_copy_from_reporter"},
-            )
-
+    # Assignment does not copy the reporter's wrapped key. Investigator
+    # envelopes are sealed to the investigator's own recipient public key by
+    # the reporter at submission time (or added explicitly through
+    # POST /api/v1/admin/envelopes). The server cannot rewrap a key it never
+    # sees.
     return result
 
 

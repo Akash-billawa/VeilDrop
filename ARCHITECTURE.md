@@ -284,20 +284,23 @@ def derive_message_key(case_dek, object_id, purpose, crypto_version=1):
 ### Key Generation (Investigator Client)
 
 ```python
-sk, pk = HPKE.generate_key_pair()  # X25519
-# Store private key in browser (non-extractable CryptoKey)
-# Upload public key to server
+sk, pk = generate_recipient_keypair()  # ML-KEM-768 + X25519 + ML-DSA-65
+# Private seeds are encrypted with a password-derived key, then stored as
+# ciphertext (wrapped_private_key). Public keys are signed by the org root.
 ```
 
-### Envelope Creation (Server)
+### Envelope Creation (Reporter Browser)
+
+The server never holds the case DEK and cannot rewrap it. At submission the
+reporter browser fetches the active recipient public keys, verifies the org
+root signature on each key, and seals the DEK to each key with hybrid
+ML-KEM-768 + X25519. The wrapped copies are stored in `case_envelopes`.
+Assignment does not copy the reporter's wrapped key.
 
 ```python
-envelope = HPKE.Seal(
-    pkR=investigator_public_key,
-    info=b"VeilDrop-Case-Envelope-v1|" + case_id,
-    pt=case_dek
-)
-# Store envelope in case_envelopes table
+shared = HybridEncap(pkR=investigator_public_key)  # ML-KEM-768 + X25519
+wrapped_dek = AES-GCM(shared, case_dek)            # stored per recipient
+# Stored in case_envelopes; server cannot open it
 ```
 
 ### Envelope Opening (Investigator Client)

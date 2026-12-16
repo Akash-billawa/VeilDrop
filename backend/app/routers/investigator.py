@@ -18,6 +18,7 @@ from webauthn.helpers.structs import (
 )
 
 from ..config import get_settings
+from ..database import set_db_context
 from ..middleware.rate_limit import rate_limit
 from ..services import audit as audit_svc
 from ..services import auth as auth_svc
@@ -33,7 +34,13 @@ SESSION_COOKIE = "veildrop_session"
 
 
 def _request_is_https(request: Request) -> bool:
-    return request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").lower() == "https"
+    if request.url.scheme == "https":
+        return True
+    # Only trust the proxy header when the deployment says a proxy is present.
+    return bool(
+        get_settings().trust_proxy
+        and request.headers.get("x-forwarded-proto", "").lower() == "https"
+    )
 
 
 def _set_session_cookie(response: Response, request: Request, token: str) -> None:
@@ -82,6 +89,7 @@ async def require_session(request: Request, authorization: str = Header(None)) -
     session = await auth_svc.validate_session(token)
     if not session:
         raise HTTPException(status_code=401, detail="Session expired or invalid")
+    set_db_context(session["investigator_id"], session["role"])
     return session
 
 
@@ -148,13 +156,26 @@ class PasskeyCredentialRequest(BaseModel):
     credential: dict[str, Any]
 
 
-def _expected_origins(request: Request) -> list[str]:
-    rp_id = get_settings().webauthn_rp_id
-    origins = [str(request.base_url).rstrip("/")]
-    for origin in (f"https://{rp_id}", f"http://{rp_id}"):
-        if origin not in origins:
-            origins.append(origin)
-    return origins
+def _expected_origins(request: Request | None = None) -> list[str]:
+    """Allowed WebAuthn origins, from configuration only.
+
+    The request Host header is never used: a caller could set it to any value.
+    Production deployments allow https://<rp_id>; local development allows
+    localhost/127.0.0.1 on the configured port. VEILDROP_WEBAUTHN_ORIGINS can
+    list exact origins explicitly.
+    """
+    s = get_settings()
+    if s.webauthn_origins:
+        return list(s.webauthn_origins)
+    rp_id = s.webauthn_rp_id
+    if rp_id in ("localhost", "127.0.0.1"):
+        return [
+            f"http://localhost:{s.port}",
+            f"http://127.0.0.1:{s.port}",
+            f"https://localhost:{s.port}",
+            f"https://127.0.0.1:{s.port}",
+        ]
+    return [f"https://{rp_id}"]
 
 
 def _options_json(options) -> dict:
@@ -425,6 +446,8 @@ async def get_case(case_id: str, session: SessionDep):
     case = await case_svc.get_case(case_id)
     if not case:
         raise HTTPException(status_code=404, detail="Case not found")
+    if case["status"] in ("closed", "expired"):
+        raise HTTPException(status_code=410, detail=f"Case is {case['status']}")
 
     envelope = await env_svc.get_for_recipient(case_id, session["investigator_id"])
     if not envelope and session["role"] == "security_admin":
@@ -485,6 +508,12 @@ async def download_evidence(
     perm = await case_svc.check_access(case_id, session["investigator_id"])
     if not perm and session["role"] != "security_admin":
         raise HTTPException(status_code=403, detail="Access denied")
+
+    case = await case_svc.get_case(case_id)
+    if not case:
+        raise HTTPException(status_code=404, detail="Case not found")
+    if case["status"] in ("closed", "expired"):
+        raise HTTPException(status_code=410, detail=f"Case is {case['status']}")
 
     evidence_list = await ev_svc.list_for_case(case_id)
     target = next((e for e in evidence_list if str(e["evidence_id"]) == evidence_id), None)
@@ -558,7 +587,9 @@ async def send_message(
         raise HTTPException(status_code=403, detail="Read-only access on this case")
 
     case = await case_svc.get_case(case_id)
-    if case and case["status"] in ("closed", "expired"):
+    if not case:
+        raise HTTPException(status_code=404, detail="Case not found")
+    if case["status"] in ("closed", "expired"):
         raise HTTPException(status_code=410, detail=f"Case is {case['status']}")
 
     try:
@@ -575,6 +606,9 @@ async def send_message(
             ad = bytes.fromhex(aad) if aad else b""
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"Invalid envelope: {e}") from None
+
+    if len(ct) > 1_048_576:
+        raise HTTPException(status_code=413, detail="Message payload exceeds maximum size")
 
     result = await msg_svc.store(
         case_id=case_id,
@@ -598,6 +632,14 @@ async def consume_burn(
     perm = await case_svc.check_access(case_id, session["investigator_id"])
     if not perm and session["role"] != "security_admin":
         raise HTTPException(status_code=403, detail="Case not assigned")
+    if perm and perm not in ("write", "admin"):
+        raise HTTPException(status_code=403, detail="Read-only access on this case")
+
+    case = await case_svc.get_case(case_id)
+    if not case:
+        raise HTTPException(status_code=404, detail="Case not found")
+    if case["status"] in ("closed", "expired"):
+        raise HTTPException(status_code=410, detail=f"Case is {case['status']}")
 
     result = await msg_svc.consume_burn(message_id, case_id)
     if not result:
