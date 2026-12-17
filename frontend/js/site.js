@@ -27,9 +27,9 @@
   function contactButton(subject) {
     const email = contactEmail();
     if (!email) {
-      return `<p class="form-note">No contact address is set for this deployment. Use the <a href="#/submit">encrypted report form</a> for anything sensitive.</p>`;
+      return html`<p class="form-note">No contact address is set for this deployment. Use the <a href="#/submit">encrypted report form</a> for anything sensitive.</p>`;
     }
-    return `<a class="btn btn-ghost" href="mailto:${U.esc(email)}?subject=${encodeURIComponent(subject)}">${U.icon("arrow")} ${U.esc(email)}</a>`;
+    return html`<a class="btn btn-secondary" href="mailto:${email}?subject=${encodeURIComponent(subject)}">${icon("arrow")} ${email}</a>`;
   }
 
   /* ---------------- shared shell ---------------- */
@@ -159,13 +159,11 @@
       });
     });
 
-    mount.querySelectorAll("[data-faq-q]").forEach((btn) => btn.addEventListener("click", () => {
-      const item = btn.closest(".faq-item");
-      const open = item.classList.toggle("open");
-      const panel = item.querySelector(".faq-a");
-      btn.setAttribute("aria-expanded", String(open));
-      btn.setAttribute("aria-label", open ? "Collapse answer" : "Show answer");
-      if (panel) panel.setAttribute("aria-hidden", open ? "false" : "true");
+    mount.querySelectorAll(".pub-faq-q").forEach((btn) => btn.addEventListener("click", () => {
+      const open = btn.getAttribute("aria-expanded") === "true";
+      const panel = document.getElementById(btn.getAttribute("aria-controls"));
+      btn.setAttribute("aria-expanded", String(!open));
+      if (panel) panel.hidden = open;
     }));
 
     bindNavEscape();
@@ -229,46 +227,19 @@
     });
   }
 
-  function initAccordionList(list) {
-    if (!list || list.dataset.faqReady) return;
-    list.dataset.faqReady = "1";
-    const btns = Array.from(list.querySelectorAll(".faq-q"));
-    btns.forEach((b, i) => { b.tabIndex = i === 0 ? 0 : -1; });
-    list.addEventListener("keydown", (e) => {
-      const cur = Array.from(list.querySelectorAll(".faq-q"));
-      const idx = cur.indexOf(document.activeElement);
-      if (idx === -1) return;
-      let next = null;
-      if (e.key === "ArrowDown") next = cur[(idx + 1) % cur.length];
-      else if (e.key === "ArrowUp") next = cur[(idx - 1 + cur.length) % cur.length];
-      else if (e.key === "Home") next = cur[0];
-      else if (e.key === "End") next = cur[cur.length - 1];
-      if (next) {
-        e.preventDefault();
-        cur.forEach((b) => { b.tabIndex = b === next ? 0 : -1; });
-        next.focus();
-      }
-    });
-  }
-
   function initFaqTabs(root) {
-    const tabsWrap = root.querySelector(".faq-tabs");
+    const tabsWrap = root.querySelector("[data-faq-tabs]");
     if (!tabsWrap) return;
-    const tabs = Array.from(tabsWrap.querySelectorAll(".faq-tab"));
-    const panels = Array.from(root.querySelectorAll(".faq-panel"));
-    if (!tabs.length || !panels.length) return;
+    const tabs = Array.from(tabsWrap.querySelectorAll('[role="tab"]'));
+    if (!tabs.length) return;
 
     const select = (tab) => {
       tabs.forEach((t) => {
         const on = t === tab;
         t.setAttribute("aria-selected", on ? "true" : "false");
         t.tabIndex = on ? 0 : -1;
-      });
-      panels.forEach((p) => {
-        const on = p.id === tab.getAttribute("aria-controls");
-        p.classList.toggle("active", on);
-        p.setAttribute("aria-hidden", on ? "false" : "true");
-        if (on) initAccordionList(p.querySelector(".faq-list"));
+        const panel = document.getElementById(t.getAttribute("aria-controls"));
+        if (panel) panel.hidden = !on;
       });
     };
 
@@ -351,107 +322,85 @@
     els.forEach((el) => io.observe(el));
   }
 
-  /* ---------------- shared sections ---------------- */
+  /* ---------------- shared public-page sections ---------------- */
 
-  function sectionHead(kicker, title, sub) {
-    return `
-      <div class="section-head" data-reveal>
-        ${kicker ? `<span class="kicker">${kicker}</span>` : ""}
-        <h2>${title}</h2>
-        ${sub ? `<p>${sub}</p>` : ""}
+  function pubHead(kicker, title, sub, id) {
+    return html`
+      <div class="section-head pub-head" data-reveal>
+        <span class="kicker">${kicker}</span>
+        <h2 id="${id}">${title}</h2>
+        <p>${sub}</p>
       </div>`;
   }
 
-  function featuresGrid(items) {
-    return `
-      <div class="grid g3">
-        ${items.map((f, i) => `
-          <div class="card card-pad feature-card" data-reveal data-delay="${(i % 3) * 70}">
-            <span class="feature-icon">${U.icon(f.icon)}</span>
+  function heroActions(primaryHref, primaryLabel, secondaryHref, secondaryLabel) {
+    return html`
+      <div class="pub-hero-actions" data-reveal>
+        <a class="btn btn-primary btn-lg" href="${primaryHref}">${primaryLabel}</a>
+        <a class="btn btn-secondary btn-lg" href="${secondaryHref}">${secondaryLabel}</a>
+      </div>`;
+  }
+
+  function pubHero(kicker, title, sub, extra) {
+    return html`
+      <section class="page-hero pub-hero" aria-labelledby="pub-hero-title">
+        <div class="container">
+          <span class="kicker" data-reveal>${kicker}</span>
+          <h1 id="pub-hero-title" data-reveal>${title}</h1>
+          <p data-reveal>${sub}</p>
+          ${extra || ""}
+        </div>
+      </section>`;
+  }
+
+  function featureCards(items, cols = 3) {
+    return html`
+      <div class="grid g${cols}">
+        ${items.map((f, i) => html`
+          <article class="card card-pad feature-card" data-reveal data-delay="${(i % cols) * 70}">
+            <span class="feature-icon">${icon(f.icon)}</span>
             <h3>${f.title}</h3>
             <p>${f.text}</p>
-          </div>`).join("")}
+          </article>`)}
       </div>`;
   }
 
-  function technologySection() {
-    const items = [
-      { icon: "lock", title: "AES-256-GCM", text: "Authenticated symmetric encryption for every report, message, and evidence blob." },
-      { icon: "key", title: "HKDF-SHA-256", text: "Key derivation from your case code produces an encryption key that never leaves your device." },
-      { icon: "shield", title: "Hybrid envelope · HPKE", text: "The case envelope wraps the data key with X25519 + ML-KEM-768 (hybrid post-quantum HPKE), so only the intended recipient can unwrap it." },
-      { icon: "check", title: "Hybrid signatures", text: "Receipts and audit events carry Ed25519 + ML-DSA-65 signatures, giving you tamper-evidence you can verify — including against a quantum adversary." },
-      { icon: "fingerprint", title: "Zero-knowledge storage", text: "The vault stores sealed bytes, sizes, and metadata — never plaintext or decryption keys." },
-      { icon: "file", title: "Content addressing", text: "Evidence is stored by its hash, making integrity checks cheap and detection of tampering easy." },
-    ];
-    return `
-      <section class="section" id="technology">
-        <div class="container">
-          ${sectionHead("Technology", "Primitives you can verify", "Standard, audited cryptographic building blocks — no roll-your-own crypto.")}
-          ${featuresGrid(items)}
+  function pubNote(iconName, title, body) {
+    return html`
+      <div class="pub-note" data-reveal>
+        <span class="pub-note-icon">${icon(iconName)}</span>
+        <div class="pub-note-body">
+          <h3>${title}</h3>
+          <p>${body}</p>
         </div>
-      </section>`;
+      </div>`;
   }
 
-  function privacySection() {
-    return `
-      <section class="section section-tinted" id="privacy">
-        <div class="container">
-          ${sectionHead("Privacy", "Designed so there is less to trust", "I minimize what the system can know, so you don't have to trust my word for it.")}
-          <div class="privacy-grid">
-            <div class="card card-pad" data-reveal>
-              <h3>${U.icon("eyeOff")} What I never see</h3>
-              <ul class="privacy-list">
-                <li>Your report's plaintext</li>
-                <li>Your identity or contact details</li>
-                <li>Your decryption keys</li>
-                <li>File contents before encryption</li>
-              </ul>
-            </div>
-            <div class="card card-pad" data-reveal data-delay="80">
-              <h3>${U.icon("file")} What the vault stores</h3>
-              <ul class="privacy-list">
-                <li>Encrypted reports, messages, and evidence</li>
-                <li>Sizes, timestamps, and status metadata</li>
-                <li>A wrapped key that only your secret can unwrap</li>
-                <li>Signed receipt and audit records</li>
-              </ul>
-            </div>
-            <div class="card card-pad" data-reveal data-delay="160">
-              <h3>${U.icon("info")} Honest limits</h3>
-              <ul class="privacy-list">
-                <li>Your network metadata (IP, timing) is visible to the hosting provider</li>
-                <li>Encryption protects content, not traffic patterns</li>
-                <li>For maximum anonymity, use a VPN or Tor when reporting</li>
-              </ul>
-            </div>
-          </div>
-        </div>
-      </section>`;
+  function auditStatusCard() {
+    return html`
+      <aside class="card card-pad audit-card" data-reveal aria-labelledby="pub-audit-title">
+        <h3 id="pub-audit-title">Audit status today</h3>
+        <span class="badge badge-warning"><span class="dot"></span> Not independently audited yet</span>
+        <dl class="audit-list">
+          <div><dt>Open source</dt><dd>Code and test vectors live in the repository.</dd></div>
+          <div><dt>Automated checks</dt><dd>Unit, end-to-end, and accessibility tests run in CI.</dd></div>
+          <div><dt>Independent audit</dt><dd>Not completed yet.</dd></div>
+        </dl>
+      </aside>`;
   }
 
-  function ctaSection() {
-    return `
-      <section class="section">
+  function pubCta() {
+    return html`
+      <section class="pub-cta-wrap">
         <div class="container">
           <div class="cta card card-pad" data-reveal>
             <h2>Ready when you are.</h2>
             <p>Everything happens in your browser. No sign-up. No trail back to you.</p>
             <div class="cta-actions">
-              <a class="btn btn-primary btn-lg" href="#/submit">Start a confidential report</a>
-              <a class="btn btn-ghost btn-lg" href="#/faq">Read the FAQ</a>
+              <a class="btn btn-primary btn-lg" href="#/submit">Submit a confidential report</a>
+              <a class="btn btn-secondary btn-lg" href="#/access">Access existing case</a>
             </div>
           </div>
-        </div>
-      </section>`;
-  }
-
-  function pageHero(kicker, title, sub) {
-    return `
-      <section class="page-hero">
-        <div class="container">
-          <span class="kicker" data-reveal>${kicker}</span>
-          <h1 data-reveal>${title}</h1>
-          <p data-reveal>${sub}</p>
         </div>
       </section>`;
   }
@@ -819,71 +768,91 @@
   }
 
   function renderAbout(mount) {
-    mount.innerHTML = shellHTML(`
-      ${pageHero("About VeilDrop", "Confidential reporting, without the trust tax.", "I built this so that people can speak up about problems without putting a target on their backs — and so the people who receive those reports can act with verifiable integrity.")}
-      <section class="section section-tinted">
-        <div class="container">
-          ${sectionHead("Mission", "Why VeilDrop exists", "Most reporting channels ask you to trust the middleman. I built one where you don't have to.")}
-          <div class="about-copy" data-reveal>
-            <p>Whistleblowing channels often fail because they collect too much data — identities, accounts, and unencrypted messages — creating a single point of failure that can leak, be subpoenaed, or be misused.</p>
-            <p>VeilDrop inverts this model. Encryption happens in your browser before anything is transmitted. The service stores only ciphertext and never records your identity. A case lives for exactly as long as you choose and burns-on-read when you need it to.</p>
-            <p>The result is a channel where a reporter's safety doesn't depend on the operator's goodwill, and where the people triaging reports can prove — cryptographically — that the materials they hold are exactly what was submitted.</p>
+    const steps = [
+      { n: "01", icon: "edit", title: "Your browser encrypts", text: "Web Crypto derives keys and seals content with standard primitives before anything is uploaded." },
+      { n: "02", icon: "lock", title: "The vault stores sealed bytes", text: "Encrypted reports, files, and envelopes are content-addressed and kept for the period you chose." },
+      { n: "03", icon: "key", title: "Recipients unwrap locally", text: "Reporters and investigators decrypt only on their own devices, with keys that never reached the server." },
+      { n: "04", icon: "check", title: "Everything is auditable", text: "Signed receipts and tamper-evident events let anyone check the trail end to end." },
+    ];
+    const principles = [
+      { icon: "lock", title: "Privacy by design", text: "If a feature can be built without collecting data, it is. Plaintext never touches the server." },
+      { icon: "check", title: "Verifiable security", text: "Standard primitives, signed receipts, and an audit log you can check — not promises." },
+      { icon: "users", title: "Accessible reporting", text: "No accounts, no onboarding, and no friction when someone needs to speak up." },
+      { icon: "clock", title: "Limits you can read", text: "Retention you choose, burn-on-read replies, and a plain list of what VeilDrop cannot protect." },
+    ];
+    mount.innerHTML = raw(shellHTML(html`
+      <div class="public-page about-page">
+        ${pubHero("About VeilDrop", "Confidential reporting, without the trust tax.", "VeilDrop lets people speak up without handing over their identity, and lets reviewers prove that the materials they hold match what was submitted.", heroActions("#/submit", "Submit a confidential report", "#/security", "Read the security page"))}
+        <section class="section section-tinted" aria-labelledby="about-why-title">
+          <div class="container">
+            ${pubHead("Mission", "Why VeilDrop exists", "Most reporting channels ask you to trust the middleman. VeilDrop is built so you do not have to.", "about-why-title")}
+            <div class="about-split">
+              <div class="about-copy" data-reveal>
+                <p>Reporting channels often fail because they collect too much: identities, accounts, and unencrypted messages. That creates one point of failure that can leak, be subpoenaed, or be misused.</p>
+                <p>VeilDrop turns that around. Encryption happens in your browser before anything is sent. The service stores only ciphertext and never records your identity. A case lasts only as long as you choose.</p>
+                <p>The result is a channel where a reporter's safety does not depend on the operator's goodwill, and where reviewers can check that the materials they hold are exactly what was submitted.</p>
+              </div>
+              <aside class="card card-pad about-aside" data-reveal aria-labelledby="about-core-title">
+                <h3 id="about-core-title">The core idea</h3>
+                <ul class="limits-list">
+                  <li>Encrypt on the device before anything is uploaded.</li>
+                  <li>Keep reporter accounts and identity data out of the system.</li>
+                  <li>Let reviewers check sealed bytes and signed receipts.</li>
+                </ul>
+              </aside>
+            </div>
           </div>
-        </div>
-      </section>
-      <section class="section">
-        <div class="container">
-          ${sectionHead("By the numbers", "Structural guarantees", "Metrics that stem from my architecture, rather than marketing.")}
-          <div class="grid g4">
-            <div class="card card-pad metric" data-reveal><span class="metric-value">100%</span><span class="metric-label">of content encrypted before upload</span></div>
-            <div class="card card-pad metric" data-reveal data-delay="60"><span class="metric-value">0</span><span class="metric-label">identities or accounts stored</span></div>
-            <div class="card card-pad metric" data-reveal data-delay="120"><span class="metric-value">1</span><span class="metric-label">case code you must protect</span></div>
-            <div class="card card-pad metric" data-reveal data-delay="180"><span class="metric-value">6</span><span class="metric-label">standard crypto primitives in the stack</span></div>
+        </section>
+        <section class="section" aria-labelledby="about-facts-title">
+          <div class="container">
+            ${pubHead("By the numbers", "Structural facts", "Numbers that come from the design, not from marketing.", "about-facts-title")}
+            <div class="pub-facts">
+              <div class="card card-pad metric" data-reveal><span class="metric-value">100%</span><span class="metric-label">of content encrypted in your browser before upload</span></div>
+              <div class="card card-pad metric" data-reveal data-delay="60"><span class="metric-value">0</span><span class="metric-label">reporter accounts or stored identities</span></div>
+              <div class="card card-pad metric" data-reveal data-delay="120"><span class="metric-value">1</span><span class="metric-label">case code you must keep safe</span></div>
+              <div class="card card-pad metric" data-reveal data-delay="180"><span class="metric-value">6</span><span class="metric-label">standard crypto primitives in the stack</span></div>
+            </div>
           </div>
-        </div>
-      </section>
-      <section class="section section-tinted">
-        <div class="container">
-          ${sectionHead("My story", "Fewer points of failure", "Most reporting channels fail by collecting too much. VeilDrop is built the other way around.")}
-          <div class="about-copy" data-reveal>
-            <p>I started with a simple observation: the security of a reporting channel usually depends on the goodwill of its operators. That represents a single point of failure, which is the one thing I decided to remove.</p>
-            <p>If reporters never hand over their identities, and encryption happens before anything leaves their devices, then a leak, a subpoena, or even a hostile takeover of the service reveals nothing about who spoke up or what they said.</p>
-            <p>Every decision since — signed receipts, retention control, burn-on-read, and no backdoors — follows from that principle. I would rather publish my threat model than hide behind marketing claims.</p>
+        </section>
+        <section class="section section-tinted" aria-labelledby="about-build-title">
+          <div class="container">
+            ${pubHead("How it is built", "Browser-first, server-minimal", "The heavy work happens where only you can see it.", "about-build-title")}
+            <ol class="flow-grid">
+              ${steps.map((step, i) => html`
+                <li class="flow-step" data-reveal data-delay="${i * 70}">
+                  <div class="flow-top">
+                    <span class="flow-num">${step.n}</span>
+                    <span class="flow-icon">${icon(step.icon)}</span>
+                  </div>
+                  <h3>${step.title}</h3>
+                  <p>${step.text}</p>
+                </li>`)}
+            </ol>
           </div>
-        </div>
-      </section>
-      <section class="section">
-        <div class="container">
-          ${sectionHead("Principles", "What I optimise for", "Four principles guide every design decision.")}
-          <div class="grid g4">
-            <div class="card card-pad feature-card" data-reveal><span class="feature-icon">${U.icon("lock")}</span><h3>Privacy by design</h3><p>If a feature can be built without collecting data, it is. Plaintext never touches the servers.</p></div>
-            <div class="card card-pad feature-card" data-reveal data-delay="60"><span class="feature-icon">${U.icon("check")}</span><h3>Verifiable security</h3><p>Standard primitives, signed receipts, and an audit log you can check — not promises.</p></div>
-            <div class="card card-pad feature-card" data-reveal data-delay="120"><span class="feature-icon">${U.icon("users")}</span><h3>Accessible reporting</h3><p>No accounts, no onboarding, and no friction at the exact moment someone needs courage.</p></div>
-            <div class="card card-pad feature-card" data-reveal data-delay="180"><span class="feature-icon">${U.icon("flame")}</span><h3>Disappear on demand</h3><p>Retention you choose, burn-on-read replies, and expiry that purges sealed materials.</p></div>
+        </section>
+        <section class="section" aria-labelledby="about-principles-title">
+          <div class="container">
+            ${pubHead("Principles", "What VeilDrop optimises for", "Four principles guide every design decision.", "about-principles-title")}
+            ${featureCards(principles, 4)}
           </div>
-        </div>
-      </section>
-      <section class="section">
-        <div class="container">
-          ${sectionHead("Creator", "The person behind VeilDrop", "This project was created entirely by Akash.")}
-          <div class="team-wrap">
-            <div class="card card-pad team-card team-card-single" data-reveal><span class="team-avatar">${U.icon("user")}</span><h3>Akash</h3><span class="team-role">Creator</span></div>
+        </section>
+        <section class="section section-tinted" aria-labelledby="about-creator-title">
+          <div class="container">
+            ${pubHead("Creator", "The person behind VeilDrop", "This project was created and is maintained by Akash.", "about-creator-title")}
+            <div class="about-creator-wrap">
+              <div class="card card-pad about-creator" data-reveal>
+                <span class="about-creator-icon">${icon("users")}</span>
+                <div>
+                  <h3>Akash</h3>
+                  <p>VeilDrop is designed and maintained by Akash. The threat model, source code, and tests are public, so anyone can check the claims.</p>
+                </div>
+              </div>
+            </div>
           </div>
-        </div>
-      </section>
-      <section class="section section-tinted">
-        <div class="container">
-          ${sectionHead("How it's built", "Browser-first, server-minimal", "The heavy lifting happens where only you can see it.")}
-          <div class="how-grid">
-            <div class="how-step" data-reveal><span class="how-num">1</span><h3>Your browser encrypts</h3><p>Web Crypto derives keys and seals content using standard primitives — no plugins, no uploads of plaintext.</p></div>
-            <div class="how-step" data-reveal data-delay="80"><span class="how-num">2</span><h3>The vault stores sealed bytes</h3><p>Encrypted reports, files, and envelopes are content-addressed and retained on your schedule.</p></div>
-            <div class="how-step" data-reveal data-delay="160"><span class="how-num">3</span><h3>Recipients unwrap locally</h3><p>Investigators and reporters decrypt only on their own devices, using keys that were never transmitted.</p></div>
-            <div class="how-step" data-reveal data-delay="240"><span class="how-num">4</span><h3>Everything is auditable</h3><p>Signed receipts and tamper-evident events let you verify the trail end-to-end.</p></div>
-          </div>
-        </div>
-      </section>
-      ${ctaSection()}
-    `, { active: "#/about" });
+        </section>
+        ${pubCta()}
+      </div>
+    `, { active: "#/about" }));
     bindShell(mount);
   }
 
@@ -896,106 +865,157 @@
       { icon: "fingerprint", title: "SHA-256", text: "Content addressing and integrity checks." },
       { icon: "flame", title: "Burn-on-read", text: "One-shot messages that expire after a single open." },
     ];
-    mount.innerHTML = shellHTML(`
-      ${pageHero("Security", "Zero-knowledge by construction.", "I publish exactly what the system does and does not protect, so you can decide how much to trust the system — or how little you need to.")}
-          <section class="section section-tinted">
-            <div class="container">
-              ${sectionHead("Threat model", "What VeilDrop defends against", "The system is designed so that a compromise of the service does not reveal your content.")}
-              <div class="grid g3">
-                <div class="card card-pad feature-card" data-reveal><span class="feature-icon">${U.icon("shield")}</span><h3>Server compromise</h3><p>An attacker who obtains the vault's database and disks gets ciphertext, sizes, and timestamps — nothing readable.</p></div>
-                <div class="card card-pad feature-card" data-reveal data-delay="70"><span class="feature-icon">${U.icon("users")}</span><h3>Insider access</h3><p>Operators never hold decryption keys. Recovery secrets exist only on the reporter's device.</p></div>
-                <div class="card card-pad feature-card" data-reveal data-delay="140"><span class="feature-icon">${U.icon("flame")}</span><h3>Retention after the fact</h3><p>Burn-on-read messages are removed from listings and consumed in a single atomic operation. Expired cases are purged.</p></div>
+    const threats = [
+      { icon: "shield", title: "Server compromise", text: "An attacker who obtains the vault's database and disks gets ciphertext, sizes, and timestamps — nothing readable." },
+      { icon: "users", title: "Insider access", text: "Operators never hold decryption keys. Recovery secrets exist only on the reporter's device." },
+      { icon: "flame", title: "Retention after the fact", text: "Burn-on-read messages are removed from listings and consumed in one atomic operation. Expired cases stop being served." },
+    ];
+    const hardening = [
+      { icon: "activity", title: "Tamper-evident audit log", text: "Every security event is hashed and signed. Any change to the log is detectable." },
+      { icon: "check", title: "Signed receipts", text: "Submissions return a hybrid-signed receipt (Ed25519 + ML-DSA-65) binding you to the exact ciphertext stored." },
+      { icon: "file", title: "Content-addressed evidence", text: "Files are stored by SHA-256 hash, so tampering or corruption is detectable." },
+      { icon: "lock", title: "Row-level access control", text: "Case records are scoped to assigned investigators. Unassigned access is denied at the database layer." },
+      { icon: "clock", title: "Auto-expiry sweep", text: "A scheduled job marks expired cases and revokes their envelopes, shrinking the attack surface over time." },
+      { icon: "flame", title: "Atomic burn", text: "Burn-on-read consumes under a row lock — concurrent attempts result in exactly one success." },
+    ];
+    mount.innerHTML = raw(shellHTML(html`
+      <div class="public-page security-page">
+        ${pubHero("Security", "Zero-knowledge by construction.", "What VeilDrop protects, how it protects it, and where the protection stops.", heroActions("#/submit", "Submit a confidential report", "#threat-model", "Read the threat model"))}
+        <section class="section section-tinted" id="threat-model" aria-labelledby="sec-threat-title">
+          <div class="container">
+            ${pubHead("Threat model", "What VeilDrop defends against", "The system is designed so that a compromise of the service does not reveal your content.", "sec-threat-title")}
+            ${featureCards(threats, 3)}
+            ${pubNote("info", "What encryption does not do", html`Client-side encryption protects <strong>content</strong>. Network metadata — your IP address, the timing and volume of traffic — stays visible to the hosting provider. Use a VPN or Tor for more anonymity. VeilDrop cannot hide the fact that someone connected.`)}
+          </div>
+        </section>
+        <section class="section" aria-labelledby="sec-stack-title">
+          <div class="container">
+            ${pubHead("Cryptographic stack", "Standard primitives, open code", "No custom algorithms. Each building block is a well-studied standard, and the code and test vectors live in the repository.", "sec-stack-title")}
+            ${featureCards(stack, 3)}
+            ${pubNote("key", "Key custody", "Your case code derives the key that wraps your case data key. The vault stores only the wrapped key. Without your code, the case cannot be recovered — including by VeilDrop staff. There is no backdoor and no reset.")}
+          </div>
+        </section>
+        <section class="section section-tinted" aria-labelledby="sec-harden-title">
+          <div class="container">
+            ${pubHead("Operational hardening", "Layers around the sealed core", "Defense in depth so the ciphertext stays safe and the trail stays honest.", "sec-harden-title")}
+            ${featureCards(hardening, 3)}
+          </div>
+        </section>
+        <section class="section" aria-labelledby="sec-check-title">
+          <div class="container">
+            ${pubHead("What you can check", "Trust from evidence, not quotes", "Anyone can check these sources. Read them before you trust a claim on this site.", "sec-check-title")}
+            <div class="trust-verify-grid">
+              <div class="trust-verify-copy" data-reveal>
+                <ul class="verify-list">
+                  <li><strong>Threat model.</strong> Encryption protects your content. If the vault's database or disks are exposed, an attacker gets ciphertext, file sizes, and timestamps — not your words or files. Operators never hold your case code.</li>
+                  <li><strong>Network limits.</strong> Your IP address and request timing are visible to the hosting provider. Use Tor or a trusted VPN if network-level identity matters to you.</li>
+                  <li><strong>Test vectors.</strong> The repository publishes cross-language test vectors for the cryptographic protocol, so the implementation can be checked independently.</li>
+                  <li><strong>Automated checks.</strong> Unit, end-to-end, and accessibility tests run in CI. Passing tests are useful evidence, but they are not a substitute for an independent audit.</li>
+                </ul>
+                <a class="btn btn-secondary" href="#/faq">${icon("info")} Read the FAQ</a>
               </div>
-              <div class="card card-pad threat-note" data-reveal>
-                <h3>${U.icon("info")} What encryption does not do</h3>
-                <p>Client-side encryption protects <strong>content</strong>. Network metadata — your IP address, the timing and volume of traffic — remains visible to the hosting provider. Use a VPN or Tor for additional anonymity. VeilDrop cannot hide the fact that someone connected.</p>
-              </div>
+              ${auditStatusCard()}
             </div>
-          </section>
-          <section class="section">
-            <div class="container">
-              ${sectionHead("Cryptographic stack", "Standard primitives, audited implementations", "No bespoke algorithms. Everything is built on well-studied constructions.")}
-              <div class="grid g3">
-                ${stack.map((s, i) => `
-                  <div class="card card-pad feature-card" data-reveal data-delay="${(i % 3) * 70}">
-                    <span class="feature-icon">${U.icon(s.icon)}</span>
-                    <h3>${s.title}</h3>
-                    <p>${s.text}</p>
-                  </div>`).join("")}
-              </div>
-              <div class="card card-pad threat-note" data-reveal>
-                <h3>${U.icon("key")} Key custody</h3>
-                <p>Your case code derives the key that wraps your case's data key. The vault stores only the wrapped key. Without your secret, the case is unrecoverable — including by VeilDrop staff. There is no backdoor and no reset.</p>
-              </div>
+          </div>
+        </section>
+        <section class="section section-tinted" aria-labelledby="sec-limits-title">
+          <div class="container">
+            ${pubHead("Plain limits", "What VeilDrop can and cannot see", "Encryption has clear edges. Here is the honest version.", "sec-limits-title")}
+            <div class="limits-grid">
+              <article class="card card-pad limits-card" data-reveal>
+                <div class="limits-head">
+                  <span class="limits-icon limits-see">${icon("eye")}</span>
+                  <h3>What the vault stores</h3>
+                </div>
+                <ul class="limits-list">
+                  <li>Encrypted reports, messages, and evidence.</li>
+                  <li>File sizes and types, timestamps, retention dates, and the case ID.</li>
+                  <li>A wrapped key that only your case code can unwrap.</li>
+                  <li>Signed receipts and audit records.</li>
+                </ul>
+              </article>
+              <article class="card card-pad limits-card" data-reveal data-delay="70">
+                <div class="limits-head">
+                  <span class="limits-icon limits-cannot">${icon("eyeOff")}</span>
+                  <h3>What VeilDrop never sees</h3>
+                </div>
+                <ul class="limits-list">
+                  <li>The text of your report, messages, or evidence files.</li>
+                  <li>Your name or contact details. There is no reporter account.</li>
+                  <li>Your case code. It stays in your browser and is never uploaded.</li>
+                  <li>File contents before your browser encrypts them.</li>
+                </ul>
+              </article>
+              <article class="card card-pad limits-card" data-reveal data-delay="140">
+                <div class="limits-head">
+                  <span class="limits-icon limits-protect">${icon("alert")}</span>
+                  <h3>Honest limits</h3>
+                </div>
+                <ul class="limits-list">
+                  <li>Network metadata such as your IP address and request timing is visible to the hosting provider.</li>
+                  <li>Encryption protects content, not traffic patterns. Use a VPN or Tor when network identity matters.</li>
+                  <li>A compromised device, browser extension, or malware can read what you type or see on screen.</li>
+                  <li>Someone watching your screen, or a recipient who shares what you sent, is outside the threat model.</li>
+                </ul>
+              </article>
             </div>
-          </section>
-          <section class="section section-tinted">
-            <div class="container">
-              ${sectionHead("Operational hardening", "Layers around the sealed core", "Defense in depth so the ciphertext stays safe and the trail stays honest.")}
-              <div class="grid g3">
-                <div class="card card-pad feature-card" data-reveal><span class="feature-icon">${U.icon("activity")}</span><h3>Tamper-evident audit log</h3><p>Every security event is hashed and signed. Any modification to the log is detectable.</p></div>
-                <div class="card card-pad feature-card" data-reveal data-delay="70"><span class="feature-icon">${U.icon("check")}</span><h3>Signed receipts</h3><p>Submissions return a hybrid-signed receipt (Ed25519 + ML-DSA-65) binding you to the exact ciphertext stored.</p></div>
-                <div class="card card-pad feature-card" data-reveal data-delay="140"><span class="feature-icon">${U.icon("file")}</span><h3>Content-addressed evidence</h3><p>Files are stored by SHA-256 hash, so tampering or corruption is immediately detectable.</p></div>
-                <div class="card card-pad feature-card" data-reveal><span class="feature-icon">${U.icon("lock")}</span><h3>Row-level access control</h3><p>Case records are scoped to assigned investigators. Unassigned access is denied at the database layer.</p></div>
-                <div class="card card-pad feature-card" data-reveal data-delay="70"><span class="feature-icon">${U.icon("clock")}</span><h3>Auto-expiry sweep</h3><p>A scheduled job marks expired cases and revokes their envelopes, shrinking the attack surface over time.</p></div>
-                <div class="card card-pad feature-card" data-reveal data-delay="140"><span class="feature-icon">${U.icon("flame")}</span><h3>Atomic burn</h3><p>Burn-on-read consumes under a row lock — concurrent attempts result in exactly one success.</p></div>
-              </div>
-            </div>
-          </section>
-          ${technologySection()}
-          ${privacySection()}
-          ${ctaSection()}
-    `, { active: "#/security" });
+          </div>
+        </section>
+        ${pubCta()}
+      </div>
+    `, { active: "#/security" }));
     bindShell(mount);
   }
 
   function renderFeatures(mount) {
     const items = [
-      { icon: "lock", title: "End-to-end encryption", text: "Reports, replies, and evidence are sealed with AES-256-GCM keys derived on your device. The server never sees plaintext." },
-      { icon: "fingerprint", title: "No-account anonymity", text: "There is no profile, email, or password to compromise. A case ID plus case code is the entire credential." },
-      { icon: "flame", title: "Burn-on-read replies", text: "Mark messages to self-destruct after one open. Useful for sensitive one-time disclosures." },
-      { icon: "file", title: "Sealed evidence vault", text: "Upload multiple files that are encrypted in-browser and decrypted only on download, on your device." },
-      { icon: "check", title: "Verifiable receipts", text: "Each submission returns a signed receipt. Verify it anytime to prove the vault holds exactly what you sent." },
-      { icon: "clock", title: "Retention control", text: "Pick how long your case lives. On expiry, sealed materials and envelopes are purged." },
-      { icon: "users", title: "Structured case conversations", text: "Return with your case ID to answer investigator questions without ever revealing who you are." },
-      { icon: "activity", title: "Tamper-evident audit", text: "Investigator actions are logged and signed, giving administrators a verifiable trail." },
+      { icon: "lock", title: "End-to-end encryption", text: "Reports, replies, and evidence are sealed with AES-256-GCM keys derived on your device. The server stores ciphertext." },
+      { icon: "fingerprint", title: "No-account anonymity", text: "There is no profile, email, or password to compromise. A case ID and case code are the whole credential." },
+      { icon: "flame", title: "Burn-on-read replies", text: "Mark messages to become unreadable after one open. Useful for sensitive one-time disclosures." },
+      { icon: "file", title: "Sealed evidence vault", text: "Upload multiple files that are encrypted in your browser and decrypted only on download, on your device." },
+      { icon: "check", title: "Verifiable receipts", text: "Each submission returns a signed receipt. Check it anytime to prove the vault holds exactly what you sent." },
+      { icon: "clock", title: "Retention control", text: "Pick how long your case lives. When it expires, sealed materials stop being served." },
+      { icon: "users", title: "Structured case conversations", text: "Return with your case ID to answer investigator questions without revealing who you are." },
+      { icon: "activity", title: "Tamper-evident audit", text: "Investigator actions are logged and signed, giving administrators a trail they can check." },
       { icon: "shield", title: "Zero-knowledge storage", text: "The vault stores ciphertext, sizes, timestamps, and wrapped keys — nothing that can read your content." },
     ];
-    mount.innerHTML = shellHTML(`
-      ${pageHero("Features", "Everything sealed. Nothing to lose.", "Every feature exists to strengthen one guarantee: your materials stay confidential, and you stay in control.")}
-      <section class="section section-tinted">
-        <div class="container">
-          ${sectionHead("The full toolkit", "Nine capabilities, one promise", "All encryption happens in your browser with the Web Crypto API.")}
-          ${featuresGrid(items)}
-        </div>
-      </section>
-      <section class="section">
-        <div class="container">
-          ${sectionHead("Compare honestly", "What VeilDrop is — and isn't", "Clarity beats marketing.")}
-          <div class="compare-grid">
-            <div class="card card-pad" data-reveal>
-              <h3>${U.icon("check")} It is</h3>
-              <ul class="privacy-list">
-                <li>Client-side encrypted reporting and file exchange</li>
-                <li>Anonymous, credential-free reporter access</li>
-                <li>A verifiable, tamper-evident audit trail</li>
-                <li>Retention and burn-on-read controls</li>
-              </ul>
-            </div>
-            <div class="card card-pad" data-reveal data-delay="80">
-              <h3>${U.icon("alert")} It isn't</h3>
-              <ul class="privacy-list">
-                <li>An anonymity network — network metadata still exists</li>
-                <li>A data-recovery service — lose your secret, lose the case</li>
-                <li>A legal-immunity shield — no tool replaces legal advice</li>
-                <li>Your only measure — pair it with VPN/Tor and good opsec</li>
-              </ul>
+    mount.innerHTML = raw(shellHTML(html`
+      <div class="public-page features-page">
+        ${pubHero("Features", "Encrypted before it leaves your device.", "Reports, evidence, and replies stay sealed in the browser. These are the features that make that work.", heroActions("#/submit", "Submit a report", "#/security", "Read the security page"))}
+        <section class="section section-tinted" aria-labelledby="feat-all-title">
+          <div class="container">
+            ${pubHead("The full toolkit", "Nine capabilities, one guarantee", "All encryption happens in your browser with the Web Crypto API.", "feat-all-title")}
+            ${featureCards(items, 3)}
+          </div>
+        </section>
+        <section class="section" aria-labelledby="feat-compare-title">
+          <div class="container">
+            ${pubHead("Compare honestly", "What VeilDrop is — and is not", "Clarity beats marketing.", "feat-compare-title")}
+            <div class="compare-grid">
+              <article class="card card-pad" data-reveal>
+                <h3>${icon("check")} It is</h3>
+                <ul class="limits-list">
+                  <li>Client-side encrypted reporting and file exchange</li>
+                  <li>Anonymous, credential-free reporter access</li>
+                  <li>A verifiable, tamper-evident audit trail</li>
+                  <li>Retention and burn-on-read controls</li>
+                </ul>
+              </article>
+              <article class="card card-pad" data-reveal data-delay="80">
+                <h3>${icon("alert")} It is not</h3>
+                <ul class="limits-list">
+                  <li>An anonymity network — network metadata still exists</li>
+                  <li>A data-recovery service — lose your code, lose the case</li>
+                  <li>A legal-immunity shield — no tool replaces legal advice</li>
+                  <li>Your only measure — pair it with a VPN or Tor and good practice</li>
+                </ul>
+              </article>
             </div>
           </div>
-        </div>
-      </section>
-      ${ctaSection()}
-    `, { active: "#/features" });
+        </section>
+        ${pubCta()}
+      </div>
+    `, { active: "#/features" }));
     bindShell(mount);
   }
 
@@ -1008,112 +1028,119 @@
 
   function renderFaq(mount) {
     const faqs = [
-      { cat: "privacy", q: "Is my identity known to VeilDrop?", a: "No. VeilDrop creates no account and stores no name, email, or phone number. Your case ID and case code are generated on your device. I cannot tie a report back to you — though as with any website, your network metadata (IP, timing) is visible to the hosting provider, which is why I recommend a VPN or Tor for maximum anonymity." },
-      { cat: "privacy", q: "Can anyone at VeilDrop read my report?", a: "No. Reports are encrypted in your browser before upload. The vault stores only ciphertext and a wrapped key. Your case code — which unwraps that key — exists only on your device. Staff, DBAs, and a fully compromised server still cannot read the content." },
+      { cat: "privacy", q: "Is my identity known to VeilDrop?", a: "No. VeilDrop creates no account and stores no name, email, or phone number. Your case ID and case code are generated on your device. VeilDrop cannot tie a report back to you. As with any website, your network metadata (IP address, timing) is visible to the hosting provider, so use a VPN or Tor for stronger anonymity." },
+      { cat: "privacy", q: "Can anyone at VeilDrop read my report?", a: "No. Reports are encrypted in your browser before upload. The vault stores only ciphertext and a wrapped key. Your case code — which unwraps that key — exists only on your device. Staff, database administrators, and a fully compromised server still cannot read the content." },
       { cat: "access", q: "How do I get back into my case?", a: "You return with two things: the case ID and your case code. Enter both on the Access page and your browser re-derives the key to decrypt the case. Save them somewhere safe — VeilDrop cannot reset or recover either one." },
-      { cat: "access", q: "What if I lose my case code?", a: "The case becomes unrecoverable. There is intentionally no backdoor: the vault cannot unwrap your case's key without it. If you think you've lost it, you can still submit a new case." },
-      { cat: "security", q: "Can I verify my receipt?", a: "Yes. Every submission returns a receipt with a hybrid Ed25519 + ML-DSA-65 signature. The receipt binds the case ID, the ciphertext hash, and a timestamp. Verification recomputes the signed message and checks both signatures, so you can confirm the vault holds exactly what you submitted — even against a future quantum attacker." },
-      { cat: "security", q: "Who decrypts my evidence files?", a: "Only the holder of the case's data key — you, and an investigator assigned to the case. Downloads fetch the sealed bytes and decrypt locally in the browser. The server never decrypts anything." },
-      { cat: "security", q: "Is VeilDrop open source?", a: "I publish the cryptographic protocol and cross-language test vectors so the implementation can be independently verified. Contact me for source access or questions about a deployment." },
-      { cat: "retention", q: "What is burn-on-read?", a: "A message marked burn-on-read is delivered at most once. When it is opened, the server atomically marks it consumed and removes it from listings. A second attempt returns an error. It is useful for one-time disclosures you don't want lingering." },
-      { cat: "retention", q: "What happens when my case expires?", a: "You choose the retention period when you submit. When it passes, a sweep marks the case expired, revokes its envelope, and the sealed materials stop being served. Purposeful, short retention shrinks how long sensitive data exists." },
+      { cat: "access", q: "What if I lose my case code?", a: "The case becomes unrecoverable. There is intentionally no backdoor: the vault cannot unwrap your case key without it. If you lose it, you can submit a new case." },
+      { cat: "security", q: "Can I verify my receipt?", a: "Yes. Every submission returns a receipt with a hybrid Ed25519 + ML-DSA-65 signature. The receipt binds the case ID, the ciphertext hash, and a timestamp. Verification recomputes the signed message and checks both signatures, so you can confirm the vault holds exactly what you submitted." },
+      { cat: "security", q: "Who decrypts my evidence files?", a: "Only the holder of the case data key — you, and an investigator assigned to the case. Downloads fetch the sealed bytes and decrypt locally in the browser. The server never decrypts anything." },
+      { cat: "security", q: "Is VeilDrop open source?", a: "Yes. The source code, test vectors, and automated tests are public in the repository under the MIT license. Anyone can read the protocol and check the claims. Code review is not the same as an independent security audit." },
+      { cat: "retention", q: "What is burn-on-read?", a: "A message marked burn-on-read is delivered at most once. When it is opened, the server atomically marks it consumed and removes it from listings. A second attempt returns an error. It is useful for one-time disclosures you do not want lingering." },
+      { cat: "retention", q: "What happens when my case expires?", a: "You choose the retention period when you submit. When it passes, a sweep marks the case expired, revokes its envelope, and the sealed materials stop being served. Shorter retention limits how long sensitive data exists." },
     ];
-    mount.innerHTML = shellHTML(`
-      ${pageHero("FAQ", "Questions, answered honestly.", "If your question isn't here, use the contact page — or better, start a report and ask inside your case.")}
-      <section class="section section-tinted">
-        <div class="container narrow">
-          <div class="faq-tabs" role="tablist" aria-label="FAQ categories">
-            ${FAQ_CATEGORIES.map((c, i) => `
-              <button class="faq-tab" id="faq-tab-${c.id}" role="tab" aria-selected="${i === 0 ? "true" : "false"}" aria-controls="faq-panel-${c.id}" tabindex="${i === 0 ? 0 : -1}">
-                ${c.label} <span class="count">${faqs.filter((f) => f.cat === c.id).length}</span>
-              </button>`).join("")}
-          </div>
-          <div class="faq-panels">
-            ${FAQ_CATEGORIES.map((c) => `
-              <div class="faq-panel" id="faq-panel-${c.id}" role="tabpanel" aria-labelledby="faq-tab-${c.id}" data-reveal>
-                <div class="faq-list" aria-label="${c.label} questions">
-                  ${faqs.filter((f) => f.cat === c.id).map((f, j) => `
-                    <div class="faq-item">
-                      <button class="faq-q" data-faq-q aria-expanded="false" aria-controls="faq-a-${c.id}-${j}" id="faq-q-${c.id}-${j}">
-                        <span>${U.icon("arrow")}</span>
-                        <span>${f.q}</span>
-                      </button>
-                      <div class="faq-a" id="faq-a-${c.id}-${j}" role="region" aria-labelledby="faq-q-${c.id}-${j}" aria-hidden="true">
-                        <p>${f.a}</p>
-                      </div>
-                    </div>`).join("")}
-                </div>
-              </div>`).join("")}
-          </div>
-          <div class="card card-pad faq-cta" data-reveal>
-            <h2>Still curious?</h2>
-            <p>Get in touch through the contact page, or jump straight into a live, encrypted case.</p>
-            <div class="cta-actions">
-              <a class="btn btn-primary" href="#/contact">Contact me</a>
-              <a class="btn btn-ghost" href="#/submit">Start a report</a>
+    mount.innerHTML = raw(shellHTML(html`
+      <div class="public-page faq-page">
+        ${pubHero("FAQ", "Questions, answered honestly.", "If your question is not here, use the contact page — or better, start a report and ask inside your case.")}
+        <section class="section section-tinted" aria-labelledby="faq-topics-title">
+          <div class="container narrow">
+            ${pubHead("Questions", "Browse by topic", "Pick a category, then open a question.", "faq-topics-title")}
+            <div class="faq-tabs" role="tablist" aria-label="FAQ categories" data-faq-tabs>
+              ${FAQ_CATEGORIES.map((c, i) => html`
+                <button type="button" class="faq-tab" id="faq-tab-${c.id}" role="tab" aria-selected="${i === 0 ? "true" : "false"}" aria-controls="faq-panel-${c.id}" tabindex="${i === 0 ? 0 : -1}">
+                  ${c.label} <span class="count">${faqs.filter((f) => f.cat === c.id).length}</span>
+                </button>`)}
+            </div>
+            <div class="faq-panels">
+              ${FAQ_CATEGORIES.map((c, i) => html`
+                <div class="pub-faq-panel" id="faq-panel-${c.id}" role="tabpanel" aria-labelledby="faq-tab-${c.id}" ${i === 0 ? "" : raw("hidden")}>
+                  <div class="pub-faq-list">
+                    ${faqs.filter((f) => f.cat === c.id).map((f, j) => html`
+                      <div class="pub-faq-item">
+                        <h3 class="pub-faq-h">
+                          <button type="button" class="faq-q pub-faq-q" id="faq-q-${c.id}-${j}" aria-expanded="false" aria-controls="faq-a-${c.id}-${j}">
+                            <span class="pub-faq-text">${f.q}</span>
+                            <span class="pub-faq-icon" aria-hidden="true">${icon("plus")}</span>
+                          </button>
+                        </h3>
+                        <div class="pub-faq-a" id="faq-a-${c.id}-${j}" role="region" aria-labelledby="faq-q-${c.id}-${j}" hidden>
+                          <p>${f.a}</p>
+                        </div>
+                      </div>`)}
+                  </div>
+                </div>`)}
+            </div>
+            <div class="card card-pad faq-cta pub-faq-cta" data-reveal>
+              <h2>Still curious?</h2>
+              <p>Get in touch through the contact page, or start an encrypted case.</p>
+              <div class="cta-actions">
+                <a class="btn btn-primary" href="#/contact">Contact</a>
+                <a class="btn btn-secondary" href="#/submit">Start a report</a>
+              </div>
             </div>
           </div>
-        </div>
-      </section>
-    `, { active: "#/faq" });
+        </section>
+      </div>
+    `, { active: "#/faq" }));
     bindShell(mount);
   }
 
   function renderContact(mount) {
-    mount.innerHTML = shellHTML(`
-      ${pageHero("Contact", "Talk to the team.", "Questions about deploying VeilDrop, feedback on the product, or press inquiries — reach out below.")}
-      <section class="section section-tinted">
-        <div class="container">
-          <div class="contact-grid">
-            <div class="card card-pad" data-reveal>
-              <h2>Send a message</h2>
-              <p class="contact-sub">This form opens your email app with the message ready to send. Email is not end-to-end encrypted — for anything sensitive, use a <a href="#/submit">live encrypted report</a> instead.</p>
-              <form id="contact-form" class="contact-form" novalidate>
-                <div class="field">
-                  <label for="cf-name">Name <span class="req">*</span></label>
-                  <input class="input" id="cf-name" name="name" type="text" autocomplete="name" required placeholder="Your name" aria-describedby="cf-name-error" />
-                  <span class="field-error" id="cf-name-error">Please enter your name.</span>
-                </div>
-                <div class="field">
-                  <label for="cf-email">Email <span class="req">*</span></label>
-                  <input class="input" id="cf-email" name="email" type="email" autocomplete="email" required placeholder="you@example.com" aria-describedby="cf-email-error" />
-                  <span class="field-error" id="cf-email-error">Please enter a valid email address.</span>
-                </div>
-                <div class="field">
-                  <label for="cf-subject">Subject <span class="req">*</span></label>
-                  <input class="input" id="cf-subject" name="subject" type="text" required placeholder="What is this about?" aria-describedby="cf-subject-error" />
-                  <span class="field-error" id="cf-subject-error">Please add a subject.</span>
-                </div>
-                <div class="field">
-                  <label for="cf-message">Message <span class="req">*</span></label>
-                  <textarea class="textarea" id="cf-message" name="message" rows="5" required placeholder="Tell me a little more…" aria-describedby="cf-message-error"></textarea>
-                  <span class="field-error" id="cf-message-error">Please write a short message.</span>
-                </div>
-                <button class="btn btn-primary" type="submit">${U.icon("arrow")} Send message</button>
-                <p class="form-note" id="contact-form-note" role="status" aria-live="polite"></p>
-              </form>
-            </div>
-            <div class="contact-side">
-              <div class="card card-pad" data-reveal>
-                <h3>${U.icon("users")} Deployment</h3>
-                <p>Interested in running VeilDrop for your organization? I'm happy to walk through architecture, threat model, and rollout.</p>
-                ${contactButton("VeilDrop deployment inquiry")}
+    mount.innerHTML = raw(shellHTML(html`
+      <div class="public-page contact-page">
+        ${pubHero("Contact", "Talk to the team.", "Questions about deploying VeilDrop, a security disclosure, or press. For anything sensitive, use the encrypted report form.")}
+        <section class="section section-tinted">
+          <div class="container">
+            <div class="contact-grid">
+              <div class="card card-pad contact-form-card" data-reveal>
+                <h2>Send a message</h2>
+                <p class="contact-sub">This form opens your email app with the message ready to send. Email is not end-to-end encrypted — for anything sensitive, use a <a href="#/submit">live encrypted report</a> instead.</p>
+                <form id="contact-form" class="contact-form" novalidate>
+                  <div class="field">
+                    <label for="cf-name">Name <span class="req">*</span></label>
+                    <input class="input" id="cf-name" name="name" type="text" autocomplete="name" required placeholder="Your name" aria-describedby="cf-name-error" />
+                    <span class="field-error" id="cf-name-error">Please enter your name.</span>
+                  </div>
+                  <div class="field">
+                    <label for="cf-email">Email <span class="req">*</span></label>
+                    <input class="input" id="cf-email" name="email" type="email" autocomplete="email" required placeholder="you@example.com" aria-describedby="cf-email-error" />
+                    <span class="field-error" id="cf-email-error">Please enter a valid email address.</span>
+                  </div>
+                  <div class="field">
+                    <label for="cf-subject">Subject <span class="req">*</span></label>
+                    <input class="input" id="cf-subject" name="subject" type="text" required placeholder="What is this about?" aria-describedby="cf-subject-error" />
+                    <span class="field-error" id="cf-subject-error">Please add a subject.</span>
+                  </div>
+                  <div class="field">
+                    <label for="cf-message">Message <span class="req">*</span></label>
+                    <textarea class="textarea" id="cf-message" name="message" rows="5" required placeholder="Tell us a little more…" aria-describedby="cf-message-error"></textarea>
+                    <span class="field-error" id="cf-message-error">Please write a short message.</span>
+                  </div>
+                  <button class="btn btn-primary" type="submit">${icon("arrow")} Send message</button>
+                  <p class="form-note" id="contact-form-note" role="status" aria-live="polite"></p>
+                </form>
               </div>
-              <div class="card card-pad" data-reveal data-delay="80">
-                <h3>${U.icon("shield")} Security disclosures</h3>
-                <p>Found a vulnerability? Please follow responsible disclosure — describe the issue without exposing live data.</p>
-                ${contactButton("Security disclosure")}
-              </div>
-              <div class="card card-pad" data-reveal data-delay="160">
-                <h3>${U.icon("activity")} Press &amp; partners</h3>
-                <p>Media and partner inquiries are welcome. I'll respond to verified requests within a few business days.</p>
-                ${contactButton("Press / partnership")}
+              <div class="contact-side">
+                <article class="card card-pad" data-reveal>
+                  <h3>${icon("users")} Deployment</h3>
+                  <p>Interested in running VeilDrop for your organisation? We can walk through the architecture, threat model, and rollout.</p>
+                  ${contactButton("VeilDrop deployment inquiry")}
+                </article>
+                <article class="card card-pad" data-reveal data-delay="80">
+                  <h3>${icon("shield")} Security disclosures</h3>
+                  <p>Found a vulnerability? Please follow responsible disclosure — describe the issue without exposing live data.</p>
+                  ${contactButton("Security disclosure")}
+                </article>
+                <article class="card card-pad" data-reveal data-delay="160">
+                  <h3>${icon("activity")} Press and partners</h3>
+                  <p>Media and partner inquiries are welcome. We respond to verified requests within a few business days.</p>
+                  ${contactButton("Press / partnership")}
+                </article>
               </div>
             </div>
           </div>
-        </div>
-      </section>
-    `, { active: "#/contact" });
+        </section>
+      </div>
+    `, { active: "#/contact" }));
     bindShell(mount);
   }
 
@@ -1145,7 +1172,7 @@
     });
 
     t("accordion / reveal / tabs helpers present", () => {
-      const helpers = [initReveal, initFaqTabs, initAccordionList, initScrollNav, initHeroGlow, bindContactForm];
+      const helpers = [initReveal, initFaqTabs, initScrollNav, initHeroGlow, bindContactForm];
       helpers.forEach((h) => { if (typeof h !== "function") throw new Error("helper missing"); });
     });
 

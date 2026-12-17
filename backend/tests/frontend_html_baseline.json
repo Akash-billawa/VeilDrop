@@ -21,7 +21,6 @@
   "frontend/js/reporter.js|thread.insertAdjacentHTML(\"beforeend\", sealedMsgCard(msg));": 1,
   "frontend/js/reporter.js|wrap.innerHTML = `": 1,
   "frontend/js/router.js|main.innerHTML = `": 1,
-  "frontend/js/site.js|mount.innerHTML = shellHTML(`": 5,
   "frontend/js/theme.js|if (window.VeilUI && window.VeilUI.themeIcon) b.innerHTML = window.VeilUI.themeIcon(theme);": 1,
   "frontend/js/ui.js|btn.innerHTML = isHidden ? icons.eye : icons.eyeOff;": 1,
   "frontend/js/ui.js|el.innerHTML = `": 1,
