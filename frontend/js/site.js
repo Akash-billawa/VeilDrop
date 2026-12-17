@@ -5,6 +5,8 @@
   const U = global && global.VeilUI
     ? global.VeilUI
     : { icon: () => "", themeIcon: () => "", esc: (s) => s, toast: () => {} };
+  const { html, raw } = global.VeilHTML;
+  const icon = (name) => raw(U.icon(name));
 
   const PAGES = [
     { href: "#/", label: "Home" },
@@ -40,18 +42,18 @@
         { href: "#/investigator/login", label: "Investigator login" },
       ]
       : PAGES;
-    return `
+    return html`
       <nav class="nav-links" id="site-nav" aria-label="Primary">
-        ${links.map((p) => `
+        ${links.map((p) => html`
           <a href="${p.href}" class="${p.href === active ? "nav-active" : ""}"
-             ${p.href === active ? 'aria-current="page"' : ""}>${p.label}</a>`).join("")}
+             ${p.href === active ? raw('aria-current="page"') : ""}>${p.label}</a>`)}
         <a class="nav-mobile-submit" href="#/submit">Submit report</a>
       </nav>`;
   }
 
   function shellHTML(contentHTML, opts = {}) {
     const active = opts.active || "#/";
-    return `
+    return html`
       <div class="site">
         <header class="site-nav" role="banner">
           <div class="container nav-inner">
@@ -61,21 +63,21 @@
             </a>
             ${navHTML(active, opts.landing === true)}
             <nav class="nav-actions" aria-label="Utility">
-              <button class="btn-icon" data-theme-toggle aria-label="Switch theme">${U.themeIcon((typeof window !== "undefined" && window.VeilTheme) ? window.VeilTheme.current() : "light")}</button>
+              <button class="btn-icon" data-theme-toggle aria-label="Switch theme">${raw(U.themeIcon((typeof window !== "undefined" && window.VeilTheme) ? window.VeilTheme.current() : "light"))}</button>
               <a class="btn btn-secondary" href="#/access">Access case</a>
               <a class="btn btn-primary nav-cta-desktop" href="#/submit">Submit report</a>
-              <button class="btn-icon mobile-nav-btn" data-mobile-nav aria-label="Open menu" aria-expanded="false" aria-controls="site-nav">${U.icon("menu")}</button>
+              <button class="btn-icon mobile-nav-btn" data-mobile-nav aria-label="Open menu" aria-expanded="false" aria-controls="site-nav">${icon("menu")}</button>
             </nav>
           </div>
         </header>
-        <main class="site-main" id="site-main">${contentHTML}</main>
-        ${footerHTML()}
+        <main class="site-main" id="site-main">${raw(contentHTML)}</main>
+        ${opts.minimalFooter ? footerMinimalHTML() : footerHTML()}
       </div>`;
   }
 
   function footerHTML() {
     const year = new Date().getFullYear();
-    return `
+    return html`
       <footer class="site-footer" role="contentinfo">
         <div class="container">
           <div class="footer-grid">
@@ -110,6 +112,22 @@
             <span class="footer-tech">AES-256-GCM · HKDF-SHA-256 · HPKE (X25519 + ML-KEM-768) · Ed25519 + ML-DSA-65</span>
             <span class="footer-copy">© ${year} VeilDrop · No plaintext ever leaves your device</span>
           </div>
+        </div>
+      </footer>`;
+  }
+
+  function footerMinimalHTML() {
+    const year = new Date().getFullYear();
+    return html`
+      <footer class="site-footer footer-minimal" role="contentinfo">
+        <div class="container footer-minimal-inner">
+          <nav class="footer-minimal-links" aria-label="Footer">
+            <a href="#how-it-works">How it works</a>
+            <a href="#/security">Security</a>
+            <a href="#/faq">FAQ</a>
+            <a href="#/contact">Contact</a>
+          </nav>
+          <span class="footer-minimal-copy">© ${year} VeilDrop · No accounts. No trackers. No plaintext leaves your device.</span>
         </div>
       </footer>`;
   }
@@ -153,7 +171,6 @@
     bindNavEscape();
     initScrollNav();
     initHeroGlow(mount);
-    initCarousel(mount);
     initFaqTabs(mount);
     bindContactForm(mount);
     initReveal(mount);
@@ -210,41 +227,6 @@
       hero.style.setProperty("--gx", ((e.clientX - r.left) / r.width) * 100 + "%");
       hero.style.setProperty("--gy", ((e.clientY - r.top) / r.height) * 100 + "%");
     });
-  }
-
-  function initCarousel(root) {
-    const region = root.querySelector("[data-carousel]");
-    if (!region) return;
-    const track = region.querySelector("[data-carousel-track]");
-    const slides = Array.from(region.querySelectorAll("[data-carousel-slide]"));
-    if (!track || slides.length < 2) return;
-    const dots = Array.from(region.querySelectorAll("[data-carousel-dot]"));
-    const reduceMotion = !window.matchMedia || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let index = 0;
-    let timer = null;
-
-    const go = (i) => {
-      index = (i + slides.length) % slides.length;
-      track.style.transform = `translateX(-${index * 100}%)`;
-      dots.forEach((d, di) => d.setAttribute("aria-current", di === index ? "true" : "false"));
-      slides.forEach((s, si) => s.setAttribute("aria-hidden", si === index ? "false" : "true"));
-    };
-    const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
-    const start = () => { if (reduceMotion) return; stop(); timer = setInterval(() => go(index + 1), 6000); };
-
-    region.querySelectorAll("[data-carousel-prev]").forEach((b) => b.addEventListener("click", () => { stop(); go(index - 1); start(); }));
-    region.querySelectorAll("[data-carousel-next]").forEach((b) => b.addEventListener("click", () => { stop(); go(index + 1); start(); }));
-    dots.forEach((d) => d.addEventListener("click", () => { stop(); go(Number(d.getAttribute("data-carousel-dot"))); start(); }));
-    region.addEventListener("mouseenter", stop);
-    region.addEventListener("mouseleave", start);
-    region.addEventListener("focusin", stop);
-    region.addEventListener("focusout", (e) => { if (!region.contains(e.relatedTarget)) start(); });
-    region.addEventListener("keydown", (e) => {
-      if (e.key === "ArrowLeft") { e.preventDefault(); stop(); go(index - 1); start(); }
-      else if (e.key === "ArrowRight") { e.preventDefault(); stop(); go(index + 1); start(); }
-    });
-    go(0);
-    start();
   }
 
   function initAccordionList(list) {
@@ -380,86 +362,6 @@
       </div>`;
   }
 
-  function testimonialsSection() {
-    const slides = [
-      { quote: "Reporting was stressful until I realized nothing tied the report back to me. The case ID and case code were all that existed — there was no account to leak.", name: "Anonymous reporter", role: "Public sector" },
-      { quote: "As an ethics officer I can verify the signed receipt on every submission. That check matters when you are accountable for what your team holds.", name: "Anonymous ethics officer", role: "Corporate compliance" },
-      { quote: "Burn-on-read changed how we handle one-time disclosures. When a message is gone, it is gone — no copy sitting in a queue to be compromised later.", name: "Anonymous investigator", role: "Investigations team" },
-    ];
-    return `
-      <section class="section section-tinted" id="testimonials" aria-labelledby="testimonials-head">
-        <div class="container">
-          <div class="section-head" data-reveal>
-            <span class="kicker">Trusted</span>
-            <h2 id="testimonials-head">In their own words</h2>
-            <p>Anonymized perspectives from people who rely on secure reporting channels.</p>
-          </div>
-          <div class="carousel" data-carousel role="region" aria-roledescription="carousel" aria-label="Testimonials" tabindex="0">
-            <div class="carousel-track" data-carousel-track aria-live="polite">
-              ${slides.map((s, i) => `
-                <figure class="carousel-slide" data-carousel-slide role="group" aria-roledescription="slide" aria-label="${i + 1} of ${slides.length}">
-                  <blockquote class="carousel-quote">${s.quote}</blockquote>
-                  <figcaption class="carousel-meta">
-                    <span class="carousel-avatar">${U.icon("users")}</span>
-                    <span class="carousel-who"><span class="carousel-name">${s.name}</span><span class="carousel-role">${s.role}</span></span>
-                  </figcaption>
-                </figure>`).join("")}
-            </div>
-            <div class="carousel-nav">
-              <button class="carousel-btn" data-carousel-prev aria-label="Previous testimonial">${U.icon("arrow")}</button>
-              <div class="carousel-dots">
-                ${slides.map((s, i) => `<button class="carousel-dot" data-carousel-dot="${i}" aria-label="Show testimonial ${i + 1}"></button>`).join("")}
-              </div>
-              <button class="carousel-btn" data-carousel-next aria-label="Next testimonial">${U.icon("arrow")}</button>
-            </div>
-          </div>
-        </div>
-      </section>`;
-  }
-
-  function trustStrip() {
-    return `
-      <section class="trust-strip" aria-label="Security principles">
-        <div class="container trust-inner">
-          <div class="trust-item" data-reveal><span class="trust-icon">${U.icon("lock")}</span><span class="trust-text"><strong>ENCRYPTED BEFORE UPLOAD</strong><span>Sealed in your browser, first</span></span></div>
-          <div class="trust-item" data-reveal data-delay="60"><span class="trust-icon">${U.icon("fingerprint")}</span><span class="trust-text"><strong>NO REPORTER ACCOUNT</strong><span>No identity data, ever</span></span></div>
-          <div class="trust-item" data-reveal data-delay="120"><span class="trust-icon">${U.icon("clock")}</span><span class="trust-text"><strong>CONTROLLED RETENTION</strong><span>You choose how long</span></span></div>
-          <div class="trust-item" data-reveal data-delay="180"><span class="trust-icon">${U.icon("activity")}</span><span class="trust-text"><strong>TAMPER-EVIDENT AUDIT</strong><span>Every event signed</span></span></div>
-        </div>
-      </section>`;
-  }
-
-  function howItWorksSection() {
-    return `
-      <section class="section" id="how-it-works">
-        <div class="container">
-          ${sectionHead("Process", "How it works", "Four steps, all in your browser.")}
-          <div class="how-grid">
-            <div class="how-step" data-reveal>
-              <span class="how-num">01</span>
-              <h3>Write your report</h3>
-              <p>Tell your story in your own words, then attach files. Everything stays on this device for now.</p>
-            </div>
-            <div class="how-step" data-reveal data-delay="80">
-              <span class="how-num">02</span>
-              <h3>Protect it locally</h3>
-              <p>Your report and evidence are encrypted before anything leaves your browser. Not even VeilDrop can read them.</p>
-            </div>
-            <div class="how-step" data-reveal data-delay="160">
-              <span class="how-num">03</span>
-              <h3>Save your case code</h3>
-              <p>You receive a case ID and a case code — your only keys to return. Write them down. Nobody else sees them.</p>
-            </div>
-            <div class="how-step" data-reveal data-delay="240">
-              <span class="how-num">04</span>
-              <h3>Stay in control</h3>
-              <p>Return anytime to answer questions, upload more evidence, or check progress. Messages stay sealed until you open them.</p>
-            </div>
-          </div>
-        </div>
-      </section>`;
-  }
-
   function featuresGrid(items) {
     return `
       <div class="grid g3">
@@ -470,24 +372,6 @@
             <p>${f.text}</p>
           </div>`).join("")}
       </div>`;
-  }
-
-  function featuresSection() {
-    const items = [
-      { icon: "lock", title: "End-to-end encryption", text: "AES-256-GCM keys derived locally from your case code. The vault only ever holds ciphertext." },
-      { icon: "flame", title: "Burn-on-read messages", text: "Mark a reply to self-destruct after a single open — no copies left behind on the server." },
-      { icon: "fingerprint", title: "Anonymous access", text: "No account, no email, no phone number. Your case ID and case code are the only keys." },
-      { icon: "file", title: "Sealed evidence vault", text: "Upload files that are encrypted in-browser. They decrypt back on your device when you download them." },
-      { icon: "check", title: "Verifiable receipts", text: "Every submission returns a signed receipt you can verify, so you know the ciphertext arrived intact." },
-      { icon: "clock", title: "Retention control", text: "Choose how long your case lives. When it expires, sealed materials are purged from the vault." },
-    ];
-    return `
-      <section class="section" id="features">
-        <div class="container">
-          ${sectionHead("Capabilities", "Everything stays sealed", "Features built around one promise: your data is encrypted before it leaves you.")}
-          ${featuresGrid(items)}
-        </div>
-      </section>`;
   }
 
   function technologySection() {
@@ -545,32 +429,6 @@
       </section>`;
   }
 
-  function factsSection() {
-    const facts = [
-      { icon: "lock", claim: "AES-256-GCM seals every report, message, and evidence file", how: "Authenticated encryption runs in your browser before upload — see crypto.js and the Security page.", href: "#/security" },
-      { icon: "check", claim: "The protocol ships with cross-language test vectors", how: "The same inputs produce identical ciphertext in the Node and Python implementations, checked by the repo's test suites.", href: "#/security" },
-      { icon: "key", claim: "Recovery secrets derive keys with HKDF-SHA-256; server envelopes use hybrid HPKE (X25519 + ML-KEM-768)", how: "The vault stores only the wrapped key — without your secret, the case is unrecoverable, even by me.", href: "#/security" },
-      { icon: "fingerprint", claim: "Every submission returns a hybrid-signed receipt (Ed25519 + ML-DSA-65)", how: "Verification recomputes the signed message and checks the signature, proving the vault holds exactly what you sent.", href: "#/faq" },
-      { icon: "flame", claim: "Burn-on-read is atomic", how: "Messages are consumed under a row lock — concurrent opens produce exactly one success, not two.", href: "#/faq" },
-      { icon: "shield", claim: "All cryptography uses the browser's Web Crypto API", how: "Plaintext and decryption keys never reach the server. This page itself is served as static files.", href: "#/security" },
-    ];
-    return `
-      <section class="section section-tinted" id="facts">
-        <div class="container">
-          ${sectionHead("Proof, not promises", "Every claim here is verifiable", "No marketing — each item points to the mechanism or the test suite that demonstrates it.")}
-          <div class="grid g3">
-            ${facts.map((f, i) => `
-              <div class="card card-pad fact-card" data-reveal data-delay="${(i % 3) * 70}">
-                <span class="feature-icon">${U.icon(f.icon)}</span>
-                <h3>${f.claim}</h3>
-                <p>${f.how}</p>
-                <a class="fact-verify" href="${f.href}">Verify on ${f.href === "#/faq" ? "FAQ" : "Security"} ${U.icon("arrow")}</a>
-              </div>`).join("")}
-          </div>
-        </div>
-      </section>`;
-  }
-
   function ctaSection() {
     return `
       <section class="section">
@@ -600,72 +458,364 @@
 
   /* ---------------- pages ---------------- */
 
-  function renderHome(mount) {
-    mount.innerHTML = shellHTML(`
-      <div class="landing-page">
-      <section class="hero landing-hero">
-        <div class="container hero-inner">
+  /* ---------------- landing page (route #/) ---------------- */
+
+  function landingHead(kicker, title, sub, id) {
+    return html`
+      <div class="section-head landing-head" data-reveal>
+        <span class="kicker">${kicker}</span>
+        <h2 id="${id}">${title}</h2>
+        <p>${sub}</p>
+      </div>`;
+  }
+
+  function landingHero() {
+    return html`
+      <section class="hero landing-hero" aria-labelledby="landing-hero-title">
+        <div class="container hero-inner landing-hero-inner">
           <div class="hero-copy">
             <span class="badge badge-accent" data-reveal><span class="dot"></span> Anonymous · Client-encrypted</span>
-            <h1 data-reveal>Report what matters. Protect what you share.</h1>
-            <p class="hero-sub" data-reveal>Submit sensitive information and evidence through a confidential client-encrypted channel. No reporter account required.</p>
+            <h1 id="landing-hero-title" data-reveal>Report what matters. Protect what you share.</h1>
+            <p class="hero-sub" data-reveal>Share sensitive information and evidence through a channel encrypted in your browser. No reporter account. No identity trail.</p>
             <div class="hero-actions" data-reveal>
-              <a class="btn btn-primary btn-lg" href="#/submit">Submit a Confidential Report</a>
-              <a class="btn btn-ghost btn-lg" href="#/access">Access Existing Case</a>
+              <a class="btn btn-primary btn-lg" href="#/submit">Submit a confidential report</a>
+              <a class="btn btn-secondary btn-lg" href="#/access">Access existing case</a>
             </div>
-            <ul class="hero-points" data-reveal>
-              <li>${U.icon("lock")} Encrypted in your browser</li>
-              <li>${U.icon("fingerprint")} No account, no identity</li>
-              <li>${U.icon("flame")} Burn-on-read messages</li>
-            </ul>
+            <p class="hero-reassure" data-reveal>${icon("lock")}<span>No account, email, or phone number. Your report is sealed on your device before upload.</span></p>
           </div>
-          <div class="hero-art" aria-hidden="true" data-reveal data-delay="120">
-            <div class="envelope-card">
+          <div class="hero-art" data-reveal data-delay="120" aria-hidden="true">
+            <div class="envelope-card sample-envelope">
               <div class="envelope-head">
-                <span class="envelope-brand">${U.icon("lock")} Sealed envelope</span>
-                <span class="envelope-seal">${U.icon("check")} Client-side</span>
+                <span class="envelope-brand">${icon("lock")} Sealed envelope</span>
+                <span class="envelope-seal">${icon("check")} Client-side</span>
               </div>
               <div class="envelope-body">
-                <div class="envelope-code">
-                  <span class="label">Case ID</span>
-                  <span class="value">VEIL-77D913D6E815</span>
+                <div class="envelope-code sample-code">
+                  <div class="sample-code-head">
+                    <span class="label">Case ID</span>
+                    <span class="sample-tag">Example</span>
+                  </div>
+                  <span class="value">VEIL-SAMPLE-0000</span>
+                  <span class="sample-code-note">Placeholder sample, not a real case</span>
                 </div>
                 <div class="envelope-row">
-                  <span class="envelope-row-icon">${U.icon("file")}</span>
-                  <span class="envelope-row-text"><strong>Report details</strong><span>Encrypted before upload</span></span>
+                  <span class="envelope-row-icon">${icon("file")}</span>
+                  <span class="envelope-row-text"><strong>Report details</strong><span>Encrypted on this device</span></span>
                   <span class="badge badge-success"><span class="dot"></span> Sealed</span>
                 </div>
                 <div class="envelope-row">
-                  <span class="envelope-row-icon">${U.icon("folder")}</span>
+                  <span class="envelope-row-icon">${icon("folder")}</span>
                   <span class="envelope-row-text"><strong>Evidence · 2 files</strong><span>Encrypted on this device</span></span>
                   <span class="badge badge-success"><span class="dot"></span> Sealed</span>
                 </div>
                 <div class="envelope-row">
-                  <span class="envelope-row-icon">${U.icon("flame")}</span>
+                  <span class="envelope-row-icon">${icon("flame")}</span>
                   <span class="envelope-row-text"><strong>One reply</strong><span>Burn-on-read · opens once</span></span>
                   <span class="badge badge-warning"><span class="dot"></span> Waiting</span>
                 </div>
               </div>
-              <div class="envelope-foot">${U.icon("shield")} Only your case code can open this case</div>
+              <div class="envelope-foot">${icon("shield")} Only your case code opens this case</div>
             </div>
           </div>
         </div>
-      </section>
-      <section class="trust-strip" aria-label="Reporting principles">
+      </section>`;
+  }
+
+  function landingTrustStrip() {
+    return html`
+      <section class="trust-strip landing-trust" aria-label="Core guarantees">
         <div class="container trust-inner">
-          <div class="trust-item" data-reveal><span class="trust-icon">${U.icon("lock")}</span><span class="trust-text"><strong>Encrypted Before Upload</strong><span>Sensitive content is protected on your device before transmission.</span></span></div>
-          <div class="trust-item" data-reveal><span class="trust-icon">${U.icon("fingerprint")}</span><span class="trust-text"><strong>No Reporter Account</strong><span>Submit and access your case without a conventional account.</span></span></div>
-          <div class="trust-item" data-reveal><span class="trust-icon">${U.icon("clock")}</span><span class="trust-text"><strong>Controlled Retention</strong><span>Sensitive information can expire according to its retention policy.</span></span></div>
+          <div class="trust-item" data-reveal>
+            <span class="trust-icon">${icon("lock")}</span>
+            <span class="trust-text"><strong>Encrypted in your browser</strong><span>Report, messages, and files are sealed before upload.</span></span>
+          </div>
+          <div class="trust-item" data-reveal data-delay="60">
+            <span class="trust-icon">${icon("fingerprint")}</span>
+            <span class="trust-text"><strong>No reporter account</strong><span>No name, email, or password to leak.</span></span>
+          </div>
+          <div class="trust-item" data-reveal data-delay="120">
+            <span class="trust-icon">${icon("clock")}</span>
+            <span class="trust-text"><strong>You choose retention</strong><span>Cases expire when their timer ends.</span></span>
+          </div>
         </div>
-      </section>
-      ${howItWorksSection()}
-      ${featuresSection()}
-      ${factsSection()}
-      ${testimonialsSection()}
-      ${ctaSection()}
+      </section>`;
+  }
+
+  function landingHowItWorks() {
+    const steps = [
+      { n: "01", icon: "edit", title: "Write your report", text: "Add what happened and attach any files. Nothing leaves this device yet." },
+      { n: "02", icon: "lock", title: "Seal it on your device", text: "Your report and files are encrypted in your browser. The vault stores only ciphertext." },
+      { n: "03", icon: "key", title: "Save your case ID and case code", text: "You get a case ID and a 7-word case code. Keep both safe — they are the only way back." },
+      { n: "04", icon: "clock", title: "Return when you choose", text: "Answer questions, add evidence, or read replies until the retention date you picked." },
+    ];
+    return html`
+      <section class="section landing-how" id="how-it-works" aria-labelledby="landing-how-title">
+        <div class="container">
+          ${landingHead("How it works", "Four steps, all in your browser.", "No install. No sign-up. No plaintext uploaded.", "landing-how-title")}
+          <ol class="flow-grid">
+            ${steps.map((step, i) => html`
+              <li class="flow-step" data-reveal data-delay="${i * 70}">
+                <div class="flow-top">
+                  <span class="flow-num">${step.n}</span>
+                  <span class="flow-icon">${icon(step.icon)}</span>
+                </div>
+                <h3>${step.title}</h3>
+                <p>${step.text}</p>
+              </li>`)}
+          </ol>
+        </div>
+      </section>`;
+  }
+
+  function landingPrivacyLimits() {
+    return html`
+      <section class="section section-tinted landing-limits" id="privacy-limits" aria-labelledby="landing-limits-title">
+        <div class="container">
+          ${landingHead("Plain limits", "What VeilDrop can and cannot protect", "Encryption has clear edges. Here is the honest version.", "landing-limits-title")}
+          <div class="limits-grid">
+            <article class="card card-pad limits-card" data-reveal>
+              <div class="limits-head">
+                <span class="limits-icon limits-see">${icon("eye")}</span>
+                <h3>VeilDrop can see</h3>
+              </div>
+              <ul class="limits-list">
+                <li>Ciphertext for your report, messages, and files.</li>
+                <li>File sizes and types, timestamps, retention dates, and the case ID.</li>
+                <li>Connection metadata such as your IP address and request timing, which the hosting provider can observe.</li>
+              </ul>
+            </article>
+            <article class="card card-pad limits-card" data-reveal data-delay="70">
+              <div class="limits-head">
+                <span class="limits-icon limits-cannot">${icon("eyeOff")}</span>
+                <h3>VeilDrop cannot see</h3>
+              </div>
+              <ul class="limits-list">
+                <li>The text of your report, messages, or evidence files.</li>
+                <li>Your name or identity. There is no reporter account to look up.</li>
+                <li>Your case code. It stays in your browser and is never uploaded.</li>
+              </ul>
+            </article>
+            <article class="card card-pad limits-card" data-reveal data-delay="140">
+              <div class="limits-head">
+                <span class="limits-icon limits-protect">${icon("alert")}</span>
+                <h3>VeilDrop cannot protect</h3>
+              </div>
+              <ul class="limits-list">
+                <li>Network-level identity. Your IP address and timing are visible unless you use Tor or a trusted VPN.</li>
+                <li>A compromised device, browser extension, or malware that can read your screen or keystrokes.</li>
+                <li>Someone watching your screen, or a recipient who shares what you sent them.</li>
+              </ul>
+            </article>
+          </div>
+        </div>
+      </section>`;
+  }
+
+  function landingRetention() {
+    return html`
+      <section class="section landing-retention" id="retention" aria-labelledby="landing-retention-title">
+        <div class="container retention-split">
+          <div class="retention-copy" data-reveal>
+            <span class="kicker">Time limits</span>
+            <h2 id="landing-retention-title">Retention and burn-on-read</h2>
+            <p>You choose how long your case stays available: 24 hours, 7 days, 30 days, or 90 days under the organization policy. When retention ends, the case, its messages, and its files are purged from the vault.</p>
+            <p>You can also mark the first message, or any reply, as burn-on-read. It becomes unreadable after the other side opens it once. The vault consumes it on the first read, so it cannot be opened a second time.</p>
+            <a class="text-link" href="#/faq">Read the retention FAQ ${icon("arrow")}</a>
+          </div>
+          <div class="card card-pad retention-visual" data-reveal data-delay="80" role="group" aria-label="Example retention choices and burn-on-read steps">
+            <div class="retention-visual-head">
+              <span class="retention-visual-title">Retention choices</span>
+              <span class="badge badge-outline">Example</span>
+            </div>
+            <div class="retention-chips">
+              <span class="retention-chip">24 hours</span>
+              <span class="retention-chip">7 days</span>
+              <span class="retention-chip active">30 days</span>
+              <span class="retention-chip">90 days</span>
+            </div>
+            <div class="burn-flow">
+              <div class="burn-step">
+                <span class="burn-dot"></span>
+                <strong>Sealed</strong>
+                <span>Stored as ciphertext</span>
+              </div>
+              <span class="burn-arrow" aria-hidden="true">→</span>
+              <div class="burn-step">
+                <span class="burn-dot active"></span>
+                <strong>Opened once</strong>
+                <span>Consumed on first read</span>
+              </div>
+              <span class="burn-arrow" aria-hidden="true">→</span>
+              <div class="burn-step">
+                <span class="burn-dot gone"></span>
+                <strong>Gone</strong>
+                <span>No longer readable</span>
+              </div>
+            </div>
+            <p class="retention-visual-foot">${icon("flame")} Burn-on-read message · replies can burn too</p>
+          </div>
+        </div>
+      </section>`;
+  }
+
+  function landingVerifiableTrust() {
+    return html`
+      <section class="section section-tinted landing-trust-verify" id="verifiable-trust" aria-labelledby="landing-trust-title">
+        <div class="container">
+          <div class="trust-verify-grid">
+            <div class="trust-verify-copy" data-reveal>
+              <span class="kicker">What you can check</span>
+              <h2 id="landing-trust-title">Trust from evidence, not quotes.</h2>
+              <p>I removed testimonials from this page. They cannot be verified. These sources can.</p>
+              <ul class="verify-list">
+                <li><strong>Threat model.</strong> Encryption protects your content. If the vault's database or disks are exposed, an attacker gets ciphertext, file sizes, and timestamps — not your words or files. Operators never hold your case code.</li>
+                <li><strong>Network limits.</strong> Your IP address and request timing are visible to the hosting provider. Use Tor or a trusted VPN if network-level identity matters to you.</li>
+                <li><strong>Audit status.</strong> No independent third-party security audit has been completed yet. The claims rest on the open source code, published test vectors, and automated tests in the repository. That is useful evidence, but it is not a substitute for an independent audit.</li>
+              </ul>
+              <a class="btn btn-secondary" href="#/security">${icon("shield")} Read the Security page</a>
+            </div>
+            <aside class="card card-pad audit-card" data-reveal data-delay="80" aria-labelledby="landing-audit-title">
+              <h3 id="landing-audit-title">Audit status today</h3>
+              <span class="badge badge-warning"><span class="dot"></span> Not independently audited yet</span>
+              <dl class="audit-list">
+                <div><dt>Open source</dt><dd>Code and test vectors live in the repository.</dd></div>
+                <div><dt>Automated checks</dt><dd>Unit, end-to-end, and accessibility tests run in CI.</dd></div>
+                <div><dt>Independent audit</dt><dd>Not completed yet.</dd></div>
+              </dl>
+            </aside>
+          </div>
+        </div>
+      </section>`;
+  }
+
+  function landingFacts() {
+    const facts = [
+      { icon: "lock", term: "AES-256-GCM", text: "seals reports, messages, and files" },
+      { icon: "key", term: "HKDF-SHA-256", text: "derives keys from your case code" },
+      { icon: "shield", term: "Hybrid envelope", text: "X25519 + ML-KEM-768 wraps the case key" },
+      { icon: "check", term: "Hybrid receipts", text: "Ed25519 + ML-DSA-65 signatures" },
+      { icon: "fingerprint", term: "SHA-256", text: "content addressing and integrity checks" },
+      { icon: "flame", term: "Burn-on-read", text: "single-use messages consumed once" },
+    ];
+    return html`
+      <section class="facts-band" id="facts" aria-labelledby="landing-facts-title">
+        <div class="container">
+          <div class="facts-band-head" data-reveal>
+            <h2 id="landing-facts-title">Built on standard primitives</h2>
+            <a class="text-link" href="#/security">Full crypto details ${icon("arrow")}</a>
+          </div>
+          <ul class="facts-row">
+            ${facts.map((f) => html`
+              <li class="facts-item" data-reveal>
+                <span class="facts-icon">${icon(f.icon)}</span>
+                <span class="facts-text"><strong>${f.term}</strong><span>${f.text}</span></span>
+              </li>`)}
+          </ul>
+        </div>
+      </section>`;
+  }
+
+  function landingFaq() {
+    const faqs = [
+      {
+        q: "Do I need an account to submit a report?",
+        a: "No. VeilDrop does not create reporter accounts or ask for your name, email, or phone number. You get a case ID and a case code when your report is sealed.",
+      },
+      {
+        q: "What is a case code?",
+        a: "A case code is a 7-word code created in your browser. It unlocks your case and is the only way back in. VeilDrop does not store it and cannot reset it. Save your case ID and case code before you close the page.",
+      },
+      {
+        q: "Who can read my report?",
+        a: "Your report, messages, and files are encrypted on your device before upload. Only someone who holds your case code, or an authorised investigator with an assigned envelope and key, can decrypt them. The vault stores ciphertext.",
+      },
+      {
+        q: "How long is my case kept?",
+        a: "You choose 24 hours, 7 days, 30 days, or 90 days under the organization policy. When retention ends, the case, its messages, and its files are purged from the vault.",
+      },
+      {
+        q: "How does burn-on-read work?",
+        a: "You can mark a message as burn-on-read. The other side can open it once. After that first open, the vault marks it consumed and it can no longer be read by anyone. It cannot be recalled or restored.",
+      },
+      {
+        q: "What can VeilDrop see?",
+        a: "The vault stores ciphertext, file sizes and types, timestamps, retention dates, and case metadata. The hosting provider can also see connection metadata such as your IP address and request timing. Use Tor or a trusted VPN if network-level identity matters to you.",
+      },
+      {
+        q: "Is VeilDrop independently audited?",
+        a: "No independent third-party security audit has been completed yet. The security claims rest on the open source code, published test vectors, and automated tests in the repository. That is useful evidence, but it is not the same as an independent audit.",
+      },
+    ];
+    return html`
+      <section class="section landing-faq" id="landing-faq" aria-labelledby="landing-faq-title">
+        <div class="container narrow">
+          ${landingHead("Questions", "Common questions", "Short answers. The full FAQ has more detail.", "landing-faq-title")}
+          <div class="landing-faq-list" data-landing-faq>
+            ${faqs.map((item, i) => html`
+              <div class="landing-faq-item">
+                <h3 class="landing-faq-h">
+                  <button type="button" class="landing-faq-q" id="landing-faq-q-${i}" aria-expanded="false" aria-controls="landing-faq-a-${i}">
+                    <span class="landing-faq-text">${item.q}</span>
+                    <span class="landing-faq-icon" aria-hidden="true">${icon("plus")}</span>
+                  </button>
+                </h3>
+                <div class="landing-faq-a" id="landing-faq-a-${i}" role="region" aria-labelledby="landing-faq-q-${i}" hidden>
+                  <p>${item.a}</p>
+                </div>
+              </div>`)}
+          </div>
+          <p class="landing-faq-more"><a class="text-link" href="#/faq">Read the full FAQ ${icon("arrow")}</a></p>
+        </div>
+      </section>`;
+  }
+
+  function landingCta() {
+    return html`
+      <section class="landing-cta-wrap">
+        <div class="container">
+          <div class="cta card card-pad landing-cta" data-reveal>
+            <h2>Ready when you are.</h2>
+            <p>Everything happens in your browser. No sign-up. No trail back to you.</p>
+            <div class="cta-actions">
+              <a class="btn btn-primary btn-lg" href="#/submit">Submit a confidential report</a>
+              <a class="btn btn-secondary btn-lg" href="#/access">Access existing case</a>
+            </div>
+          </div>
+        </div>
+      </section>`;
+  }
+
+  function initLandingFaq(root) {
+    const list = root.querySelector("[data-landing-faq]");
+    if (!list) return;
+    list.querySelectorAll(".landing-faq-q").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const open = btn.getAttribute("aria-expanded") === "true";
+        const panel = document.getElementById(btn.getAttribute("aria-controls"));
+        btn.setAttribute("aria-expanded", String(!open));
+        if (panel) panel.hidden = open;
+      });
+    });
+  }
+
+  /* ---------------- pages ---------------- */
+
+  function renderHome(mount) {
+    mount.innerHTML = raw(shellHTML(html`
+      <div class="landing-page">
+        ${landingHero()}
+        ${landingTrustStrip()}
+        ${landingHowItWorks()}
+        ${landingPrivacyLimits()}
+        ${landingRetention()}
+        ${landingVerifiableTrust()}
+        ${landingFacts()}
+        ${landingFaq()}
+        ${landingCta()}
       </div>
-    `, { active: "#/", landing: true });
+    `, { active: "#/", landing: true, minimalFooter: true }));
     bindShell(mount);
+    initLandingFaq(mount);
   }
 
   function renderAbout(mount) {
@@ -994,8 +1144,8 @@
       if (!html.includes("<h1>probe</h1>")) throw new Error("content not mounted");
     });
 
-    t("accordion / carousel / reveal / tabs helpers present", () => {
-      const helpers = [initReveal, initCarousel, initFaqTabs, initAccordionList, initScrollNav, initHeroGlow, bindContactForm];
+    t("accordion / reveal / tabs helpers present", () => {
+      const helpers = [initReveal, initFaqTabs, initAccordionList, initScrollNav, initHeroGlow, bindContactForm];
       helpers.forEach((h) => { if (typeof h !== "function") throw new Error("helper missing"); });
     });
 
