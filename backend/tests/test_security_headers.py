@@ -54,3 +54,19 @@ class TestSecurityHeaders:
         policy = headers["permissions-policy"]
         for feature in ("camera=()", "microphone=()", "geolocation=()"):
             assert feature in policy
+
+
+class TestCachePolicy:
+    async def test_html_and_api_stay_no_store(self, client) -> None:
+        for path in ("/", "/api/v1/config", "/health"):
+            resp = await client.get(path)
+            assert resp.headers["cache-control"] == "no-store", path
+
+    async def test_static_assets_are_cacheable_with_etag(self, client) -> None:
+        for path in ("/css/tokens.css", "/js/ui.js", "/fonts/inter.woff2"):
+            resp = await client.get(path)
+            assert resp.status_code == 200, path
+            assert resp.headers["cache-control"] == "public, no-cache", path
+            assert resp.headers.get("etag"), path
+            again = await client.get(path, headers={"If-None-Match": resp.headers["etag"]})
+            assert again.status_code == 304, path
