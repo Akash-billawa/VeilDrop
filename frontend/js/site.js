@@ -382,7 +382,7 @@
 
   function testimonialsSection() {
     const slides = [
-      { quote: "Reporting was stressful until I realized nothing tied the report back to me. The case ID and recovery secret were all that existed — there was no account to leak.", name: "Anonymous reporter", role: "Public sector" },
+      { quote: "Reporting was stressful until I realized nothing tied the report back to me. The case ID and case code were all that existed — there was no account to leak.", name: "Anonymous reporter", role: "Public sector" },
       { quote: "As an ethics officer I can verify the signed receipt on every submission. That check matters when you are accountable for what your team holds.", name: "Anonymous ethics officer", role: "Corporate compliance" },
       { quote: "Burn-on-read changed how we handle one-time disclosures. When a message is gone, it is gone — no copy sitting in a queue to be compromised later.", name: "Anonymous investigator", role: "Investigations team" },
     ];
@@ -493,7 +493,7 @@
   function technologySection() {
     const items = [
       { icon: "lock", title: "AES-256-GCM", text: "Authenticated symmetric encryption for every report, message, and evidence blob." },
-      { icon: "key", title: "HKDF-SHA-256", text: "Key derivation from your recovery secret produces an encryption key that never leaves your device." },
+      { icon: "key", title: "HKDF-SHA-256", text: "Key derivation from your case code produces an encryption key that never leaves your device." },
       { icon: "shield", title: "Hybrid envelope · HPKE", text: "The case envelope wraps the data key with X25519 + ML-KEM-768 (hybrid post-quantum HPKE), so only the intended recipient can unwrap it." },
       { icon: "check", title: "Hybrid signatures", text: "Receipts and audit events carry Ed25519 + ML-DSA-65 signatures, giving you tamper-evidence you can verify — including against a quantum adversary." },
       { icon: "fingerprint", title: "Zero-knowledge storage", text: "The vault stores sealed bytes, sizes, and metadata — never plaintext or decryption keys." },
@@ -740,7 +740,7 @@
   function renderSecurity(mount) {
     const stack = [
       { icon: "lock", title: "AES-256-GCM", text: "Authenticated encryption for all content objects." },
-      { icon: "key", title: "HKDF-SHA-256", text: "Derives the data key from your recovery secret." },
+      { icon: "key", title: "HKDF-SHA-256", text: "Derives the data key from your case code." },
       { icon: "shield", title: "HPKE · X25519 + ML-KEM-768", text: "Hybrid post-quantum HPKE wraps the data key for the case envelope." },
       { icon: "check", title: "Ed25519 + ML-DSA-65", text: "Dual signatures sign receipts and audit events for verification." },
       { icon: "fingerprint", title: "SHA-256", text: "Content addressing and integrity checks." },
@@ -775,7 +775,7 @@
               </div>
               <div class="card card-pad threat-note" data-reveal>
                 <h3>${U.icon("key")} Key custody</h3>
-                <p>Your recovery secret derives the key that wraps your case's data key. The vault stores only the wrapped key. Without your secret, the case is unrecoverable — including by VeilDrop staff. There is no backdoor and no reset.</p>
+                <p>Your case code derives the key that wraps your case's data key. The vault stores only the wrapped key. Without your secret, the case is unrecoverable — including by VeilDrop staff. There is no backdoor and no reset.</p>
               </div>
             </div>
           </section>
@@ -802,7 +802,7 @@
   function renderFeatures(mount) {
     const items = [
       { icon: "lock", title: "End-to-end encryption", text: "Reports, replies, and evidence are sealed with AES-256-GCM keys derived on your device. The server never sees plaintext." },
-      { icon: "fingerprint", title: "No-account anonymity", text: "There is no profile, email, or password to compromise. A case ID plus recovery secret is the entire credential." },
+      { icon: "fingerprint", title: "No-account anonymity", text: "There is no profile, email, or password to compromise. A case ID plus case code is the entire credential." },
       { icon: "flame", title: "Burn-on-read replies", text: "Mark messages to self-destruct after one open. Useful for sensitive one-time disclosures." },
       { icon: "file", title: "Sealed evidence vault", text: "Upload multiple files that are encrypted in-browser and decrypted only on download, on your device." },
       { icon: "check", title: "Verifiable receipts", text: "Each submission returns a signed receipt. Verify it anytime to prove the vault holds exactly what you sent." },
@@ -858,10 +858,10 @@
 
   function renderFaq(mount) {
     const faqs = [
-      { cat: "privacy", q: "Is my identity known to VeilDrop?", a: "No. VeilDrop creates no account and stores no name, email, or phone number. Your case ID and recovery secret are generated on your device. I cannot tie a report back to you — though as with any website, your network metadata (IP, timing) is visible to the hosting provider, which is why I recommend a VPN or Tor for maximum anonymity." },
-      { cat: "privacy", q: "Can anyone at VeilDrop read my report?", a: "No. Reports are encrypted in your browser before upload. The vault stores only ciphertext and a wrapped key. Your recovery secret — which unwraps that key — exists only on your device. Staff, DBAs, and a fully compromised server still cannot read the content." },
-      { cat: "access", q: "How do I get back into my case?", a: "You return with two things: the case ID and your recovery secret. Enter both on the Access page and your browser re-derives the key to decrypt the case. Save them somewhere safe — VeilDrop cannot reset or recover either one." },
-      { cat: "access", q: "What if I lose my recovery secret?", a: "The case becomes unrecoverable. There is intentionally no backdoor: the vault cannot unwrap your case's key without it. If you think you've lost it, you can still submit a new case." },
+      { cat: "privacy", q: "Is my identity known to VeilDrop?", a: "No. VeilDrop creates no account and stores no name, email, or phone number. Your case ID and case code are generated on your device. I cannot tie a report back to you — though as with any website, your network metadata (IP, timing) is visible to the hosting provider, which is why I recommend a VPN or Tor for maximum anonymity." },
+      { cat: "privacy", q: "Can anyone at VeilDrop read my report?", a: "No. Reports are encrypted in your browser before upload. The vault stores only ciphertext and a wrapped key. Your case code — which unwraps that key — exists only on your device. Staff, DBAs, and a fully compromised server still cannot read the content." },
+      { cat: "access", q: "How do I get back into my case?", a: "You return with two things: the case ID and your case code. Enter both on the Access page and your browser re-derives the key to decrypt the case. Save them somewhere safe — VeilDrop cannot reset or recover either one." },
+      { cat: "access", q: "What if I lose my case code?", a: "The case becomes unrecoverable. There is intentionally no backdoor: the vault cannot unwrap your case's key without it. If you think you've lost it, you can still submit a new case." },
       { cat: "security", q: "Can I verify my receipt?", a: "Yes. Every submission returns a receipt with a hybrid Ed25519 + ML-DSA-65 signature. The receipt binds the case ID, the ciphertext hash, and a timestamp. Verification recomputes the signed message and checks both signatures, so you can confirm the vault holds exactly what you submitted — even against a future quantum attacker." },
       { cat: "security", q: "Who decrypts my evidence files?", a: "Only the holder of the case's data key — you, and an investigator assigned to the case. Downloads fetch the sealed bytes and decrypt locally in the browser. The server never decrypts anything." },
       { cat: "security", q: "Is VeilDrop open source?", a: "I publish the cryptographic protocol and cross-language test vectors so the implementation can be independently verified. Contact me for source access or questions about a deployment." },

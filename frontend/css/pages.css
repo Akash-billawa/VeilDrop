@@ -385,7 +385,14 @@ html { scroll-behavior: smooth; }
   .sidebar-backdrop.open { opacity: 1; pointer-events: auto; }
   .main { margin-left: 0; }
   .mobile-menu { display: inline-flex; }
-  .topbar-search { display: none; }
+  .search-toggle { display: inline-flex; }
+  .topbar-search {
+    display: none; position: absolute; left: 0; right: 0; top: 100%; width: 100%;
+    padding: var(--sp-3) var(--sp-4); background: var(--surface);
+    border-bottom: var(--border-width) solid var(--border); box-shadow: var(--shadow-sm);
+  }
+  .topbar.search-open .topbar-search { display: block; }
+  .topbar-search .input { width: 100%; }
   .case-head { flex-direction: column; gap: var(--sp-4); }
   .case-head-right { align-items: flex-start; }
   .retention-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -436,7 +443,7 @@ html { scroll-behavior: smooth; }
   .wizard-nav { flex-direction: column-reverse; }
   .wizard-nav .btn { width: 100%; }
   .app-main { padding: var(--sp-5) var(--sp-4); }
-  .toast-root { left: var(--sp-4); right: var(--sp-4); bottom: var(--sp-4); transform: none; max-width: none; align-items: stretch; }
+  .toast-root { left: var(--sp-4); right: var(--sp-4); top: calc(var(--topbar-height) + var(--sp-3)); max-width: none; align-items: stretch; }
   .toast { min-width: 0; width: 100%; max-width: none; }
   .credential-row { flex-direction: column; align-items: flex-start; }
   .success-actions .btn { width: 100%; }

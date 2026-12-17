@@ -370,7 +370,7 @@ window.VeilReporter = (() => {
           <span class="file-icon">${U.icon("file")}</span>
           <div class="file-meta">
             <div class="file-name">${U.esc(f.name)}</div>
-            <div class="file-info"><span>${fmtSize(f.raw ? f.raw.size : 0)}</span>·<span>Encrypts before upload</span>·<span>${f.fp === null ? "hashing…" : f.fp ? "sha256:" + U.esc(f.fp) : "hash unavailable"}</span></div>
+            <div class="file-info"><span>${fmtSize(f.raw ? f.raw.size : 0)}</span>·<span>Fingerprinted on this device</span>·<span>Encrypted when you seal</span>·<span>${f.fp === null ? "hashing…" : f.fp ? "sha256:" + U.esc(f.fp) : "hash unavailable"}</span></div>
           </div>
           <button class="btn-icon sm" data-remove="${i}" aria-label="Remove ${U.esc(f.name)}">${U.icon("trash")}</button>
         </div>`).join("");
@@ -829,11 +829,12 @@ window.VeilReporter = (() => {
                   <input class="input mono" id="a-caseid" type="text" value="${prefillId}" placeholder="VEIL-XXXXXXXXXXXX" autocomplete="off" spellcheck="false" />
                 </div>
                 <div class="field">
-                  <label for="a-secret">Case code or recovery secret</label>
+                  <label for="a-secret">Case code</label>
                   <div class="secret-input">
                     <input class="input mono" id="a-secret" type="password" placeholder="7-word case code" autocomplete="off" spellcheck="false" />
-                    <button class="btn-icon" type="button" data-secret-toggle="a-secret" aria-label="Show recovery secret">${U.icon("eye")}</button>
+                    <button class="btn-icon" type="button" data-secret-toggle="a-secret" aria-label="Show case code">${U.icon("eye")}</button>
                   </div>
+                  <p class="field-hint">Older cases may call this a recovery secret. It's the same thing.</p>
                 </div>
                 <div class="alert alert-danger alert-spaced hidden" id="access-error" role="alert">
                   <span class="icon">${U.icon("alert")}</span>
@@ -972,7 +973,7 @@ window.VeilReporter = (() => {
               <section class="empty">
                 <div class="empty-icon">${U.icon("lock")}</div>
                 <h3>No case is open</h3>
-                <p>Your credentials are held only for the browser tab you unlocked in, so a new tab starts locked. Enter your case ID and recovery secret to open your case.</p>
+                <p>Your credentials are held only for the browser tab you unlocked in, so a new tab starts locked. Enter your case ID and case code to open your case.</p>
                 <a class="btn btn-primary" href="#/access">Access my case</a>
               </section>
             </div>
@@ -1043,7 +1044,7 @@ window.VeilReporter = (() => {
         : "Confidential report";
       mount.querySelector("#case-sub").textContent = (data._report && data._report.summary)
         ? data._report.summary
-        : "Report contents are sealed under your case envelope. The vault stores only ciphertext — it becomes readable here once your recovery secret unwraps it.";
+        : "Report contents are sealed under your case envelope. The vault stores only ciphertext — it becomes readable here once your case code unwraps it.";
       mount.querySelector("#case-created").textContent = U.formatDate(d.created_at);
       mount.querySelector("#case-retention").textContent = d.expires_at ? retentionLabel(d.created_at, d.expires_at) : "—";
       const banner = mount.querySelector("#case-demo-banner");
@@ -1140,10 +1141,27 @@ window.VeilReporter = (() => {
     }));
 
     /* "Leave case securely" has to actually drop the credentials, otherwise the
-       next person to open this tab is one click from the case. */
-    mount.querySelector("#leave-case").addEventListener("click", () => {
-      clearReporter();
-      U.toast("Case closed. Your credentials were cleared from this browser.", "success");
+       next person to open this tab is one click from the case. Ask first. */
+    mount.querySelector("#leave-case").addEventListener("click", (e) => {
+      e.preventDefault();
+      const dlg = U.openDialog(`
+        <div class="dialog-header">
+          <h2>Leave this case?</h2>
+          <button class="btn-icon sm" data-dlg-close aria-label="Close">${U.icon("x")}</button>
+        </div>
+        <div class="dialog-body">
+          <p>Your case ID and case code will be removed from this browser. You need both to return. VeilDrop cannot recover them for you.</p>
+        </div>
+        <div class="dialog-footer">
+          <button class="btn btn-secondary" data-dlg-close>Stay</button>
+          <button class="btn btn-danger" id="confirm-leave-case">${U.icon("lock")} Leave case</button>
+        </div>`);
+      dlg.overlay.querySelector("#confirm-leave-case").addEventListener("click", () => {
+        clearReporter();
+        dlg.close();
+        U.toast("Case closed. Your credentials were cleared from this browser.", "success");
+        window.location.hash = "#/access";
+      });
     });
 
     load();
@@ -1252,7 +1270,7 @@ window.VeilReporter = (() => {
           <textarea id="composer-input" placeholder="${locked ? "Unlock this case to write a message" : "Write a message… (sealed on your device before sending)"}" aria-label="New message"${locked ? " disabled" : ""}></textarea>
           <div class="composer-toolbar">
             <div class="composer-note">
-              ${U.icon("lock")} <span>${locked ? "Case locked — messages can only be sealed with your recovery secret" : "Sealed locally · Burn-on-read available"}</span>
+              ${U.icon("lock")} <span>${locked ? "Case locked — messages can only be sealed with your case code" : "Sealed locally · Burn-on-read available"}</span>
             </div>
             <div class="row-tight">
               <button class="btn btn-secondary" id="composer-burn" title="Send as burn-on-read"${locked ? " disabled" : ""}>${U.icon("flame")} Burn</button>
@@ -1422,7 +1440,7 @@ window.VeilReporter = (() => {
                     </div>
                     <div class="file-actions">
                       <button class="btn btn-ghost btn-sm" data-download="${e.evidence_id}"
-                        ${canDecrypt ? "" : "disabled title='Unlock the case with your recovery secret to download'"}>
+                        ${canDecrypt ? "" : "disabled title='Unlock the case with your case code to download'"}>
                         ${U.icon("download")} Download
                       </button>
                     </div>
@@ -1435,7 +1453,7 @@ window.VeilReporter = (() => {
               </section>`}
             ${!canDecrypt && items.length ? `
               <p class="muted mt-3">
-                ${U.icon("lock")} Decryption happens on this device. Enter your recovery secret to enable downloads.
+                ${U.icon("lock")} Decryption happens on this device. Enter your case code to enable downloads.
               </p>` : ""}
           </div>
         </div>
@@ -1477,7 +1495,7 @@ window.VeilReporter = (() => {
       btn.disabled = false;
       btn.textContent = "Retry download";
       btn.classList.add("btn-danger");
-      U.toast(err.message || "Download failed — wrong recovery secret?", "error");
+      U.toast(U.errText(err, "Couldn't download this file. Try again."), "error");
     }
   }
 
@@ -1562,7 +1580,7 @@ window.VeilReporter = (() => {
                 <div class="kv-row"><span class="kv-label">Crypto version</span><span class="kv-value">v${data.crypto_version}</span></div>
                 <div class="kv-row"><span class="kv-label">Vault record</span><span class="kv-value mono">reporter-${data.case_id}</span></div>
               </div>
-              <p class="field-hint mt-4">Your report is stored as ciphertext. Only you can read it, with your recovery secret.</p>` : `
+              <p class="field-hint mt-4">Your report is stored as ciphertext. Only you can read it, with your case code.</p>` : `
               <section class="empty">
                 <div class="empty-icon">${U.icon("key")}</div>
                 <h3>Envelope unavailable</h3>

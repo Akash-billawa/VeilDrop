@@ -221,7 +221,16 @@ window.VeilInvestigator = (() => {
   function esc(s) { return U.esc(s); }
 
   function emptyState(html, title, sub) {
-    return `<section class="empty"><div class="empty-icon">${html}</div><h3>${title}</h3><p>${sub}</p></section>`;
+    const retry = /Couldn't/i.test(title) ? '<button class="btn btn-secondary mt-4" type="button" data-retry>Retry</button>' : "";
+    return `<section class="empty"><div class="empty-icon">${html}</div><h3>${title}</h3><p>${sub}</p>${retry}</section>`;
+  }
+  let retryBound = false;
+  function bindRetry() {
+    if (retryBound) return;
+    retryBound = true;
+    document.addEventListener("click", (e) => {
+      if (e.target.closest("[data-retry]")) window.location.reload();
+    });
   }
 
   /* ---------- Login ---------- */
@@ -353,13 +362,14 @@ window.VeilInvestigator = (() => {
         <div class="main">
           <header class="topbar">
             <button class="btn-icon mobile-menu" data-menu-toggle aria-label="Open navigation menu">${U.icon("menu")}</button>
+            <button class="btn-icon search-toggle" type="button" data-search-toggle aria-label="Search cases" aria-expanded="false">${U.icon("search")}</button>
             <div class="search-input topbar-search">
               ${U.icon("search")}
-              <input class="input" type="text" placeholder="Search cases…" aria-label="Search cases" data-search />
+              <input class="input" type="text" placeholder="Filter cases by ID, title, or category…" aria-label="Filter cases" data-search />
             </div>
+            <span class="search-count" data-search-count role="status" aria-live="polite"></span>
             <div class="flex-1"></div>
             <button class="btn-icon" data-theme-toggle aria-label="Switch theme">${U.themeIcon(window.VeilTheme ? window.VeilTheme.current() : "light")}</button>
-            <a class="btn btn-primary" href="#/submit">${U.icon("plus")} New case</a>
           </header>
           <main class="app-main" id="page-host" tabindex="-1"></main>
         </div>
@@ -377,12 +387,50 @@ window.VeilInvestigator = (() => {
       backdrop.classList.toggle("open");
     });
     mount.querySelectorAll("[data-sidebar-close], .nav-item").forEach((el) => el.addEventListener("click", closeSidebar));
-    mount.querySelector("[data-search]").addEventListener("input", (e) => {
-      const q = e.target.value.trim().toLowerCase();
-      document.querySelectorAll("[data-searchable]").forEach((el) => {
-        el.style.display = el.textContent.toLowerCase().includes(q) ? "" : "none";
+    bindRetry();
+    const searchInput = mount.querySelector("[data-search]");
+    const searchCount = mount.querySelector("[data-search-count]");
+    const searchToggle = mount.querySelector("[data-search-toggle]");
+    const topbar = mount.querySelector(".topbar");
+    const host = mount.querySelector("#page-host");
+    /* Search filters visible case metadata only. It never decrypts or reads report content. */
+    const applySearch = () => {
+      const raw = searchInput.value.trim();
+      const q = raw.toLowerCase();
+      const rows = Array.from(host.querySelectorAll(".case-row[data-searchable], tr[data-searchable]"));
+      let shown = 0;
+      rows.forEach((el) => {
+        const hit = !q || el.textContent.toLowerCase().includes(q);
+        el.style.display = hit ? "" : "none";
+        if (hit) shown++;
       });
+      let empty = host.querySelector(".search-empty");
+      if (q && rows.length && shown === 0) {
+        if (!empty) {
+          empty = document.createElement("div");
+          empty.className = "empty search-empty";
+          empty.innerHTML = `<div class="empty-icon">${U.icon("search")}</div><h3>No matching cases</h3><p>No visible case matches “${esc(raw)}”. Clear the filter to see all cases.</p>`;
+          host.appendChild(empty);
+        }
+      } else if (empty) {
+        empty.remove();
+      }
+      if (q && rows.length) {
+        searchCount.textContent = shown + " of " + rows.length + " cases";
+        searchCount.classList.add("show");
+      } else {
+        searchCount.textContent = "";
+        searchCount.classList.remove("show");
+      }
+    };
+    searchInput.addEventListener("input", applySearch);
+    if (searchToggle) searchToggle.addEventListener("click", () => {
+      const open = !topbar.classList.contains("search-open");
+      topbar.classList.toggle("search-open", open);
+      searchToggle.setAttribute("aria-expanded", String(open));
+      if (open) searchInput.focus(); else { searchInput.value = ""; applySearch(); }
     });
+    new MutationObserver(applySearch).observe(host, { childList: true, subtree: true });
 
     apiFetch("/api/v1/investigator/session").catch((err) => {
       if (err.status === 401) { signOut(); U.toast("Your session expired. Sign in again.", "warning"); }
@@ -766,8 +814,8 @@ window.VeilInvestigator = (() => {
         <div class="alert alert-info alert-spaced">
           <span class="icon">${U.icon("info")}</span>
           <div class="alert-body">
-            <span class="alert-title">Not ranked by severity</span>
-            <span>The vault stores no severity or priority field, so this queue can't rank cases the way the architecture describes. It surfaces what the backend does report: cases awaiting your action, and cases within ${URGENT_WINDOW_DAYS} days of their retention deadline.</span>
+            <span class="alert-title">Ordered by deadline</span>
+            <span>This queue lists cases awaiting your action first, then cases within ${URGENT_WINDOW_DAYS} days of their retention deadline.</span>
           </div>
         </div>
 
@@ -854,14 +902,9 @@ window.VeilInvestigator = (() => {
             <div class="card">
               <div class="card-header"><h3>Actions</h3></div>
               <div class="card-body stack-2">
-                <button class="btn btn-secondary btn-block" id="btn-rotate-key" disabled aria-describedby="rotate-hint">${U.icon("key")} Rotate envelope key</button>
                 ${isPrivileged()
                   ? `<button class="btn btn-secondary btn-block" id="btn-reassign">${U.icon("users")} Assign investigator</button>`
-                  : ""}
-              </div>
-              <div class="card-body">
-                <p class="field-hint" id="rotate-hint">${U.icon("lock")} The vault exposes no DEK-rotation endpoint, so key rotation can't be performed from this console.</p>
-                ${isPrivileged() ? "" : `<p class="field-hint">${U.icon("lock")} Assigning investigators requires senior investigator or above.</p>`}
+                  : `<p class="field-hint">${U.icon("lock")} Assigning investigators requires senior investigator or above.</p>`}
               </div>
             </div>
           </aside>
@@ -1004,7 +1047,7 @@ window.VeilInvestigator = (() => {
           <label for="inv-recovery">Your password or the reporter's case code</label>
           <div class="secret-input">
             <input class="input mono" id="inv-recovery" type="password" placeholder="Your password, or the reporter's case code" autocomplete="off" spellcheck="false" />
-            <button class="btn-icon" type="button" data-secret-toggle="inv-recovery" aria-label="Show recovery secret">${U.icon("eye")}</button>
+            <button class="btn-icon" type="button" data-secret-toggle="inv-recovery" aria-label="Show case code">${U.icon("eye")}</button>
           </div>
           <button class="btn btn-primary mt-2" id="inv-unlock">${U.icon("lock")} Decrypt conversation</button>
         </div>
@@ -1293,7 +1336,7 @@ window.VeilInvestigator = (() => {
             invSaveBytes(bytes, name, f.content_type || "application/octet-stream");
             U.toast("Evidence decrypted and downloaded.", "success");
           } catch (err) {
-            U.toast((err && err.message) || "Could not decrypt the evidence — wrong recovery secret?", "error");
+            U.toast(U.errText(err, "Could not decrypt the evidence. Check the case code and try again."), "error");
           } finally {
             decryptBtn.disabled = false;
           }
@@ -1346,7 +1389,7 @@ window.VeilInvestigator = (() => {
                 <div class="kv-row"><span class="kv-label">Wrapped DEK</span><span class="kv-value mono">${esc(String(data.envelope.wrapped_dek || "").slice(0, 24))}…</span></div>
                 <div class="kv-row"><span class="kv-label">Crypto version</span><span class="kv-value mono">v${data.crypto_version}</span></div>
               </div>
-              <p class="field-hint mt-4">${U.icon("lock")} Your envelope lets you unwrap the case data key in-browser using the reporter's recovery secret. Enter it on the Conversation tab to decrypt messages.</p>` : `
+              <p class="field-hint mt-4">${U.icon("lock")} Your envelope lets you unwrap the case data key in your browser using the reporter's case code. Enter it on the Conversation tab to decrypt messages.</p>` : `
               <p class="field-hint">No envelope has been issued to you for this case yet. An admin assigns one via the vault API.</p>`}
           </div>
         </div>
@@ -1393,7 +1436,7 @@ window.VeilInvestigator = (() => {
           <span class="posture-icon">${U.icon("shield")}</span>
           <div>
             <h2>Vault-managed policy</h2>
-            <p>Session, retention, crypto and upload limits are served live from the backend.</p>
+            <p>Session, retention, crypto, and upload limits for this workspace.</p>
           </div>
           <div class="posture-meta">
             <div class="posture-stat"><strong>v${p.crypto_active_version}</strong><span>crypto version</span></div>
@@ -1584,8 +1627,8 @@ window.VeilInvestigator = (() => {
         <div class="alert alert-info">
           <span class="icon">${U.icon("info")}</span>
           <div class="alert-body">
-            <span class="alert-title">No investigator directory</span>
-            <span>The vault doesn't expose a searchable investigator list, so paste the recipient's investigator ID. Assigning grants them a copy of the case envelope.</span>
+            <span class="alert-title">Assign by investigator ID</span>
+            <span>Paste the recipient's investigator ID. Assigning shares a copy of the case envelope with them.</span>
           </div>
         </div>
         <div class="field">

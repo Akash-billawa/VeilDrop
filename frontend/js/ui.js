@@ -94,6 +94,7 @@ window.VeilUI = (() => {
   }
 
   function openDialog(html) {
+    const prevFocus = document.activeElement;
     const overlay = document.createElement("div");
     overlay.className = "overlay";
     overlay.setAttribute("role", "dialog");
@@ -118,7 +119,7 @@ window.VeilUI = (() => {
       const i = modals.indexOf(close);
       if (i !== -1) modals.splice(i, 1);
       overlay.classList.remove("open");
-      setTimeout(() => { overlay.remove(); if (focus && focus.focus) focus.focus(); }, 200);
+      setTimeout(() => { overlay.remove(); if (prevFocus && prevFocus.focus) prevFocus.focus(); }, 200);
     };
     overlay.addEventListener("click", (e) => { if (e.target === overlay) close(document.activeElement); });
     overlay.addEventListener("click", (e) => { if (e.target.closest("[data-dlg-close]")) close(document.activeElement); });
@@ -128,20 +129,31 @@ window.VeilUI = (() => {
   }
 
   function openDrawer(html, { onClose } = {}) {
+    const prevFocus = document.activeElement;
     const el = document.createElement("div");
     el.className = "drawer";
     el.setAttribute("role", "dialog");
     el.setAttribute("aria-modal", "true");
-    el.setAttribute("aria-label", "Panel");
     el.innerHTML = `<div class="drawer-panel">${html}</div>`;
+    const heading = el.querySelector("h2, h3");
+    if (heading) {
+      heading.id = heading.id || "drawer-title-" + Math.random().toString(36).slice(2, 8);
+      el.setAttribute("aria-labelledby", heading.id);
+    } else {
+      el.setAttribute("aria-label", "Panel");
+    }
     document.body.appendChild(el);
     trapFocus(el);
-    requestAnimationFrame(() => el.classList.add("open"));
+    requestAnimationFrame(() => {
+      el.classList.add("open");
+      const f = el.querySelector('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
+      if (f) f.focus();
+    });
     const close = () => {
       const i = modals.indexOf(close);
       if (i !== -1) modals.splice(i, 1);
       el.classList.remove("open");
-      setTimeout(() => { el.remove(); if (onClose) onClose(); }, 220);
+      setTimeout(() => { el.remove(); if (prevFocus && prevFocus.focus) prevFocus.focus(); if (onClose) onClose(); }, 220);
     };
     el.addEventListener("click", (e) => { if (e.target === el) close(); });
     el.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } });
@@ -150,6 +162,7 @@ window.VeilUI = (() => {
   }
 
   function openPalette(items, { placeholder = "Type a command or search…" } = {}) {
+    const prevFocus = document.activeElement;
     const overlay = document.createElement("div");
     overlay.className = "palette";
     overlay.setAttribute("role", "dialog");
@@ -198,7 +211,7 @@ window.VeilUI = (() => {
       const i = modals.indexOf(close);
       if (i !== -1) modals.splice(i, 1);
       overlay.classList.remove("open");
-      setTimeout(() => { overlay.remove(); }, 150);
+      setTimeout(() => { overlay.remove(); if (prevFocus && prevFocus.focus) prevFocus.focus(); }, 150);
     };
     input.addEventListener("input", () => {
       const q = input.value.trim().toLowerCase();
@@ -314,6 +327,9 @@ window.VeilUI = (() => {
   /* Turn an API or network error into a calm, plain-language message.
      Never show raw server detail or stack text to the user. */
   function errText(err, fallback) {
+    if (typeof location !== "undefined" && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && typeof console !== "undefined") {
+      console.debug("[veildrop] error detail:", err);
+    }
     const status = err && err.status;
     if (!status) return "The vault is unreachable. Check your connection and try again.";
     if (status === 400 || status === 422) return "Some details are not valid. Check the form and try again.";
@@ -325,6 +341,33 @@ window.VeilUI = (() => {
     if (status >= 500) return "The vault had a problem. Try again in a moment.";
     return fallback || "Something went wrong. Try again.";
   }
+
+  /* ---- Online/offline banner ---- */
+  function initNetworkBanner() {
+    let el = document.querySelector(".net-banner");
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "net-banner";
+      el.setAttribute("role", "status");
+      el.setAttribute("aria-live", "polite");
+      el.hidden = true;
+      el.innerHTML = `${icon("alert")}<span>You are offline. Changes cannot be saved until the connection returns.</span><button class="btn" type="button" data-net-retry>Retry</button>`;
+      document.body.appendChild(el);
+    }
+    const check = () => {
+      const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+      el.hidden = !offline;
+      return !offline;
+    };
+    el.querySelector("[data-net-retry]").addEventListener("click", () => {
+      if (check()) toast("You are back online.", "success");
+      else toast("Still offline. Check your connection and try again.", "warning");
+    });
+    window.addEventListener("offline", () => { el.hidden = false; });
+    window.addEventListener("online", () => { el.hidden = true; toast("You are back online.", "success"); });
+    check();
+  }
+  if (typeof document !== "undefined" && document.body) initNetworkBanner();
 
   return { icon, themeIcon, esc, toast, dismiss, openDialog, openDrawer, openPalette, closeAllModals, copy, copyAttr, skeleton, setLoading, secretToggles, formatDate, formatDateTime, timeAgo, relativeDate, initStatic, errText, icons, iconSvg };
 })();
