@@ -447,8 +447,8 @@
             </div>
             <div class="how-step" data-reveal data-delay="160">
               <span class="how-num">03</span>
-              <h3>Save your credentials</h3>
-              <p>You receive a case ID and a recovery secret — your only keys to return. Write them down. Nobody else sees them.</p>
+              <h3>Save your case code</h3>
+              <p>You receive a case ID and a case code — your only keys to return. Write them down. Nobody else sees them.</p>
             </div>
             <div class="how-step" data-reveal data-delay="240">
               <span class="how-num">04</span>
@@ -474,9 +474,9 @@
 
   function featuresSection() {
     const items = [
-      { icon: "lock", title: "End-to-end encryption", text: "AES-256-GCM keys derived locally from your recovery secret. The vault only ever holds ciphertext." },
+      { icon: "lock", title: "End-to-end encryption", text: "AES-256-GCM keys derived locally from your case code. The vault only ever holds ciphertext." },
       { icon: "flame", title: "Burn-on-read messages", text: "Mark a reply to self-destruct after a single open — no copies left behind on the server." },
-      { icon: "fingerprint", title: "Anonymous access", text: "No account, no email, no phone number. Your case ID and recovery secret are the only keys." },
+      { icon: "fingerprint", title: "Anonymous access", text: "No account, no email, no phone number. Your case ID and case code are the only keys." },
       { icon: "file", title: "Sealed evidence vault", text: "Upload files that are encrypted in-browser. They decrypt back on your device when you download them." },
       { icon: "check", title: "Verifiable receipts", text: "Every submission returns a signed receipt you can verify, so you know the ciphertext arrived intact." },
       { icon: "clock", title: "Retention control", text: "Choose how long your case lives. When it expires, sealed materials are purged from the vault." },
@@ -620,16 +620,33 @@
             </ul>
           </div>
           <div class="hero-art" aria-hidden="true" data-reveal data-delay="120">
-            <div class="art-card art-main">
-              <span class="art-label">ENVELOPE · HPKE</span>
-              <span class="art-value">VEIL-77D913D6E815</span>
-              <span class="art-bar"><span style="width: 72%"></span></span>
-              <span class="art-note">Encrypted client-side · sealed</span>
-            </div>
-            <div class="art-card art-side">
-              <span class="art-label">MESSAGE · BURN-ON-READ</span>
-              <span class="art-value">1 delivery</span>
-              <span class="badge badge-warning"><span class="dot"></span> Self-destructing</span>
+            <div class="envelope-card">
+              <div class="envelope-head">
+                <span class="envelope-brand">${U.icon("lock")} Sealed envelope</span>
+                <span class="envelope-seal">${U.icon("check")} Client-side</span>
+              </div>
+              <div class="envelope-body">
+                <div class="envelope-code">
+                  <span class="label">Case ID</span>
+                  <span class="value">VEIL-77D913D6E815</span>
+                </div>
+                <div class="envelope-row">
+                  <span class="envelope-row-icon">${U.icon("file")}</span>
+                  <span class="envelope-row-text"><strong>Report details</strong><span>Encrypted before upload</span></span>
+                  <span class="badge badge-success"><span class="dot"></span> Sealed</span>
+                </div>
+                <div class="envelope-row">
+                  <span class="envelope-row-icon">${U.icon("folder")}</span>
+                  <span class="envelope-row-text"><strong>Evidence · 2 files</strong><span>Encrypted on this device</span></span>
+                  <span class="badge badge-success"><span class="dot"></span> Sealed</span>
+                </div>
+                <div class="envelope-row">
+                  <span class="envelope-row-icon">${U.icon("flame")}</span>
+                  <span class="envelope-row-text"><strong>One reply</strong><span>Burn-on-read · opens once</span></span>
+                  <span class="badge badge-warning"><span class="dot"></span> Waiting</span>
+                </div>
+              </div>
+              <div class="envelope-foot">${U.icon("shield")} Only your case code can open this case</div>
             </div>
           </div>
         </div>
@@ -670,7 +687,7 @@
           <div class="grid g4">
             <div class="card card-pad metric" data-reveal><span class="metric-value">100%</span><span class="metric-label">of content encrypted before upload</span></div>
             <div class="card card-pad metric" data-reveal data-delay="60"><span class="metric-value">0</span><span class="metric-label">identities or accounts stored</span></div>
-            <div class="card card-pad metric" data-reveal data-delay="120"><span class="metric-value">1</span><span class="metric-label">recovery secret you must protect</span></div>
+            <div class="card card-pad metric" data-reveal data-delay="120"><span class="metric-value">1</span><span class="metric-label">case code you must protect</span></div>
             <div class="card card-pad metric" data-reveal data-delay="180"><span class="metric-value">6</span><span class="metric-label">standard crypto primitives in the stack</span></div>
           </div>
         </div>
@@ -699,8 +716,8 @@
       <section class="section">
         <div class="container">
           ${sectionHead("Creator", "The person behind VeilDrop", "This project was created entirely by Akash.")}
-          <div class="team-grid" style="display: flex; justify-content: center;">
-            <div class="card card-pad team-card" data-reveal style="max-width: 320px; width: 100%;"><span class="team-avatar">${U.icon("user")}</span><h3>Akash</h3><span class="team-role">Creator</span></div>
+          <div class="team-wrap">
+            <div class="card card-pad team-card team-card-single" data-reveal><span class="team-avatar">${U.icon("user")}</span><h3>Akash</h3><span class="team-role">Creator</span></div>
           </div>
         </div>
       </section>
@@ -864,14 +881,14 @@
           <div class="faq-panels">
             ${FAQ_CATEGORIES.map((c) => `
               <div class="faq-panel" id="faq-panel-${c.id}" role="tabpanel" aria-labelledby="faq-tab-${c.id}" data-reveal>
-                <div class="faq-list" role="tablist" aria-label="${c.label} questions">
+                <div class="faq-list" aria-label="${c.label} questions">
                   ${faqs.filter((f) => f.cat === c.id).map((f, j) => `
                     <div class="faq-item">
-                      <button class="faq-q" data-faq-q role="tab" aria-expanded="false" aria-controls="faq-a-${c.id}-${j}" id="faq-q-${c.id}-${j}">
+                      <button class="faq-q" data-faq-q aria-expanded="false" aria-controls="faq-a-${c.id}-${j}" id="faq-q-${c.id}-${j}">
                         <span>${U.icon("arrow")}</span>
                         <span>${f.q}</span>
                       </button>
-                      <div class="faq-a" id="faq-a-${c.id}-${j}" role="tabpanel" aria-labelledby="faq-q-${c.id}-${j}" aria-hidden="true">
+                      <div class="faq-a" id="faq-a-${c.id}-${j}" role="region" aria-labelledby="faq-q-${c.id}-${j}" aria-hidden="true">
                         <p>${f.a}</p>
                       </div>
                     </div>`).join("")}

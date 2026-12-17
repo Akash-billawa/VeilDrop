@@ -7,11 +7,13 @@
   <meta name="description" content="VeilDrop — client-encrypted anonymous reporting and secure evidence exchange." />
   <title>VeilDrop — Secure Confidential Reporting</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='8'%20fill='%233457d5'/%3E%3Cpath%20d='M16%2026s8-4%208-10V7l-8-3-8%203v9c0%206%208%2010%208%2010z'%20fill='none'%20stroke='white'%20stroke-width='2.4'%20stroke-linejoin='round'/%3E%3Cpath%20d='M12.5%2015.5l2.4%202.4%204.6-5'%20fill='none'%20stroke='white'%20stroke-width='2.4'%20stroke-linecap='round'%20stroke-linejoin='round'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="css/tokens.css?v=12" integrity="sha384-im8vszaFn42kBIt8I0DhzKPEHICDV1tOwDikh1yzI4yX5n3XrgcyrWhn2FDjfErp" crossorigin="anonymous" />
-  <link rel="stylesheet" href="css/base.css?v=11" integrity="sha384-4ZMwGNmqXyWUYL8AotnelOd12M4kcGl4Q6iMz4P17WzFLHR+S6tES/jMXfHHlQ3t" crossorigin="anonymous" />
-  <link rel="stylesheet" href="css/components.css?v=18" integrity="sha384-DCof+NRk30v3o8i6iV5qAgaB6Mx5y5wjhONgkjov1VbEhYUGIGsT09OAv9yEsceY" crossorigin="anonymous" />
-  <link rel="stylesheet" href="css/pages.css?v=18" integrity="sha384-En8amZg6oqv1HJJtkqLJvT/ysDofqaMn4wnW6Q+wcdnWRi4XZRvzpcKjNj/Ck+mE" crossorigin="anonymous" />
-  <link rel="stylesheet" href="css/site.css?v=13" integrity="sha384-TSpu6sMM+Oy1YKM0upVKj/4x3x1MV5shTFn/lgu42e9ZtlcngzIgGj/Pox+rYW7o" crossorigin="anonymous" />
+  <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
+  <link rel="preload" href="fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
+  <link rel="stylesheet" href="css/tokens.css?v=13" integrity="sha384-XuuRq9JbmQZBGcd3dOO/CoPiTnlc/vwTy7q+EdeM5BZFniiLBtj9LIaIaiXPvs/c" crossorigin="anonymous" />
+  <link rel="stylesheet" href="css/base.css?v=12" integrity="sha384-LkkjOW1dgDenLdD80OkD6eBd53E0E+5z9+WrVFJ9rRZdbaOhbSCou6Wpffh+pP9f" crossorigin="anonymous" />
+  <link rel="stylesheet" href="css/components.css?v=19" integrity="sha384-2dtBDPs5Qmw2MCIHYjcMnlkz7geSE1/vH5TQ0vtj4M70A1E4bb8FfLBl/Itfvwpm" crossorigin="anonymous" />
+  <link rel="stylesheet" href="css/pages.css?v=20" integrity="sha384-FlC+MSCnwAuR+llpM3Q9O65uJcvVtT1GufoxpK7cI6yJEh4Ezlv+9XmCRirbTcWe" crossorigin="anonymous" />
+  <link rel="stylesheet" href="css/site.css?v=14" integrity="sha384-GL4osJX5n/5gxVhc2f+bD7nR1uu49f7V6RfPdwZn6hEENbiHbWeaumZgpfeUoCSK" crossorigin="anonymous" />
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -22,14 +24,14 @@
   </div>
   <div id="app"></div>
   <div id="overlay-root"></div>
-  <script src="js/theme.js?v=10" integrity="sha384-SJk/VPh9AOzd7tDx5ag+tFbmCHskNMM1fIkS46eOhwHAZNkB95RXvliYR6I2TEz+" crossorigin="anonymous"></script>
-  <script src="js/ui.js?v=13" integrity="sha384-vZiB9H2eq59r2g5hvDt9++Yvk6WBm54d3A+5TL8Sn0aKbYkfxph9/jg9W6sNgmuW" crossorigin="anonymous"></script>
+  <script src="js/theme.js?v=11" integrity="sha384-FWCkSIPwE3wahuLHM5yWYoDU73oTVGAqXOvm4zTCM/65Xg1mTPai3hf/4azdm3Z9" crossorigin="anonymous"></script>
+  <script src="js/ui.js?v=15" integrity="sha384-E6VIo0ybALUwDiIqbeNJl8Dg6hhh0ZnZFVs14JF+pjEhdlivzkNLwed4QREm6e9P" crossorigin="anonymous"></script>
   <script src="js/crypto.js?v=12" integrity="sha384-jP3ZVGfYEVY5J6Zx84AlhnmgTrVyzvOeiy6NFmH0WM1IHmWerQOiXTZqGSFc4WSp" crossorigin="anonymous"></script>
   <script src="js/wordlist.js?v=2" integrity="sha384-VYeerYsN3HPOJh2n79cPZB8gXYdCCoN0RlTFv4KYnbR0W/O4bKWMoQZgRqf6H6qG" crossorigin="anonymous"></script>
   <script src="js/pq-bundle.js?v=2" integrity="sha384-EDug9YLvsnWD4pV7cU/mwV1CPdeTyMljEMFk4DrGxB2iSHs14NQGvC4nOIL0uQkX" crossorigin="anonymous"></script>
-  <script src="js/reporter.js?v=22" integrity="sha384-q3lcXuxGXhShtsguM+Dk1WjBOsngIFNn7unCg32JUmTdoOevpo16cOtAJPU4Guqn" crossorigin="anonymous"></script>
-  <script src="js/investigator.js?v=28" integrity="sha384-Y5EnsC3EXbgLGQzem7aX9mvfurviInWLOSoSGt/6a/AfTROtp4QNkCrrOX5qI1TM" crossorigin="anonymous"></script>
-  <script src="js/site.js?v=20" integrity="sha384-U2Im/E5EsqvHZU2QM06eW/WD9I0txVpYWrDUHhwHu/isjWJ1XCEjUT5amsUK49GO" crossorigin="anonymous"></script>
+  <script src="js/reporter.js?v=26" integrity="sha384-wkOIlqrFEms2eiV18sokQ0XGjJsUtdXKoO7+28dw94wHFiwrhGkWei3i1hWg4sYn" crossorigin="anonymous"></script>
+  <script src="js/investigator.js?v=30" integrity="sha384-Xbzz2GCuKWHA7husiqBZsHVrS3hnW8foSTJ1YdNWayTndAE8vboy6IUF/Rdl9fRt" crossorigin="anonymous"></script>
+  <script src="js/site.js?v=22" integrity="sha384-TTfLkiOgm6+BxYKvHsMLs891GzMles1RC+OiJbjb6hM+NG1r08X42CKIwdw6GHd3" crossorigin="anonymous"></script>
   <script src="js/router.js?v=10" integrity="sha384-YnhwSOlUJynYft7Qd9inHzVebhTKVCCPnf6r45iZE/S8mBmBlo7iRABntAql6oi3" crossorigin="anonymous"></script>
   <script src="js/main.js?v=12" integrity="sha384-ICrgeD/OnEd5QcuKAdgy7uJwkJJVSXt+oVbRoKujfs7tG8YRNuM7rSasoSjEAq7c" crossorigin="anonymous"></script>
 </body>
