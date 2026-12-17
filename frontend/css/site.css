@@ -356,3 +356,134 @@
   .landing-faq-q { padding-inline: var(--sp-4); }
   .landing-faq-a { padding-inline: var(--sp-4); }
 }
+
+/* ============================================================
+   Stage 3b — Public sub-pages
+   (#/about, #/security, #/features, #/faq, #/contact)
+   Scoped to .public-page where possible. Tokens only.
+   ============================================================ */
+
+.public-page .pub-head { margin-inline: auto; text-align: center; }
+.public-page .pub-head .kicker { justify-content: center; }
+
+/* ---- Centered page hero ---- */
+.pub-hero { padding-block: var(--sp-20) var(--sp-14); }
+.pub-hero .container {
+  align-items: center; text-align: center; gap: var(--sp-4);
+}
+.pub-hero .kicker { justify-content: center; }
+.pub-hero h1 { max-width: 22ch; margin-inline: auto; }
+.pub-hero p {
+  max-width: 62ch; margin-inline: auto;
+  font-size: var(--fs-xl); color: var(--text-secondary); line-height: var(--lh-normal);
+}
+.pub-hero-actions {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-3);
+  margin-top: var(--sp-2);
+}
+
+/* ---- Shared callout ---- */
+.pub-note {
+  display: flex; align-items: flex-start; gap: var(--sp-4);
+  margin-top: var(--sp-5); padding: var(--sp-5);
+  border: var(--border-width) solid var(--border); border-radius: var(--r-lg);
+  background: var(--surface);
+}
+.pub-note-icon {
+  display: flex; align-items: center; justify-content: center;
+  width: var(--sp-10); height: var(--sp-10); flex: none;
+  border-radius: var(--r-md); background: var(--accent-subtle); color: var(--accent);
+}
+.pub-note-body { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.pub-note-body h3 { font-size: var(--fs-lg); }
+.pub-note-body p { color: var(--text-secondary); line-height: var(--lh-normal); font-size: var(--fs-md); }
+
+/* ---- About ---- */
+.about-split {
+  display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
+  gap: var(--sp-8); align-items: start;
+}
+.about-split .about-copy { max-width: none; }
+.about-aside { display: flex; flex-direction: column; gap: var(--sp-4); }
+.about-aside h3 { font-size: var(--fs-lg); }
+.pub-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-4); }
+.about-creator-wrap { display: flex; justify-content: center; }
+.about-creator {
+  display: flex; align-items: flex-start; gap: var(--sp-4);
+  max-width: 640px; width: 100%;
+}
+.about-creator-icon {
+  display: flex; align-items: center; justify-content: center;
+  width: var(--sp-12); height: var(--sp-12); flex: none;
+  border-radius: var(--r-md); background: var(--accent-subtle); color: var(--accent);
+}
+.about-creator h3 { font-size: var(--fs-lg); margin-bottom: var(--sp-1); }
+.about-creator p { color: var(--text-secondary); line-height: var(--lh-normal); }
+
+/* ---- Shared final CTA ---- */
+.pub-cta-wrap { padding-bottom: var(--sp-20); }
+
+/* ---- FAQ page accordion ---- */
+.faq-page .faq-tabs { justify-content: center; }
+.pub-faq-list { display: flex; flex-direction: column; gap: var(--sp-3); }
+.pub-faq-item {
+  border: var(--border-width) solid var(--border); border-radius: var(--r-lg);
+  background: var(--surface); overflow: hidden;
+}
+.pub-faq-h { margin: 0; font-size: inherit; letter-spacing: normal; }
+.pub-faq-item .pub-faq-q {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4);
+  width: 100%; min-height: var(--btn-height); padding: var(--sp-4) var(--sp-5);
+  text-align: left; font-size: var(--fs-md); font-weight: var(--fw-medium); color: var(--text);
+  background: var(--surface); transition: background var(--dur-1) var(--ease);
+}
+.pub-faq-q:hover { background: var(--surface-2); }
+.pub-faq-q:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pub-faq-q > span.pub-faq-text { flex: 1; min-width: 0; }
+.pub-faq-q > span.pub-faq-icon {
+  display: flex; align-items: center; justify-content: center; flex: none;
+  width: var(--sp-8); height: var(--sp-8); border-radius: var(--r-full);
+  background: var(--surface-2); color: var(--text-secondary);
+  transition: transform var(--dur-2) var(--ease), color var(--dur-2) var(--ease), background var(--dur-2) var(--ease);
+}
+.pub-faq-q[aria-expanded="true"] > span.pub-faq-icon {
+  transform: rotate(45deg); color: var(--accent); background: var(--accent-subtle);
+}
+.pub-faq-a { padding: 0 var(--sp-5) var(--sp-5); }
+.pub-faq-a[hidden] { display: none; }
+.pub-faq-a p { color: var(--text-secondary); line-height: var(--lh-normal); max-width: 68ch; }
+.pub-faq-cta { margin-top: var(--sp-8); align-items: flex-start; }
+
+/* ---- Contact ---- */
+.public-page p a:not(.btn) { text-decoration: underline; }
+.contact-page .contact-form-card h2 { font-size: var(--fs-2xl); letter-spacing: var(--ls-tight); }
+.contact-page .contact-side .card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3);
+}
+.contact-page .contact-side .card h3 { margin-bottom: 0; }
+.contact-page .contact-side .card p { margin-bottom: 0; }
+.contact-page .contact-side .btn {
+  max-width: 100%; height: auto; min-height: var(--btn-height);
+  white-space: normal; overflow-wrap: anywhere; text-align: left;
+}
+
+/* ---- Stage 3b responsive ---- */
+@media (max-width: 1024px) {
+  .about-split { grid-template-columns: 1fr; }
+  .pub-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pub-hero { padding-block: var(--sp-16) var(--sp-12); }
+}
+@media (max-width: 768px) {
+  .pub-hero { padding-block: var(--sp-14) var(--sp-10); }
+  .pub-hero p { font-size: var(--fs-lg); }
+  .pub-hero-actions { width: 100%; }
+}
+@media (max-width: 560px) {
+  .pub-facts { grid-template-columns: 1fr; }
+  .pub-hero-actions { flex-direction: column; align-items: stretch; }
+  .pub-hero-actions .btn { width: 100%; }
+  .about-creator { flex-direction: column; }
+  .pub-note { flex-direction: column; }
+  .pub-faq-item .pub-faq-q { padding-inline: var(--sp-4); }
+  .pub-faq-a { padding-inline: var(--sp-4); }
+}
