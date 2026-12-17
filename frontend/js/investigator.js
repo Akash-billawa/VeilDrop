@@ -350,7 +350,7 @@ window.VeilInvestigator = (() => {
               </a>`).join("")}
           </nav>
           <div class="sidebar-profile">
-            <span class="avatar">${initials}</span>
+            <span class="avatar">${esc(initials)}</span>
             <div>
               <div class="t-sm t-semibold">${esc(session.username || "Investigator")}</div>
               <div class="t-xs muted">${esc((session.role || "investigator").replace(/_/g, " "))}</div>
@@ -961,7 +961,7 @@ window.VeilInvestigator = (() => {
     }
     if (isUnlocked && m.burn_after_read && m.sender_type === "reporter" && !m.consumed_at) {
       return `
-        <div class="burn-card sealed-card" data-burn="${m.message_id}">
+        <div class="burn-card sealed-card" data-burn="${esc(m.message_id)}">
           <span class="file-icon icon-warning">${U.icon("flame")}</span>
           <div class="flex-1">
             <div class="row row-tight">
@@ -970,7 +970,7 @@ window.VeilInvestigator = (() => {
             <div class="file-info mt-1">${U.timeAgo(m.created_at)} · Sealed under the case envelope</div>
             <div class="file-info">A one-time message from the reporter is waiting. It becomes unreadable after you open it once.</div>
           </div>
-          <button class="btn btn-danger" data-reveal="${m.message_id}">Reveal message</button>
+          <button class="btn btn-danger" data-reveal="${esc(m.message_id)}">Reveal message</button>
         </div>`;
     }
     if (isUnlocked && m.burn_after_read && m.consumed_at && !m._plaintext) {
@@ -1268,7 +1268,7 @@ window.VeilInvestigator = (() => {
         </div>
         <div class="evidence-grid">
           ${evidence.length ? evidence.map((f) => `
-            <div class="card card-clickable ev-item" data-evidence="${f.evidence_id}" data-searchable>
+            <div class="card card-clickable ev-item" data-evidence="${esc(f.evidence_id)}" data-searchable>
               <div class="row">
                 <span class="file-icon">${U.icon("file")}</span>
                 <div class="file-meta">
@@ -1524,7 +1524,7 @@ window.VeilInvestigator = (() => {
         const s = AUDIT_SEV[a.severity] || AUDIT_SEV.info;
         const hash = a.event_hash ? String(a.event_hash).slice(0, 10) + "…" : "—";
         return `
-          <tr data-audit="${a.event_id}">
+          <tr data-audit="${esc(a.event_id)}">
             <td data-label="Time" class="cell-secondary">${U.formatDateTime(a.created_at)}</td>
             <td data-label="Severity"><span class="badge ${s.cls}"><span class="dot"></span> ${s.label}</span></td>
             <td data-label="Event"><span class="mono">${esc(a.event_type)}</span></td>
