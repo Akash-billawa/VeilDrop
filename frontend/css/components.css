@@ -210,6 +210,16 @@
 .file-name { font-size: var(--fs-md); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-info { font-size: var(--fs-xs); color: var(--text-muted); display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
 .file-status { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--success); font-size: var(--fs-xs); font-weight: var(--fw-medium); }
+@media (max-width: 560px) {
+  .file-row {
+    display: grid; grid-template-columns: 40px minmax(0, 1fr) auto;
+    align-items: start; gap: var(--sp-2) var(--sp-3);
+  }
+  .file-row > .file-icon { grid-column: 1; grid-row: 1 / span 2; }
+  .file-row > .file-meta { grid-column: 2; grid-row: 1; }
+  .file-row > .btn-icon.sm { grid-column: 3; grid-row: 1; }
+  .file-row > .file-status, .file-row > .badge { grid-column: 2 / -1; grid-row: 2; justify-self: start; }
+}
 
 /* ---- Dialogs ---- */
 .overlay {
