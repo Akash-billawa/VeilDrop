@@ -1,45 +1,46 @@
 /* ============================================================
-   VeilDrop Public Site — Stage 2 marketing styles
+   VeilDrop Public Site — landing extras, FAQ tabs, footer
    Token-driven; no arbitrary values. Loads after pages.css.
    ============================================================ */
 
-/* ---- Demo sleep notice ---- */
+/* ---- Slim dismissible demo notice ---- */
 .demo-notice {
-  padding: var(--sp-2) var(--sp-4);
-  background: var(--accent-soft);
+  background: var(--accent-subtle);
   border-bottom: var(--border-width) solid var(--border);
-  color: var(--text);
+  color: var(--text-secondary);
   font-size: var(--fs-sm);
-  line-height: var(--lh-normal);
-  text-align: center;
+  line-height: var(--lh-snug);
+}
+.demo-notice .container {
+  display: flex; align-items: center; justify-content: center; gap: var(--sp-3);
+  padding-block: var(--sp-2); text-align: center;
 }
 .demo-notice strong { color: var(--text); }
+.demo-notice-dismiss {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: var(--control-sm); height: var(--control-sm); border-radius: var(--r-sm);
+  color: var(--text-muted);
+  transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
+}
+.demo-notice-dismiss:hover { background: var(--accent-soft); color: var(--text); }
+.demo-notice[hidden] { display: none; }
 
 /* ---- Scroll-aware nav ---- */
 .site-nav { transition: background var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease), border-color var(--dur-2) var(--ease); }
-.site-nav.scrolled { background: var(--surface); box-shadow: var(--shadow-sm); border-bottom-color: transparent; }
-
-/* Keep section headings clear of the sticky nav for anchors + scrollIntoView */
+.site-nav.scrolled { background: color-mix(in srgb, var(--surface) 92%, transparent); box-shadow: var(--shadow-sm); }
 [id] { scroll-margin-top: calc(var(--topbar-height) + var(--sp-4)); }
 
 /* ---- Mobile nav backdrop ---- */
 .nav-backdrop {
   position: fixed; inset: 0; z-index: calc(var(--z-nav) - 1);
-  background: rgba(12, 14, 18, 0.5);
+  background: var(--overlay);
   opacity: 0; pointer-events: none;
   transition: opacity var(--dur-2) var(--ease);
 }
 .nav-backdrop.open { opacity: 1; pointer-events: auto; }
 
-/* ---- Hero cursor glow ---- */
-.hero { --gx: 70%; --gy: 20%; }
-.hero-glow {
-  position: absolute; inset: 0; z-index: 0; pointer-events: none;
-  background: radial-gradient(560px 320px at var(--gx) var(--gy), var(--accent-soft), transparent 70%);
-  opacity: 0.6;
-}
+/* ---- Hero ---- */
 .hero-inner { z-index: 1; }
-@media (pointer: coarse) { .hero-glow { display: none; } }
 
 /* ---- Testimonials carousel ---- */
 .carousel {
@@ -47,16 +48,16 @@
   background: var(--surface); border: var(--border-width) solid var(--border);
   border-radius: var(--r-lg);
 }
-.carousel:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; box-shadow: none; }
+.carousel:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .carousel-track { display: flex; transition: transform var(--dur-3) var(--ease); }
 .carousel-slide {
   flex: 0 0 100%; min-width: 100%;
-  padding: var(--sp-8) var(--sp-10);
-  display: flex; flex-direction: column; gap: var(--sp-4); align-items: flex-start;
+  padding: var(--sp-10) var(--sp-12);
+  display: flex; flex-direction: column; gap: var(--sp-5); align-items: flex-start;
 }
 .carousel-quote {
-  margin: 0; font-size: var(--fs-xl); line-height: var(--lh-normal);
-  font-weight: var(--fw-regular); color: var(--text);
+  margin: 0; font-size: var(--fs-2xl); line-height: var(--lh-snug);
+  font-weight: var(--fw-regular); color: var(--text); letter-spacing: var(--ls-tight);
 }
 .carousel-meta { display: flex; align-items: center; gap: var(--sp-3); }
 .carousel-avatar {
@@ -73,7 +74,7 @@
 }
 .carousel-btn {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 44px; height: 44px; border-radius: var(--r-full);
+  width: var(--btn-height); height: var(--btn-height); border-radius: var(--r-full);
   border: var(--border-width) solid var(--border-strong); background: var(--surface);
   color: var(--text-secondary);
   transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease);
@@ -92,7 +93,7 @@
 /* ---- FAQ category tabs ---- */
 .faq-tabs { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-6); }
 .faq-tab {
-  display: inline-flex; align-items: center; gap: var(--sp-2);
+  display: inline-flex; align-items: center; gap: var(--sp-2); min-height: var(--btn-height);
   padding: var(--sp-2) var(--sp-4); border-radius: var(--r-full);
   border: var(--border-width) solid var(--border-strong); background: var(--surface);
   color: var(--text-secondary); font-size: var(--fs-md); font-weight: var(--fw-medium);
@@ -100,32 +101,32 @@
 }
 .faq-tab:hover { border-color: var(--text-muted); color: var(--text); }
 .faq-tab[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
-.faq-tab .count { opacity: 0.75; font-family: var(--font-mono); font-size: var(--fs-xs); }
+.faq-tab .count { opacity: 0.8; font-family: var(--font-mono); font-size: var(--fs-xs); }
 .faq-panels { display: block; }
 .faq-panel { display: none; }
 .faq-panel.active { display: block; }
 
 /* ---- Rich footer ---- */
-.site-footer { padding-top: 0; padding-bottom: 0; }
+.site-footer { padding: 0; }
 .footer-grid {
   display: grid; grid-template-columns: 1.6fr 1fr 1fr 1fr; gap: var(--sp-8);
-  padding: var(--sp-10) 0 var(--sp-8);
+  padding: var(--sp-12) 0 var(--sp-8);
 }
 .footer-col { display: flex; flex-direction: column; gap: var(--sp-1); align-items: flex-start; }
 .footer-brand { gap: var(--sp-3); }
-.footer-blurb { font-size: var(--fs-sm); color: var(--text-secondary); line-height: var(--lh-normal); max-width: 30ch; }
+.footer-blurb { font-size: var(--fs-sm); color: var(--text-secondary); line-height: var(--lh-normal); max-width: 34ch; }
 .footer-title {
   font-size: var(--fs-xs); font-weight: var(--fw-semibold); letter-spacing: var(--ls-wide);
   text-transform: uppercase; color: var(--text-muted); margin: 0 0 var(--sp-2);
 }
-.footer-link { font-size: var(--fs-md); color: var(--text-secondary); padding: var(--sp-1) 0; }
+.footer-link { font-size: var(--fs-md); color: var(--text-secondary); padding: var(--sp-1) 0; min-height: var(--control-sm); display: inline-flex; align-items: center; }
 .footer-link:hover { color: var(--text); text-decoration: none; }
 .footer-bottom { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); flex-wrap: wrap; }
-.footer-tech { font-family: var(--font-mono); }
+.footer-tech { font-family: var(--font-mono); font-size: var(--fs-xs); }
 .footer-copy { color: var(--text-muted); }
 
-/* ---- About: stats, story, team ---- */
-.team-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-4); }
+/* ---- About: team ---- */
+.team-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-4); }
 .team-card { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); text-align: center; }
 .team-avatar {
   display: flex; align-items: center; justify-content: center;
@@ -138,17 +139,22 @@
 /* ---- Contact polish ---- */
 .contact-form > .btn { align-self: flex-start; }
 
+/* ---- Landing spacing ---- */
+.landing-page .section-head { margin-inline: auto; text-align: center; }
+.landing-page .section-head .kicker { justify-content: center; }
+
 /* ---- Responsive ---- */
 @media (max-width: 1024px) {
   .footer-grid { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 900px) {
-  .team-grid { grid-template-columns: repeat(2, 1fr); }
+  .team-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 768px) {
   .carousel-slide { padding: var(--sp-6); }
-  .carousel-quote { font-size: var(--fs-lg); }
+  .carousel-quote { font-size: var(--fs-xl); }
   .carousel-dots { display: none; }
+  .demo-notice .container { justify-content: space-between; text-align: left; }
 }
 @media (max-width: 560px) {
   .footer-grid { grid-template-columns: 1fr; gap: var(--sp-6); }

@@ -82,19 +82,43 @@ window.VeilUI = (() => {
     setTimeout(() => el.remove(), 240);
   }
 
+  function trapFocus(el) {
+    el.addEventListener("keydown", (e) => {
+      if (e.key !== "Tab") return;
+      const f = Array.from(el.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')).filter((n) => n.offsetParent !== null);
+      if (!f.length) return;
+      const first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && (document.activeElement === first || !el.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (document.activeElement === last || !el.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+    });
+  }
+
   function openDialog(html) {
     const overlay = document.createElement("div");
     overlay.className = "overlay";
     overlay.setAttribute("role", "dialog");
     overlay.setAttribute("aria-modal", "true");
     overlay.innerHTML = `<div class="dialog">${html}</div>`;
+    const dialog = overlay.querySelector(".dialog");
+    const heading = dialog.querySelector("h2, h3");
+    if (heading) {
+      heading.id = heading.id || "dlg-title-" + Math.random().toString(36).slice(2, 8);
+      overlay.setAttribute("aria-labelledby", heading.id);
+    } else {
+      overlay.setAttribute("aria-label", "Dialog");
+    }
     document.body.appendChild(overlay);
-    requestAnimationFrame(() => overlay.classList.add("open"));
+    trapFocus(overlay);
+    requestAnimationFrame(() => {
+      overlay.classList.add("open");
+      const f = overlay.querySelector('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
+      if (f) f.focus();
+    });
     const close = (focus) => {
       const i = modals.indexOf(close);
       if (i !== -1) modals.splice(i, 1);
       overlay.classList.remove("open");
-      setTimeout(() => { overlay.remove(); if (focus) focus.focus(); }, 200);
+      setTimeout(() => { overlay.remove(); if (focus && focus.focus) focus.focus(); }, 200);
     };
     overlay.addEventListener("click", (e) => { if (e.target === overlay) close(document.activeElement); });
     overlay.addEventListener("click", (e) => { if (e.target.closest("[data-dlg-close]")) close(document.activeElement); });
@@ -108,8 +132,10 @@ window.VeilUI = (() => {
     el.className = "drawer";
     el.setAttribute("role", "dialog");
     el.setAttribute("aria-modal", "true");
+    el.setAttribute("aria-label", "Panel");
     el.innerHTML = `<div class="drawer-panel">${html}</div>`;
     document.body.appendChild(el);
+    trapFocus(el);
     requestAnimationFrame(() => el.classList.add("open"));
     const close = () => {
       const i = modals.indexOf(close);
@@ -139,7 +165,9 @@ window.VeilUI = (() => {
           <span class="kbd">↑</span><span class="kbd">↓</span> navigate · <span class="kbd">↵</span> open · <span class="kbd">esc</span> close
         </div>
       </div>`;
+    overlay.setAttribute("aria-label", "Command palette");
     document.body.appendChild(overlay);
+    trapFocus(overlay);
     requestAnimationFrame(() => overlay.classList.add("open"));
     const input = overlay.querySelector("input");
     const list = overlay.querySelector(".palette-list");
@@ -207,7 +235,7 @@ window.VeilUI = (() => {
   /* Skeleton loading */
   function skeleton(lines = 3) {
     let out = "";
-    for (let i = 0; i < lines; i++) out += `<div class="skeleton" style="height:${i === lines - 1 ? "60%" : "16px"}"></div>`;
+    for (let i = 0; i < lines; i++) out += `<div class="skeleton skeleton-line${i === lines - 1 ? " skeleton-line-last" : ""}"></div>`;
     return out;
   }
 
@@ -283,5 +311,20 @@ window.VeilUI = (() => {
 
   function iconSvg(name) { return icon(name); }
 
-  return { icon, themeIcon, esc, toast, dismiss, openDialog, openDrawer, openPalette, closeAllModals, copy, copyAttr, skeleton, setLoading, secretToggles, formatDate, formatDateTime, timeAgo, relativeDate, initStatic, icons, iconSvg };
+  /* Turn an API or network error into a calm, plain-language message.
+     Never show raw server detail or stack text to the user. */
+  function errText(err, fallback) {
+    const status = err && err.status;
+    if (!status) return "The vault is unreachable. Check your connection and try again.";
+    if (status === 400 || status === 422) return "Some details are not valid. Check the form and try again.";
+    if (status === 401) return "Sign in again to continue.";
+    if (status === 403) return "You do not have access to do that.";
+    if (status === 404) return "That item was not found. It may have expired.";
+    if (status === 409) return "This action was already done.";
+    if (status === 429) return "Too many attempts. Wait a moment and try again.";
+    if (status >= 500) return "The vault had a problem. Try again in a moment.";
+    return fallback || "Something went wrong. Try again.";
+  }
+
+  return { icon, themeIcon, esc, toast, dismiss, openDialog, openDrawer, openPalette, closeAllModals, copy, copyAttr, skeleton, setLoading, secretToggles, formatDate, formatDateTime, timeAgo, relativeDate, initStatic, errText, icons, iconSvg };
 })();

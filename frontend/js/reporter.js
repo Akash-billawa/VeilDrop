@@ -215,13 +215,13 @@ window.VeilReporter = (() => {
                 <h1>Submit a Confidential Report</h1>
                 <p class="wizard-sub">Encrypted on your device before submission. You can leave this page at any time without a trace.</p>
               </div>
-              <div class="wizard-steps" role="tablist" aria-label="Report progress">
-                <div class="wstep active" data-step="1"><span class="ws-dot">1</span><span>Details</span></div>
-                <div class="wstep" data-step="2"><span class="ws-dot">2</span><span>Evidence</span></div>
-                <div class="wstep" data-step="3"><span class="ws-dot">3</span><span>Retention</span></div>
-                <div class="wstep" data-step="4"><span class="ws-dot">4</span><span>Review</span></div>
-                <div class="wstep" data-step="5"><span class="ws-dot">5</span><span>Protect</span></div>
-              </div>
+              <ol class="wizard-steps" aria-label="Report progress">
+                <li class="wstep active" data-step="1" aria-current="step"><span class="ws-dot">1</span><span>Details</span></li>
+                <li class="wstep" data-step="2"><span class="ws-dot">2</span><span>Evidence</span></li>
+                <li class="wstep" data-step="3"><span class="ws-dot">3</span><span>Retention</span></li>
+                <li class="wstep" data-step="4"><span class="ws-dot">4</span><span>Review</span></li>
+                <li class="wstep" data-step="5"><span class="ws-dot">5</span><span>Seal</span></li>
+              </ol>
               <div id="wizard-body"></div>
             </div>
           </div>
@@ -238,6 +238,7 @@ window.VeilReporter = (() => {
       const active = n === wizardState.stage;
       s.classList.toggle("active", active);
       s.classList.toggle("done", done);
+      if (active) s.setAttribute("aria-current", "step"); else s.removeAttribute("aria-current");
     });
     const stage = wizardState.stage;
     if (stage === 1) stageDetails(body);
@@ -369,7 +370,7 @@ window.VeilReporter = (() => {
           <span class="file-icon">${U.icon("file")}</span>
           <div class="file-meta">
             <div class="file-name">${U.esc(f.name)}</div>
-            <div class="file-info"><span>${fmtSize(f.raw ? f.raw.size : 0)}</span>·<span>Encrypted locally</span>·<span>${f.fp === null ? "hashing…" : f.fp ? "sha256:" + U.esc(f.fp) : "hash unavailable"}</span></div>
+            <div class="file-info"><span>${fmtSize(f.raw ? f.raw.size : 0)}</span>·<span>Encrypts before upload</span>·<span>${f.fp === null ? "hashing…" : f.fp ? "sha256:" + U.esc(f.fp) : "hash unavailable"}</span></div>
           </div>
           <button class="btn-icon sm" data-remove="${i}" aria-label="Remove ${U.esc(f.name)}">${U.icon("trash")}</button>
         </div>`).join("");
@@ -459,7 +460,7 @@ window.VeilReporter = (() => {
               <input type="radio" name="retention" value="${o.v}" ${wizardState.retention === o.v ? "checked" : ""} />
               <strong>${o.title}</strong>
               <span>${o.desc}</span>
-              ${wizardState.retention === o.v ? '<span class="badge badge-accent" style="margin-top:var(--sp-1)">Selected</span>' : ""}
+              ${wizardState.retention === o.v ? '<span class="badge badge-accent mt-1">Selected</span>' : ""}
             </label>`).join("")}
         </div>
         <div class="field">
@@ -573,7 +574,7 @@ window.VeilReporter = (() => {
       body.querySelectorAll(".progress-item.active").forEach((el) => el.classList.remove("active"));
       const host = body.querySelector("#protect-error");
       host.innerHTML = `
-        <div class="alert alert-error" role="alert" style="margin-top:var(--sp-5)">
+        <div class="alert alert-danger alert-spaced" role="alert">
           <span class="icon">${U.icon("alert")}</span>
           <div class="alert-body">
             <span class="alert-title">Your report was not submitted</span>
@@ -704,7 +705,7 @@ window.VeilReporter = (() => {
         <main class="site-main">
           <div class="container narrow">
             ${failedFiles.length ? `
-              <div class="alert alert-warning" style="margin-top:var(--sp-6)" role="alert">
+              <div class="alert alert-warning alert-spaced" role="alert">
                 <span class="icon">${U.icon("alert")}</span>
                 <div class="alert-body">
                   <span class="alert-title">${failedFiles.length} attachment${failedFiles.length === 1 ? "" : "s"} did not upload</span>
@@ -720,7 +721,7 @@ window.VeilReporter = (() => {
             <div class="credential-card">
               <div class="credential-head">
                 <span class="badge badge-warning"><span class="dot"></span> Shown once · Save now</span>
-                <button class="btn btn-secondary btn-sm" id="save-creds">${U.icon("download")} Save a local copy</button>
+                <span class="field-hint">Keep this screen private</span>
               </div>
               <div class="credential-row">
                 <div>
@@ -729,36 +730,34 @@ window.VeilReporter = (() => {
                 </div>
                 <button class="btn-icon" data-copy="${U.esc(outcome.case_id)}" aria-label="Copy case ID">${U.icon("copy")}</button>
               </div>
-              <div class="credential-row">
-                <div>
-                  <div class="credential-label">Case code (7 words)</div>
-                  <div class="secret-value" id="recovery-value">${OBSCURED}</div>
-                </div>
-                <div class="secret-actions">
-                  <button class="btn-icon" id="reveal-recovery" aria-label="Reveal case code">${U.icon("eye")}</button>
-                  <button class="btn-icon" data-copy="${U.esc(creds.recovery)}" aria-label="Copy recovery secret">${U.icon("copy")}</button>
+              <div class="code-field case-code-box">
+                <span class="code-field-label">Case code (7 words)</span>
+                <div class="code-field-value secret-value" id="recovery-value">${OBSCURED}</div>
+                <div class="code-field-actions">
+                  <button class="btn btn-secondary btn-sm" id="reveal-recovery" aria-label="Reveal case code">${U.icon("eye")} Reveal case code</button>
+                  <button class="btn btn-secondary btn-sm" data-copy="${U.esc(creds.recovery)}" aria-label="Copy recovery secret">${U.icon("copy")} Copy case code</button>
                 </div>
               </div>
-              <p class="credential-warn">If you lose this case code, the case is permanently unreachable — we can't recover it for you, by design.</p>
+              <p class="credential-warn">${U.icon("alert")} If you lose this case code, the case is unreachable. No one can reset or recover it for you.</p>
             </div>
 
             <div class="rec-card">
               <div class="rec-actions">
-                <button class="btn btn-secondary" id="print-creds">${U.icon("print")} Print</button>
-                <button class="btn btn-ghost" id="dl-creds">${U.icon("download")} Download as text file</button>
+                <button class="btn btn-secondary" id="save-creds">${U.icon("download")} Download a text copy</button>
+                <button class="btn btn-ghost" id="print-creds">${U.icon("print")} Print</button>
               </div>
-              <div style="padding:var(--sp-5) var(--sp-6)">
+              <div class="rec-confirm">
                 <label class="check">
                   <input type="checkbox" id="creds-confirm" />
-                  <span class="check-text">I have securely saved my case ID and recovery secret<span class="hint">You'll need both to return to this case.</span></span>
+                  <span class="check-text">I have saved this case code and my case ID<span class="hint">You need both to return. VeilDrop cannot recover them for you.</span></span>
                 </label>
               </div>
             </div>
 
             <div class="success-actions">
-              <a class="btn btn-primary btn-lg" id="continue-case" href="#/case" aria-disabled="true" style="pointer-events:none;opacity:.45">Continue to my case</a>
+              <a class="btn btn-primary btn-lg" id="continue-case" href="#/case" aria-disabled="true">Continue to my case</a>
             </div>
-            <div class="alert alert-info" style="margin-top:var(--sp-4)">
+            <div class="alert alert-info alert-top">
               <span class="icon">${U.icon("shield")}</span>
               <div class="alert-body">
                 <span class="alert-title">Need to verify your receipt?</span>
@@ -783,19 +782,17 @@ window.VeilReporter = (() => {
       revealed = !revealed;
       mount.querySelector("#recovery-value").textContent = revealed ? creds.recovery : OBSCURED;
       mount.querySelector("#recovery-value").classList.toggle("revealed", revealed);
-      revealBtn.setAttribute("aria-label", revealed ? "Hide recovery secret" : "Reveal recovery secret");
-      revealBtn.innerHTML = U.icon(revealed ? "eyeOff" : "eye");
+      revealBtn.setAttribute("aria-label", revealed ? "Hide case code" : "Reveal case code");
+      revealBtn.innerHTML = U.icon(revealed ? "eyeOff" : "eye") + (revealed ? " Hide case code" : " Reveal case code");
       if (revealed) U.toast("Make sure no one is watching your screen.", "warning");
     });
     mount.querySelector("#save-creds").addEventListener("click", dl);
-    mount.querySelector("#dl-creds").addEventListener("click", dl);
     mount.querySelector("#print-creds").addEventListener("click", () => window.print());
     const confirmEl = mount.querySelector("#creds-confirm");
     const continueEl = mount.querySelector("#continue-case");
     const setReady = (ready) => {
-      continueEl.style.pointerEvents = ready ? "" : "none";
-      continueEl.style.opacity = ready ? "" : ".45";
       continueEl.setAttribute("aria-disabled", String(!ready));
+      continueEl.setAttribute("tabindex", ready ? "0" : "-1");
     };
     confirmEl.addEventListener("change", () => setReady(confirmEl.checked));
     continueEl.addEventListener("click", (e) => {
@@ -821,7 +818,7 @@ window.VeilReporter = (() => {
           </div>
         </header>
         <main class="site-main">
-          <div class="container narrow">
+          <div class="container narrow access-wrap">
             <div class="auth-card card card-pad">
               <span class="login-icon">${U.icon("key")}</span>
               <h1>Access your case</h1>
@@ -834,8 +831,15 @@ window.VeilReporter = (() => {
                 <div class="field">
                   <label for="a-secret">Case code or recovery secret</label>
                   <div class="secret-input">
-                    <input class="input mono" id="a-secret" type="password" placeholder="7-word case code, or old 64-hex recovery secret" autocomplete="off" spellcheck="false" />
+                    <input class="input mono" id="a-secret" type="password" placeholder="7-word case code" autocomplete="off" spellcheck="false" />
                     <button class="btn-icon" type="button" data-secret-toggle="a-secret" aria-label="Show recovery secret">${U.icon("eye")}</button>
+                  </div>
+                </div>
+                <div class="alert alert-danger alert-spaced hidden" id="access-error" role="alert">
+                  <span class="icon">${U.icon("alert")}</span>
+                  <div class="alert-body">
+                    <span class="alert-title">Could not open this case</span>
+                    <span id="access-error-text"></span>
                   </div>
                 </div>
                 <button class="btn btn-primary btn-block" type="submit">Unlock my case</button>
@@ -843,10 +847,10 @@ window.VeilReporter = (() => {
               <div class="divider"></div>
               <div class="stack-xs">
                 <a class="btn btn-ghost btn-block" href="#/submit">${U.icon("plus")} Submit a new report</a>
-                <p class="field-hint" style="text-align:center">Your credentials are checked against the vault — they are never sent anywhere else.</p>
+                <p class="field-hint text-center">Your credentials are checked against the vault — they are never sent anywhere else.</p>
               </div>
             </div>
-            <div class="alert alert-info" style="margin-top:var(--sp-4)">
+            <div class="alert alert-info alert-top">
               <span class="icon">${U.icon("shield")}</span>
               <div class="alert-body">
                 <span class="alert-title">Lost your recovery information?</span>
@@ -868,6 +872,9 @@ window.VeilReporter = (() => {
       if (!secret) { form.querySelector("#a-secret").closest(".field").classList.add("invalid"); ok = false; }
       if (!ok) return;
       const btn = form.querySelector('button[type="submit"]');
+      const errBox = mount.querySelector("#access-error");
+      const errText = mount.querySelector("#access-error-text");
+      if (errBox) errBox.classList.add("hidden");
       U.setLoading(btn, true);
       btn.textContent = "Unlocking…";
 
@@ -877,6 +884,7 @@ window.VeilReporter = (() => {
         form.querySelectorAll(".field.invalid").forEach((f) => f.classList.remove("invalid"));
         form.querySelector("#a-caseid").closest(".field").classList.add("invalid");
         form.querySelector("#a-secret").closest(".field").classList.add("invalid");
+        if (errBox && errText) { errText.textContent = msg; errBox.classList.remove("hidden"); }
         U.toast(msg, "error");
       };
 
@@ -1092,7 +1100,7 @@ window.VeilReporter = (() => {
           <section class="empty" role="alert">
             <div class="empty-icon">${U.icon("alert")}</div>
             <h3>Couldn't load your case</h3>
-            <p>${U.esc(e && e.message ? e.message : "The vault didn't respond.")} Nothing about your case has changed — this is a problem reaching the vault, not with your report.</p>
+            <p>${U.esc(U.errText(e, "The vault didn't respond."))} Nothing about your case has changed — this is a problem reaching the vault, not with your report.</p>
             <button class="btn btn-primary" id="case-retry">Try again</button>
           </section>`;
         panel.querySelector("#case-retry").addEventListener("click", load);
@@ -1173,18 +1181,18 @@ window.VeilReporter = (() => {
             ${m.burn_after_read ? '<span class="badge badge-danger"><span class="dot"></span> Burn-on-read</span>' : ""}
           </div>
           <div class="msg-bubble">${formatReportBody(m._plaintext)}</div>
-          <div class="file-info" style="margin-top:var(--sp-1);align-self:flex-end"><span class="mono">decrypted locally · AES-256-GCM v1</span></div>
+          <div class="file-info info-tight"><span class="mono">decrypted locally · AES-256-GCM v1</span></div>
         </div>`;
     }
     if (m.burn_after_read && m.sender_type === "investigator" && !m.consumed_at) {
       return `
-        <div class="burn-card sealed-card" data-burn="${m.message_id}" style="border-color:var(--warning)">
-          <span class="file-icon" style="color:var(--warning)">${U.icon("flame")}</span>
-          <div style="flex:1;min-width:0">
-            <div class="row" style="gap:var(--sp-2);flex-wrap:wrap">
-              <strong style="color:var(--warning)">Burn-on-read message</strong>
+        <div class="burn-card sealed-card" data-burn="${m.message_id}">
+          <span class="file-icon icon-warning">${U.icon("flame")}</span>
+          <div class="flex-1">
+            <div class="row row-tight">
+              <strong class="text-warning">Burn-on-read message</strong>
             </div>
-            <div class="file-info" style="margin-top:var(--sp-1)">${U.timeAgo(m.created_at)} · Sealed under your case envelope</div>
+            <div class="file-info mt-1">${U.timeAgo(m.created_at)} · Sealed under your case envelope</div>
             <div class="file-info">A one-time message is waiting. It becomes unreadable after you open it once.</div>
           </div>
           <button class="btn btn-danger" data-reveal="${m.message_id}">Reveal message</button>
@@ -1192,14 +1200,14 @@ window.VeilReporter = (() => {
     }
     if (m.burn_after_read && m.consumed_at) {
       return `
-        <div class="sealed-card" style="opacity:.65">
+        <div class="sealed-card dim">
           <span class="file-icon">${U.icon("flame")}</span>
-          <div style="flex:1;min-width:0">
-            <div class="row" style="gap:var(--sp-2);flex-wrap:wrap">
+          <div class="flex-1">
+            <div class="row row-tight">
               <strong>Investigator</strong>
               <span class="badge badge-danger"><span class="dot"></span> Consumed</span>
             </div>
-            <div class="file-info" style="margin-top:var(--sp-1)">${U.timeAgo(m.created_at)}</div>
+            <div class="file-info mt-1">${U.timeAgo(m.created_at)}</div>
             <div class="file-info">This one-time message was opened and is no longer readable.</div>
           </div>
         </div>`;
@@ -1207,13 +1215,13 @@ window.VeilReporter = (() => {
     return `
       <div class="sealed-card">
         <span class="file-icon">${U.icon("lock")}</span>
-        <div style="flex:1;min-width:0">
-          <div class="row" style="gap:var(--sp-2);flex-wrap:wrap">
+        <div class="flex-1">
+          <div class="row row-tight">
             <strong>${m.sender_type === "investigator" ? "Investigator" : "You (reporter)"}</strong>
             <span class="badge badge-outline">v${m.crypto_version}</span>
             ${sealedBadge(m)}
           </div>
-          <div class="file-info" style="margin-top:var(--sp-1)">${U.timeAgo(m.created_at)}</div>
+          <div class="file-info mt-1">${U.timeAgo(m.created_at)}</div>
           <div class="file-info mono">${m.sender_type === "investigator" ? "Investigator" : "Reporter"} ciphertext · ${m.ciphertext.length / 2} bytes</div>
         </div>
       </div>`;
@@ -1246,7 +1254,7 @@ window.VeilReporter = (() => {
             <div class="composer-note">
               ${U.icon("lock")} <span>${locked ? "Case locked — messages can only be sealed with your recovery secret" : "Sealed locally · Burn-on-read available"}</span>
             </div>
-            <div style="display:flex;gap:var(--sp-2)">
+            <div class="row-tight">
               <button class="btn btn-secondary" id="composer-burn" title="Send as burn-on-read"${locked ? " disabled" : ""}>${U.icon("flame")} Burn</button>
               <button class="btn btn-primary" id="composer-send"${locked ? " disabled" : ""}>Send</button>
             </div>
@@ -1274,7 +1282,7 @@ window.VeilReporter = (() => {
         } catch (e) {
           btn.disabled = false;
           btn.textContent = label;
-          U.toast("Couldn't reveal: " + ((e && e.message) || "the vault didn't respond") + ". The message is still sealed.", "error");
+          U.toast("Couldn't reveal: " + U.errText(e, "the vault didn't respond") + ". The message is still sealed.", "error");
           return;
         }
         let plaintext = null;
@@ -1297,7 +1305,7 @@ window.VeilReporter = (() => {
           <div class="msg investigator">
             <div class="msg-meta"><span class="msg-name">Investigator</span><span>·</span><span>just now</span><span class="badge badge-danger"><span class="dot"></span> Consumed</span></div>
             ${bubble}
-            <div class="file-info" style="margin-top:var(--sp-1);align-self:flex-end"><span class="mono">burn-on-read · revealed once</span></div>
+            <div class="file-info info-tight"><span class="mono">burn-on-read · revealed once</span></div>
           </div>`;
         U.toast(plaintext === null ? "Message consumed, but it could not be decrypted." : "Message revealed. It is now unreadable to everyone.", "warning");
       };
@@ -1375,7 +1383,7 @@ window.VeilReporter = (() => {
         }
         U.toast(burn ? "Sent as burn-on-read." : "Message sent.", "success");
       } catch (e) {
-        U.toast("Couldn't send: " + e.message, "error");
+        U.toast("Couldn't send: " + U.errText(e, "the vault didn't respond") + ".", "error");
       } finally {
         U.setLoading(sendBtn, false);
       }
@@ -1426,7 +1434,7 @@ window.VeilReporter = (() => {
                 <p>Files you upload are sealed under this case envelope.</p>
               </section>`}
             ${!canDecrypt && items.length ? `
-              <p class="muted" style="margin-top:var(--sp-3)">
+              <p class="muted mt-3">
                 ${U.icon("lock")} Decryption happens on this device. Enter your recovery secret to enable downloads.
               </p>` : ""}
           </div>
@@ -1522,7 +1530,7 @@ window.VeilReporter = (() => {
 
     panel.innerHTML = `
       <div class="card card-pad">
-        <h3 style="margin-bottom:var(--sp-5)">Case timeline</h3>
+        <h3 class="mb-6">Case timeline</h3>
         ${events.length ? `
           <div class="timeline">
             ${events.slice().reverse().map((t, i) => `
@@ -1554,7 +1562,7 @@ window.VeilReporter = (() => {
                 <div class="kv-row"><span class="kv-label">Crypto version</span><span class="kv-value">v${data.crypto_version}</span></div>
                 <div class="kv-row"><span class="kv-label">Vault record</span><span class="kv-value mono">reporter-${data.case_id}</span></div>
               </div>
-              <p class="field-hint" style="margin-top:var(--sp-4)">Your report is stored as ciphertext. Only you can read it, with your recovery secret.</p>` : `
+              <p class="field-hint mt-4">Your report is stored as ciphertext. Only you can read it, with your recovery secret.</p>` : `
               <section class="empty">
                 <div class="empty-icon">${U.icon("key")}</div>
                 <h3>Envelope unavailable</h3>
@@ -1587,7 +1595,7 @@ window.VeilReporter = (() => {
                 <div class="kv-row"><span class="kv-label">Verification key</span><span class="kv-value mono" data-copy="${rc.verification_key}" title="Copy">${rc.verification_key.slice(0, 30)}… <button class="btn-icon sm" aria-label="Copy verification key">${U.icon("copy")}</button></span></div>
                 <div class="kv-row"><span class="kv-label">Signed</span><span class="kv-value">${U.formatDateTime(rc.created_at)}</span></div>
               </div>
-              <p class="field-hint" style="margin-top:var(--sp-4)">Hybrid (Ed25519 + ML-DSA-65) receipt proving the vault received exactly this report.</p>` : `
+              <p class="field-hint mt-4">Hybrid (Ed25519 + ML-DSA-65) receipt proving the vault received exactly this report.</p>` : `
               <p class="field-hint">This preview case has no signed receipt on the vault. Live cases include one you can verify anytime.</p>`}
           </div>
         </div>
