@@ -3,19 +3,20 @@
    Token-driven; no arbitrary values. Loads after pages.css.
    ============================================================ */
 
-/* ---- Slim dismissible demo notice ---- */
+/* ---- Slim, muted, single-line dismissible demo notice ---- */
 .demo-notice {
-  background: var(--accent-subtle);
+  background: var(--surface-2);
   border-bottom: var(--border-width) solid var(--border);
-  color: var(--text-secondary);
-  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
   line-height: var(--lh-snug);
 }
 .demo-notice .container {
-  display: flex; align-items: center; justify-content: center; gap: var(--sp-3);
-  padding-block: var(--sp-2); text-align: center;
+  display: flex; align-items: center; justify-content: center; gap: var(--sp-2);
+  padding-block: var(--sp-1); text-align: center;
 }
-.demo-notice strong { color: var(--text); }
+.demo-notice-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.demo-notice strong { color: var(--text-secondary); }
 .demo-notice-dismiss {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   width: var(--control-sm); height: var(--control-sm); border-radius: var(--r-sm);
