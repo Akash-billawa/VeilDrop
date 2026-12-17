@@ -666,7 +666,7 @@ window.VeilReporter = (() => {
         storeCaseId(res.case_id);
         renderCaseCreated(mount, res, { recovery, failedFiles });
       } catch (e) {
-        failed(e && e.message ? e.message + "." : "The vault could not be reached.");
+        failed(U.errText(e, "The vault could not be reached."));
       }
     })();
   }
@@ -826,7 +826,7 @@ window.VeilReporter = (() => {
               <form id="access-form" novalidate>
                 <div class="field">
                   <label for="a-caseid">Case ID</label>
-                  <input class="input mono" id="a-caseid" type="text" value="${prefillId}" placeholder="VEIL-XXXXXXXXXXXX" autocomplete="off" spellcheck="false" />
+                  <input class="input mono" id="a-caseid" type="text" value="${U.esc(prefillId)}" placeholder="VEIL-XXXXXXXXXXXX" autocomplete="off" spellcheck="false" />
                 </div>
                 <div class="field">
                   <label for="a-secret">Case code</label>
@@ -1035,7 +1035,7 @@ window.VeilReporter = (() => {
       mount.querySelector("#case-id").textContent = d.case_id;
       const status = mount.querySelector("#case-status");
       status.className = "badge " + statusBadgeClass(d.status);
-      status.innerHTML = `<span class="dot"></span> ${statusLabel(d.status)}`;
+      status.innerHTML = `<span class="dot"></span> ${U.esc(statusLabel(d.status))}`;
       /* The title and summary come from decrypting the vault's own copy of the
          report — they are never kept in the browser, so there is no local
          fallback to fall back to. */
@@ -1204,7 +1204,7 @@ window.VeilReporter = (() => {
     }
     if (m.burn_after_read && m.sender_type === "investigator" && !m.consumed_at) {
       return `
-        <div class="burn-card sealed-card" data-burn="${m.message_id}">
+        <div class="burn-card sealed-card" data-burn="${U.esc(m.message_id)}">
           <span class="file-icon icon-warning">${U.icon("flame")}</span>
           <div class="flex-1">
             <div class="row row-tight">
@@ -1213,7 +1213,7 @@ window.VeilReporter = (() => {
             <div class="file-info mt-1">${U.timeAgo(m.created_at)} · Sealed under your case envelope</div>
             <div class="file-info">A one-time message is waiting. It becomes unreadable after you open it once.</div>
           </div>
-          <button class="btn btn-danger" data-reveal="${m.message_id}">Reveal message</button>
+          <button class="btn btn-danger" data-reveal="${U.esc(m.message_id)}">Reveal message</button>
         </div>`;
     }
     if (m.burn_after_read && m.consumed_at) {
@@ -1236,7 +1236,7 @@ window.VeilReporter = (() => {
         <div class="flex-1">
           <div class="row row-tight">
             <strong>${m.sender_type === "investigator" ? "Investigator" : "You (reporter)"}</strong>
-            <span class="badge badge-outline">v${m.crypto_version}</span>
+            <span class="badge badge-outline">v${U.esc(m.crypto_version)}</span>
             ${sealedBadge(m)}
           </div>
           <div class="file-info mt-1">${U.timeAgo(m.created_at)}</div>
@@ -1430,16 +1430,16 @@ window.VeilReporter = (() => {
                   <div class="file-row">
                     <span class="file-icon">${U.icon("file")}</span>
                     <div class="file-meta">
-                      <div class="file-name">${contentTypeLabel(e.content_type)} · ${e.evidence_id.slice(0, 8)}</div>
+                      <div class="file-name">${U.esc(contentTypeLabel(e.content_type))} · ${U.esc(String(e.evidence_id || "").slice(0, 8))}</div>
                       <div class="file-info">
                         <span>${fmtSize(e.original_size)} original</span>
                         <span>${fmtSize(e.encrypted_size)} sealed</span>
                         <span>${U.formatDate(e.created_at)}</span>
                       </div>
-                      <div class="file-info mono">object: ${e.object_key}</div>
+                      <div class="file-info mono">object: ${U.esc(e.object_key)}</div>
                     </div>
                     <div class="file-actions">
-                      <button class="btn btn-ghost btn-sm" data-download="${e.evidence_id}"
+                      <button class="btn btn-ghost btn-sm" data-download="${U.esc(e.evidence_id)}"
                         ${canDecrypt ? "" : "disabled title='Unlock the case with your case code to download'"}>
                         ${U.icon("download")} Download
                       </button>
@@ -1553,8 +1553,8 @@ window.VeilReporter = (() => {
           <div class="timeline">
             ${events.slice().reverse().map((t, i) => `
               <div class="timeline-item ${i === 0 ? "current" : ""}">
-                <div class="timeline-title">${t.title}</div>
-                <div class="timeline-time">${t.detail}</div>
+                <div class="timeline-title">${U.esc(t.title)}</div>
+                <div class="timeline-time">${U.esc(t.detail)}</div>
                 <div class="timeline-time">${U.formatDateTime(t.at)}</div>
               </div>`).join("")}
           </div>` : `
@@ -1575,10 +1575,10 @@ window.VeilReporter = (() => {
           <div class="card-body">
             ${en ? `
               <div class="kv">
-                <div class="kv-row"><span class="kv-label">Encryption scheme</span><span class="kv-value mono">${en.algorithm}</span></div>
+                <div class="kv-row"><span class="kv-label">Encryption scheme</span><span class="kv-value mono">${U.esc(en.algorithm)}</span></div>
                 <div class="kv-row"><span class="kv-label">Key version</span><span class="kv-value">v${en.key_version}</span></div>
                 <div class="kv-row"><span class="kv-label">Crypto version</span><span class="kv-value">v${data.crypto_version}</span></div>
-                <div class="kv-row"><span class="kv-label">Vault record</span><span class="kv-value mono">reporter-${data.case_id}</span></div>
+                <div class="kv-row"><span class="kv-label">Vault record</span><span class="kv-value mono">reporter-${U.esc(data.case_id)}</span></div>
               </div>
               <p class="field-hint mt-4">Your report is stored as ciphertext. Only you can read it, with your case code.</p>` : `
               <section class="empty">
@@ -1608,9 +1608,9 @@ window.VeilReporter = (() => {
           <div class="card-body">
             ${rc ? `
               <div class="kv">
-                <div class="kv-row"><span class="kv-label">Ciphertext hash</span><span class="kv-value mono" data-copy="${rc.ciphertext_hash}" title="Copy">${rc.ciphertext_hash.slice(0, 30)}… <button class="btn-icon sm" aria-label="Copy ciphertext hash">${U.icon("copy")}</button></span></div>
-                <div class="kv-row"><span class="kv-label">Signature</span><span class="kv-value mono" data-copy="${rc.signature}" title="Copy">${rc.signature.slice(0, 30)}… <button class="btn-icon sm" aria-label="Copy signature">${U.icon("copy")}</button></span></div>
-                <div class="kv-row"><span class="kv-label">Verification key</span><span class="kv-value mono" data-copy="${rc.verification_key}" title="Copy">${rc.verification_key.slice(0, 30)}… <button class="btn-icon sm" aria-label="Copy verification key">${U.icon("copy")}</button></span></div>
+                <div class="kv-row"><span class="kv-label">Ciphertext hash</span><span class="kv-value mono" data-copy="${U.esc(rc.ciphertext_hash)}" title="Copy">${U.esc(String(rc.ciphertext_hash || "").slice(0, 30))}… <button class="btn-icon sm" aria-label="Copy ciphertext hash">${U.icon("copy")}</button></span></div>
+                <div class="kv-row"><span class="kv-label">Signature</span><span class="kv-value mono" data-copy="${U.esc(rc.signature)}" title="Copy">${U.esc(String(rc.signature || "").slice(0, 30))}… <button class="btn-icon sm" aria-label="Copy signature">${U.icon("copy")}</button></span></div>
+                <div class="kv-row"><span class="kv-label">Verification key</span><span class="kv-value mono" data-copy="${U.esc(rc.verification_key)}" title="Copy">${U.esc(String(rc.verification_key || "").slice(0, 30))}… <button class="btn-icon sm" aria-label="Copy verification key">${U.icon("copy")}</button></span></div>
                 <div class="kv-row"><span class="kv-label">Signed</span><span class="kv-value">${U.formatDateTime(rc.created_at)}</span></div>
               </div>
               <p class="field-hint mt-4">Hybrid (Ed25519 + ML-DSA-65) receipt proving the vault received exactly this report.</p>` : `

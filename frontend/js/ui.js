@@ -64,11 +64,12 @@ window.VeilUI = (() => {
       document.body.appendChild(root);
     }
     const el = document.createElement("div");
-    el.className = `toast toast-${type}`;
+    const kind = TOAST_ICON[type] ? type : "info";
+    el.className = `toast toast-${kind}`;
     el.setAttribute("role", "status");
     el.innerHTML = `
-      <span class="toast-icon">${icon(TOAST_ICON[type] || "check")}</span>
-      <span class="toast-message">${title ? `<strong>${title}</strong> ` : ""}${message}</span>
+      <span class="toast-icon">${icon(TOAST_ICON[kind] || "check")}</span>
+      <span class="toast-message">${title ? `<strong>${esc(title)}</strong> ` : ""}${esc(message)}</span>
       <button class="btn-icon sm" aria-label="Dismiss">${icon("x")}</button>`;
     el.querySelector(".btn-icon").addEventListener("click", () => dismiss(el));
     root.appendChild(el);
