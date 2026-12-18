@@ -213,7 +213,7 @@ def submit_report(page, url: str) -> tuple[str, str]:
     page.wait_for_timeout(5000)
     case_id = re.search(r"VEIL-[0-9A-F]{8,}", page.inner_text("body")).group(0)
     secret = page.get_attribute(
-        "button[aria-label='Copy recovery secret']", "data-copy"
+        "button[aria-label='Copy case code']", "data-copy"
     )
     return case_id, secret
 
