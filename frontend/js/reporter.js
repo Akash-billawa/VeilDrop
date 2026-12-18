@@ -1,6 +1,8 @@
 /* VeilDrop reporter screens — landing, submit wizard, case created, access, case workspace. */
 window.VeilReporter = (() => {
   const U = window.VeilUI;
+  const { html, raw } = window.VeilHTML;
+  const icon = (name) => raw(U.icon(name));
 
   const wizardState = {
     stage: 1,
@@ -189,44 +191,55 @@ window.VeilReporter = (() => {
     return ct.split("/").pop().toUpperCase();
   }
 
-  /* ---------- Submit wizard ---------- */
-  function submitShell(mount) {
-    wizardMount = mount;
-    wizardState.stage = 1;
-    mount.innerHTML = `
-      <div class="site">
-        <header class="site-nav" role="banner">
+  /* ---------- Shared reporter shell ---------- */
+  function flowShell(content, opts = {}) {
+    return html`
+      <div class="site reporter-site">
+        <header class="site-nav flow-nav" role="banner">
           <div class="container nav-inner">
             <a class="brand" href="#/" aria-label="VeilDrop home">
               <img class="brand-logo" src="img/logo.png" alt="VeilDrop logo" width="44" height="44" />
               <span class="brand-name">VeilDrop</span>
             </a>
+            <span class="flow-nav-note">${icon("lock")} Sealed in your browser</span>
             <nav class="nav-actions" aria-label="Primary">
-              <button class="btn-icon" data-theme-toggle aria-label="Switch theme">${U.themeIcon(window.VeilTheme ? window.VeilTheme.current() : "light")}</button>
-              <a class="btn btn-ghost" href="#/">Cancel</a>
+              <button class="btn-icon" data-theme-toggle aria-label="Switch theme">${raw(U.themeIcon(window.VeilTheme ? window.VeilTheme.current() : "light"))}</button>
+              <a class="btn btn-ghost" href="${opts.actionHref || "#/"}">${opts.actionLabel || "Back to home"}</a>
             </nav>
           </div>
         </header>
-        <main class="site-main">
-          <div class="container narrow">
-            <div class="wizard">
-              <div class="wizard-header">
-                <span class="badge badge-accent"><span class="dot"></span> Confidential report</span>
-                <h1>Submit a Confidential Report</h1>
-                <p class="wizard-sub">Encrypted on your device before submission. You can leave this page at any time without a trace.</p>
-              </div>
-              <ol class="wizard-steps" aria-label="Report progress">
-                <li class="wstep active" data-step="1" aria-current="step"><span class="ws-dot">1</span><span>Details</span></li>
-                <li class="wstep" data-step="2"><span class="ws-dot">2</span><span>Evidence</span></li>
-                <li class="wstep" data-step="3"><span class="ws-dot">3</span><span>Retention</span></li>
-                <li class="wstep" data-step="4"><span class="ws-dot">4</span><span>Review</span></li>
-                <li class="wstep" data-step="5"><span class="ws-dot">5</span><span>Seal</span></li>
-              </ol>
-              <div id="wizard-body"></div>
-            </div>
-          </div>
-        </main>
+        <main class="site-main" id="site-main">${content}</main>
       </div>`;
+  }
+
+  function flowHead(kicker, title, sub, iconName) {
+    return html`
+      <div class="flow-head">
+        ${iconName ? html`<span class="flow-head-icon">${icon(iconName)}</span>` : ""}
+        <span class="kicker">${kicker}</span>
+        <h1>${title}</h1>
+        <p>${sub}</p>
+      </div>`;
+  }
+
+  /* ---------- Submit wizard ---------- */
+  function submitShell(mount) {
+    wizardMount = mount;
+    wizardState.stage = 1;
+    mount.innerHTML = raw(flowShell(html`
+      <section class="flow-section">
+        <div class="container flow-narrow">
+          ${flowHead("Confidential report", "Submit a confidential report", "Encrypted in your browser before upload. You can leave at any time without a trace.")}
+          <ol class="wizard-steps" aria-label="Report progress">
+            <li class="wstep active" data-step="1" aria-current="step"><span class="ws-dot">1</span><span>Details</span></li>
+            <li class="wstep" data-step="2"><span class="ws-dot">2</span><span>Evidence</span></li>
+            <li class="wstep" data-step="3"><span class="ws-dot">3</span><span>Retention</span></li>
+            <li class="wstep" data-step="4"><span class="ws-dot">4</span><span>Review</span></li>
+            <li class="wstep" data-step="5"><span class="ws-dot">5</span><span>Seal</span></li>
+          </ol>
+          <div id="wizard-body"></div>
+        </div>
+      </section>`, { actionHref: "#/", actionLabel: "Cancel" }));
     renderStage(mount);
   }
 
@@ -251,9 +264,9 @@ window.VeilReporter = (() => {
   function stageNav(body, { back = true, nextLabel = "Continue", nextDisabled = false, nextAction, backAction } = {}) {
     const wrap = document.createElement("div");
     wrap.className = "wizard-nav";
-    wrap.innerHTML = `
-      ${back ? '<button class="btn btn-ghost" data-wz="back">Back</button>' : '<span></span>'}
-      <button class="btn btn-primary" data-wz="next" ${nextDisabled ? "disabled" : ""}>${nextLabel}</button>`;
+    wrap.innerHTML = html`
+      ${back ? html`<button class="btn btn-ghost" data-wz="back">Back</button>` : html`<span></span>`}
+      <button class="btn btn-primary" data-wz="next" ${nextDisabled ? raw("disabled") : ""}>${nextLabel}</button>`;
     wrap.querySelector("[data-wz='back']")?.addEventListener("click", () => { wizardState.stage--; renderStage(wizardMount); });
     wrap.querySelector("[data-wz='next']")?.addEventListener("click", (e) => {
       const btn = e.currentTarget;
@@ -272,63 +285,95 @@ window.VeilReporter = (() => {
       { id: "Organizational misconduct", desc: "Abuse of process or authority", icon: "alert" },
       { id: "Other", desc: "Something else you need to share", icon: "edit" },
     ];
-    body.innerHTML = `
+    const activeCat = wizardState.type || CATS[0].id;
+    body.innerHTML = html`
       <div class="wizard-body">
         <div class="alert alert-info">
-          <span class="icon">${U.icon("lock")}</span>
+          <span class="icon">${icon("lock")}</span>
           <div class="alert-body">
             <span class="alert-title">Protected on this device first</span>
             <span>Nothing you type or attach leaves this browser until you choose to seal and submit.</span>
           </div>
         </div>
-        <div class="field">
-          <label>What are you reporting?</label>
-          <div class="cat-grid" role="radiogroup" aria-label="Report category">
-            ${CATS.map((c, i) => `
-              <button type="button" class="cat-card ${wizardState.type === c.id ? "selected" : ""}" data-cat="${c.id}" role="radio" aria-checked="${wizardState.type === c.id}">
-                <span class="cat-icon">${U.icon(c.icon)}</span>
+        <div class="field cat-field">
+          <span class="field-label" id="cat-label">What are you reporting?</span>
+          <div class="cat-grid" role="radiogroup" aria-labelledby="cat-label" aria-describedby="cat-error">
+            ${CATS.map((c) => html`
+              <button type="button" class="cat-card ${wizardState.type === c.id ? "selected" : ""}" data-cat="${c.id}" role="radio" aria-checked="${wizardState.type === c.id ? "true" : "false"}" tabindex="${c.id === activeCat ? 0 : -1}">
+                <span class="cat-icon">${icon(c.icon)}</span>
                 <strong>${c.id}</strong>
                 <span>${c.desc}</span>
-              </button>`).join("")}
+              </button>`)}
           </div>
+          <p class="field-error" id="cat-error">Choose a category to continue.</p>
         </div>
         <div class="field">
           <label for="f-title">Title <span class="field-hint">— keep it factual</span></label>
-          <input class="input" id="f-title" type="text" maxlength="120" value="${U.esc(wizardState.title)}" placeholder="e.g. Undisclosed vendor payments in procurement" autocomplete="off" />
+          <input class="input" id="f-title" type="text" maxlength="120" value="${wizardState.title}" placeholder="e.g. Undisclosed vendor payments in procurement" autocomplete="off" aria-describedby="f-title-error" />
+          <p class="field-error" id="f-title-error">Please give the report a short title.</p>
         </div>
         <div class="field">
           <label for="f-summary">Summary <span class="field-hint">— one or two lines for the receiving team</span></label>
-          <textarea class="textarea" id="f-summary" rows="3" maxlength="400" placeholder="A short overview for the receiving team.">${U.esc(wizardState.summary)}</textarea>
+          <textarea class="textarea" id="f-summary" rows="3" maxlength="400" placeholder="A short overview for the receiving team.">${wizardState.summary}</textarea>
           <div class="char-count" data-count="f-summary">${wizardState.summary.length}/400</div>
         </div>
         <div class="field">
           <label for="f-details">What happened? <span class="field-hint">— optional, add as much as you're comfortable sharing</span></label>
-          <textarea class="textarea" id="f-details" rows="6" placeholder="Who, what, when, where — and anything you think matters. Avoid identifying yourself.">${U.esc(wizardState.details)}</textarea>
+          <textarea class="textarea" id="f-details" rows="6" placeholder="Who, what, when, where — and anything you think matters. Avoid identifying yourself.">${wizardState.details}</textarea>
           <div class="char-count" data-count="f-details">${wizardState.details.length} characters</div>
         </div>
       </div>`;
+    const cards = [...body.querySelectorAll(".cat-card")];
+    const catField = body.querySelector(".cat-field");
+    const catGrid = body.querySelector(".cat-grid");
+    const selectCat = (card, focus = false) => {
+      cards.forEach((c) => {
+        const on = c === card;
+        c.classList.toggle("selected", on);
+        c.setAttribute("aria-checked", String(on));
+        c.tabIndex = on ? 0 : -1;
+      });
+      catField.classList.remove("invalid");
+      catGrid.setAttribute("aria-invalid", "false");
+      if (focus) card.focus();
+    };
+    cards.forEach((card, i) => {
+      card.addEventListener("click", () => selectCat(card));
+      card.addEventListener("keydown", (e) => {
+        let idx = i;
+        if (e.key === "ArrowRight" || e.key === "ArrowDown") idx = (i + 1) % cards.length;
+        else if (e.key === "ArrowLeft" || e.key === "ArrowUp") idx = (i - 1 + cards.length) % cards.length;
+        else if (e.key === "Home") idx = 0;
+        else if (e.key === "End") idx = cards.length - 1;
+        else if (e.key === " " || e.key === "Enter") { e.preventDefault(); selectCat(card, true); return; }
+        else return;
+        e.preventDefault();
+        selectCat(cards[idx], true);
+      });
+    });
     const next = () => {
       wizardState.type = body.querySelector(".cat-card.selected")?.dataset.cat || "";
       wizardState.title = body.querySelector("#f-title").value.trim();
       wizardState.summary = body.querySelector("#f-summary").value.trim();
       wizardState.details = body.querySelector("#f-details").value.trim();
+      const titleInput = body.querySelector("#f-title");
+      const titleField = titleInput.closest(".field");
       if (!wizardState.type) {
+        catField.classList.add("invalid");
+        catGrid.setAttribute("aria-invalid", "true");
         U.toast("Choose a category to continue.", "error");
+        (body.querySelector(".cat-card.selected") || cards[0]).focus();
         return;
       }
       if (!wizardState.title) {
-        body.querySelector("#f-title").closest(".field").classList.add("invalid");
-        body.querySelector("#f-title").focus();
+        titleField.classList.add("invalid");
+        titleInput.setAttribute("aria-invalid", "true");
+        titleInput.focus();
         return;
       }
       wizardState.stage = 2;
       renderStage(wizardMount);
     };
-    body.querySelectorAll(".cat-card").forEach((card) => card.addEventListener("click", () => {
-      body.querySelectorAll(".cat-card").forEach((c) => { c.classList.remove("selected"); c.setAttribute("aria-checked", "false"); });
-      card.classList.add("selected");
-      card.setAttribute("aria-checked", "true");
-    }));
     body.querySelector("#f-details").addEventListener("input", (e) => {
       body.querySelector('[data-count="f-details"]').textContent = e.target.value.length + " characters";
     });
@@ -339,41 +384,44 @@ window.VeilReporter = (() => {
     });
     // Clear the error state as soon as the reporter starts fixing it.
     body.querySelector("#f-title").addEventListener("input", (e) => {
-      if (e.target.value.trim()) e.target.closest(".field").classList.remove("invalid");
+      if (e.target.value.trim()) {
+        e.target.closest(".field").classList.remove("invalid");
+        e.target.setAttribute("aria-invalid", "false");
+      }
     });
     stageNav(body, { back: false, nextLabel: "Continue", nextAction: next });
-    body.querySelector("#f-title").closest(".field").insertAdjacentHTML("beforeend", '<p class="field-error">Please give the report a short title.</p>');
   }
 
   function stageEvidence(body) {
-    body.innerHTML = `
+    body.innerHTML = html`
       <div class="wizard-body">
-        <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Add files">
-          <span class="dropzone-icon">${U.icon("file")}</span>
+        <div class="dropzone" id="dropzone" tabindex="0" role="button">
+          <span class="dropzone-icon">${icon("file")}</span>
           <span class="dropzone-title">Drop files here or click to browse</span>
           <span class="dropzone-hint">PDF, spreadsheets, images, archives. Files are encrypted locally before upload.</span>
         </div>
         <div class="file-list" id="file-list"></div>
         <div class="field">
           <label class="check">
-            <input type="checkbox" id="f-ev-confirm" />
+            <input type="checkbox" id="f-ev-confirm" aria-describedby="f-ev-confirm-error" />
             <span class="check-text">I confirm these files don't contain my personal identity details<span class="hint">Images are re-encoded on this device to strip metadata. File sizes are padded to buckets before upload.</span></span>
           </label>
+          <p class="field-error" id="f-ev-confirm-error">Confirm this before you continue.</p>
         </div>
       </div>`;
     const listEl = body.querySelector("#file-list");
     const confirmEl = body.querySelector("#f-ev-confirm");
 
     const paint = () => {
-      listEl.innerHTML = wizardState.files.map((f, i) => `
+      listEl.innerHTML = html`${wizardState.files.map((f, i) => html`
         <div class="file-row">
-          <span class="file-icon">${U.icon("file")}</span>
+          <span class="file-icon">${icon("file")}</span>
           <div class="file-meta">
-            <div class="file-name">${U.esc(f.name)}</div>
-            <div class="file-info"><span>${fmtSize(f.raw ? f.raw.size : 0)}</span>·<span>Fingerprinted on this device</span>·<span>Encrypted when you seal</span>·<span>${f.fp === null ? "hashing…" : f.fp ? "sha256:" + U.esc(f.fp) : "hash unavailable"}</span></div>
+            <div class="file-name">${f.name}</div>
+            <div class="file-info"><span>${fmtSize(f.raw ? f.raw.size : 0)}</span>·<span>Fingerprinted on this device</span>·<span>Encrypted when you seal</span>·<span>${f.fp === null ? "hashing…" : f.fp ? "sha256:" + f.fp : "hash unavailable"}</span></div>
           </div>
-          <button class="btn-icon sm" data-remove="${i}" aria-label="Remove ${U.esc(f.name)}">${U.icon("trash")}</button>
-        </div>`).join("");
+          <button class="btn-icon sm" data-remove="${i}" aria-label="Remove ${f.name}">${icon("trash")}</button>
+        </div>`)}`;
       listEl.querySelectorAll("[data-remove]").forEach((b) => b.addEventListener("click", () => {
         wizardState.files.splice(Number(b.dataset.remove), 1);
         paint();
@@ -430,12 +478,16 @@ window.VeilReporter = (() => {
     ["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("dragover"); }));
     dz.addEventListener("drop", (e) => { if (e.dataTransfer) addFiles(e.dataTransfer.files); });
     confirmEl.addEventListener("change", () => {
-      if (confirmEl.checked) confirmEl.closest(".field").classList.remove("invalid");
+      if (confirmEl.checked) {
+        confirmEl.closest(".field").classList.remove("invalid");
+        confirmEl.setAttribute("aria-invalid", "false");
+      }
     });
 
     stageNav(body, { back: true, nextLabel: "Continue", nextAction: () => {
       if (!confirmEl.checked) {
         confirmEl.closest(".field").classList.add("invalid");
+        confirmEl.setAttribute("aria-invalid", "true");
         confirmEl.focus();
         return;
       }
@@ -446,39 +498,40 @@ window.VeilReporter = (() => {
 
   function stageRetention(body) {
     const OPTIONS = [
-      { v: "24h", title: "24 hours", desc: "Quick triage only.", note: "Recommended for sensitive, time-critical material." },
+      { v: "24h", title: "24 hours", desc: "Quick triage only." },
       { v: "7d", title: "7 days", desc: "Short investigations." },
       { v: "30d", title: "30 days", desc: "Typical investigations." },
       { v: "org", title: "Organization policy", desc: "90 days, standard default." },
     ];
-    body.innerHTML = `
+    body.innerHTML = html`
       <div class="wizard-body">
         <p class="wizard-sub">Choose how long your report and evidence remain available. You can still extend retention later using your credentials.</p>
         <div class="retention-options" role="radiogroup" aria-label="Retention policy">
-          ${OPTIONS.map((o) => `
+          ${OPTIONS.map((o) => html`
             <label class="retention-card ${wizardState.retention === o.v ? "selected" : ""}" data-ret="${o.v}">
-              <input type="radio" name="retention" value="${o.v}" ${wizardState.retention === o.v ? "checked" : ""} />
+              <input type="radio" name="retention" value="${o.v}" ${wizardState.retention === o.v ? raw("checked") : ""} />
               <strong>${o.title}</strong>
-              <span>${o.desc}</span>
-              ${wizardState.retention === o.v ? '<span class="badge badge-accent mt-1">Selected</span>' : ""}
-            </label>`).join("")}
+              <span class="retention-desc">${o.desc}</span>
+              <span class="retention-pick">${icon("check")} Selected</span>
+            </label>`)}
         </div>
         <div class="field">
           <label class="check">
-            <input type="checkbox" id="f-burn" ${wizardState.burnOnRead ? "checked" : ""} />
+            <input type="checkbox" id="f-burn" ${wizardState.burnOnRead ? raw("checked") : ""} />
             <span class="check-text">Mark my first message as burn-on-read<span class="hint">It becomes unreadable after the receiving team opens it once.</span></span>
           </label>
         </div>
       </div>`;
     body.querySelectorAll(".retention-card").forEach((card) => {
-      card.addEventListener("click", () => {
-        body.querySelectorAll(".retention-card").forEach((c) => c.classList.remove("selected"));
-        card.classList.add("selected");
-        card.querySelector("input").checked = true;
+      card.querySelector("input").addEventListener("change", () => {
+        body.querySelectorAll(".retention-card").forEach((c) => {
+          c.classList.toggle("selected", c === card);
+        });
       });
     });
     stageNav(body, { back: true, nextLabel: "Continue", nextAction: () => {
-      wizardState.retention = body.querySelector('input[name="retention"]:checked').value;
+      const picked = body.querySelector('input[name="retention"]:checked');
+      wizardState.retention = picked ? picked.value : "org";
       wizardState.burnOnRead = body.querySelector("#f-burn").checked;
       wizardState.stage = 4;
       renderStage(wizardMount);
@@ -496,25 +549,31 @@ window.VeilReporter = (() => {
 
   function stageReview(body) {
     const fileList = wizardState.files.length
-      ? wizardState.files.map((f) => U.esc(f.name)).join(", ")
+      ? wizardState.files.map((f) => f.name).join(", ")
       : "No files attached";
     const goTo = (n) => () => { wizardState.stage = n; renderStage(wizardMount); };
-    body.innerHTML = `
+    body.innerHTML = html`
       <div class="wizard-body">
         <div class="review-grid">
-          <div class="card">
-            <div class="card-header"><h3>Report details</h3><button class="btn btn-ghost btn-sm" data-edit="1">${U.icon("edit")} Edit</button></div>
+          <section class="card review-card" aria-labelledby="review-details-title">
+            <div class="card-header">
+              <h2 id="review-details-title">Report details</h2>
+              <button type="button" class="btn btn-ghost btn-sm" data-edit="1">${icon("edit")} Edit</button>
+            </div>
             <div class="card-body review-details">
               <div class="kv">
-                <div class="kv-row"><span class="kv-label">Category</span><span class="kv-value">${U.esc(wizardState.type)}</span></div>
-                <div class="kv-row"><span class="kv-label">Title</span><span class="kv-value">${U.esc(wizardState.title)}</span></div>
-                <div class="kv-row"><span class="kv-label">Summary</span><span class="kv-value">${U.esc(wizardState.summary || "—")}</span></div>
+                <div class="kv-row"><span class="kv-label">Category</span><span class="kv-value">${wizardState.type}</span></div>
+                <div class="kv-row"><span class="kv-label">Title</span><span class="kv-value">${wizardState.title}</span></div>
+                <div class="kv-row"><span class="kv-label">Summary</span><span class="kv-value">${wizardState.summary || "—"}</span></div>
               </div>
-              ${wizardState.details ? `<p>${U.esc(wizardState.details)}</p>` : ""}
+              ${wizardState.details ? html`<p>${wizardState.details}</p>` : ""}
             </div>
-          </div>
-          <div class="card">
-            <div class="card-header"><h3>Evidence &amp; handling</h3><button class="btn btn-ghost btn-sm" data-edit="2">${U.icon("edit")} Edit</button></div>
+          </section>
+          <section class="card review-card" aria-labelledby="review-handling-title">
+            <div class="card-header">
+              <h2 id="review-handling-title">Evidence &amp; handling</h2>
+              <button type="button" class="btn btn-ghost btn-sm" data-edit="2">${icon("edit")} Edit</button>
+            </div>
             <div class="card-body review-details">
               <div class="kv">
                 <div class="kv-row"><span class="kv-label">Files</span><span class="kv-value">${fileList}</span></div>
@@ -522,10 +581,10 @@ window.VeilReporter = (() => {
                 <div class="kv-row"><span class="kv-label">First message</span><span class="kv-value">${wizardState.burnOnRead ? "Burn-on-read" : "Standard"}</span></div>
               </div>
             </div>
-          </div>
+          </section>
         </div>
         <div class="alert alert-info">
-          <span class="icon">${U.icon("lock")}</span>
+          <span class="icon">${icon("lock")}</span>
           <div class="alert-body">
             <span class="alert-title">Ready to seal</span>
             <span>Submitting will encrypt your report and evidence in this browser before anything is sent. You'll receive a case ID and a 7-word case code to return.</span>
@@ -544,7 +603,7 @@ window.VeilReporter = (() => {
      submitted — never handed a fabricated case ID and a recovery secret that unlocks
      nothing. */
   function stageProtect(body, mount) {
-    body.innerHTML = `
+    body.innerHTML = html`
       <div class="wizard-body protect">
         <div class="progress-list" role="status" aria-live="polite" aria-label="Securing your report">
           <div class="progress-item" data-p="1"><span class="progress-marker">1</span><span><span class="progress-label">Preparing report</span><div class="progress-sub">Collecting your details</div></span></div>
@@ -573,12 +632,12 @@ window.VeilReporter = (() => {
     const failed = (message) => {
       body.querySelectorAll(".progress-item.active").forEach((el) => el.classList.remove("active"));
       const host = body.querySelector("#protect-error");
-      host.innerHTML = `
+      host.innerHTML = html`
         <div class="alert alert-danger alert-spaced" role="alert">
-          <span class="icon">${U.icon("alert")}</span>
+          <span class="icon">${icon("alert")}</span>
           <div class="alert-body">
             <span class="alert-title">Your report was not submitted</span>
-            <span>${U.esc(message)} Nothing was sent to the vault, and no case was created. Your report is still here — you can try again.</span>
+            <span>${message} Nothing was sent to the vault, and no case was created. Your report is still here — you can try again.</span>
           </div>
         </div>
         <div class="wizard-nav">
@@ -674,49 +733,33 @@ window.VeilReporter = (() => {
   /* ---------- Case created ---------- */
   function renderCaseCreated(mount, outcome, creds) {
     if (!outcome || !outcome.case_id || !creds || !creds.recovery) {
-      mount.innerHTML = `
-        <div class="site"><main class="site-main"><div class="container narrow">
-          <section class="empty" role="alert">
-            <div class="empty-icon">${U.icon("alert")}</div>
-            <h3>No sealed report to show</h3>
-            <p>Credentials are shown once, immediately after a report is sealed. Start a new report to submit one.</p>
-            <a class="btn btn-primary" href="#/submit">Submit a report</a>
-          </section>
-        </div></main></div>`;
+      mount.innerHTML = raw(flowShell(html`
+        <section class="flow-section">
+          <div class="container flow-narrow">
+            ${flowHead("Case credentials", "No sealed report to show", "Credentials are shown once, immediately after a report is sealed. Start a new report to submit one.", "alert")}
+            <div class="flow-actions-center">
+              <a class="btn btn-primary" href="#/submit">Submit a report</a>
+            </div>
+          </div>
+        </section>`, { actionHref: "#/", actionLabel: "Back to home" }));
       return;
     }
     const failedFiles = (creds.failedFiles || []).filter(Boolean);
     const OBSCURED = "•••• •••• •••• •••• •••• ••••";
     let revealed = false;
-    mount.innerHTML = `
-      <div class="site">
-        <header class="site-nav" role="banner">
-          <div class="container nav-inner">
-            <a class="brand" href="#/" aria-label="VeilDrop home">
-              <img class="brand-logo" src="img/logo.png" alt="VeilDrop logo" width="44" height="44" />
-              <span class="brand-name">VeilDrop</span>
-            </a>
-            <nav class="nav-actions" aria-label="Primary">
-              <button class="btn-icon" data-theme-toggle aria-label="Switch theme">${U.themeIcon(window.VeilTheme ? window.VeilTheme.current() : "light")}</button>
-              <a class="btn btn-ghost" href="#/">Back to home</a>
-            </nav>
-          </div>
-        </header>
-        <main class="site-main">
-          <div class="container narrow">
-            ${failedFiles.length ? `
-              <div class="alert alert-warning alert-spaced" role="alert">
-                <span class="icon">${U.icon("alert")}</span>
+    mount.innerHTML = raw(flowShell(html`
+      <section class="flow-section">
+        <div class="container flow-narrow">
+          <div class="success-stack">
+            ${failedFiles.length ? html`
+              <div class="alert alert-warning" role="alert">
+                <span class="icon">${icon("alert")}</span>
                 <div class="alert-body">
                   <span class="alert-title">${failedFiles.length} attachment${failedFiles.length === 1 ? "" : "s"} did not upload</span>
-                  <span>Your report itself is sealed on the vault. These files were not attached: ${failedFiles.map((n) => U.esc(n)).join(", ")}. You can add them from your case workspace.</span>
+                  <span>Your report itself is sealed on the vault. These files were not attached: ${failedFiles.join(", ")}. You can add them from your case workspace.</span>
                 </div>
               </div>` : ""}
-            <div class="success-head">
-              <span class="success-icon">${U.icon("shield")}</span>
-              <h1>Your report is sealed.</h1>
-              <p>Sealed on the vault and your receipt was signed. Your credentials are held only for this browser tab — close it and the only way back is the secret below. Write it down now.</p>
-            </div>
+            ${flowHead("Report sealed", "Your report is sealed.", "Sealed on the vault and your receipt was signed. Your credentials are held only for this browser tab — close it and the only way back is the case code below. Write it down now.", "shield")}
 
             <div class="credential-card">
               <div class="credential-head">
@@ -726,25 +769,25 @@ window.VeilReporter = (() => {
               <div class="credential-row">
                 <div>
                   <div class="credential-label">Case ID</div>
-                  <div class="credential-value">${U.esc(outcome.case_id)}</div>
+                  <div class="credential-value">${outcome.case_id}</div>
                 </div>
-                <button class="btn-icon" data-copy="${U.esc(outcome.case_id)}" aria-label="Copy case ID">${U.icon("copy")}</button>
+                <button class="btn-icon" data-copy="${outcome.case_id}" aria-label="Copy case ID">${icon("copy")}</button>
               </div>
               <div class="code-field case-code-box">
                 <span class="code-field-label">Case code (7 words)</span>
                 <div class="code-field-value secret-value" id="recovery-value">${OBSCURED}</div>
                 <div class="code-field-actions">
-                  <button class="btn btn-secondary btn-sm" id="reveal-recovery" aria-label="Reveal case code">${U.icon("eye")} Reveal case code</button>
-                  <button class="btn btn-secondary btn-sm" data-copy="${U.esc(creds.recovery)}" aria-label="Copy recovery secret">${U.icon("copy")} Copy case code</button>
+                  <button class="btn btn-secondary btn-sm" id="reveal-recovery" aria-label="Reveal case code">${icon("eye")} Reveal case code</button>
+                  <button class="btn btn-secondary btn-sm" data-copy="${creds.recovery}" aria-label="Copy case code">${icon("copy")} Copy case code</button>
                 </div>
               </div>
-              <p class="credential-warn">${U.icon("alert")} If you lose this case code, the case is unreachable. No one can reset or recover it for you.</p>
+              <p class="credential-warn">${icon("alert")} If you lose this case code, the case is unreachable. No one can reset or recover it for you.</p>
             </div>
 
             <div class="rec-card">
               <div class="rec-actions">
-                <button class="btn btn-secondary" id="save-creds">${U.icon("download")} Download a text copy</button>
-                <button class="btn btn-ghost" id="print-creds">${U.icon("print")} Print</button>
+                <button class="btn btn-secondary" id="save-creds">${icon("download")} Download a text copy</button>
+                <button class="btn btn-ghost" id="print-creds">${icon("print")} Print</button>
               </div>
               <div class="rec-confirm">
                 <label class="check">
@@ -757,16 +800,16 @@ window.VeilReporter = (() => {
             <div class="success-actions">
               <a class="btn btn-primary btn-lg" id="continue-case" href="#/case" aria-disabled="true">Continue to my case</a>
             </div>
-            <div class="alert alert-info alert-top">
-              <span class="icon">${U.icon("shield")}</span>
+            <div class="alert alert-info">
+              <span class="icon">${icon("shield")}</span>
               <div class="alert-body">
                 <span class="alert-title">Need to verify your receipt?</span>
                 <span>You can verify the signed receipt and envelope fingerprint from your case workspace.</span>
               </div>
             </div>
           </div>
-        </main>
-      </div>`;
+        </div>
+      </section>`, { actionHref: "#/", actionLabel: "Back to home" }));
     U.copyAttr(mount);
     const credsText = `VeilDrop — report credentials\n\nCase ID: ${outcome.case_id}\nCase code (7 words): ${creds.recovery}\n\nStore this somewhere safe. It is the only way to return to your report.`;
     const dl = () => {
@@ -783,7 +826,7 @@ window.VeilReporter = (() => {
       mount.querySelector("#recovery-value").textContent = revealed ? creds.recovery : OBSCURED;
       mount.querySelector("#recovery-value").classList.toggle("revealed", revealed);
       revealBtn.setAttribute("aria-label", revealed ? "Hide case code" : "Reveal case code");
-      revealBtn.innerHTML = U.icon(revealed ? "eyeOff" : "eye") + (revealed ? " Hide case code" : " Reveal case code");
+      revealBtn.innerHTML = html`${icon(revealed ? "eyeOff" : "eye")}${revealed ? " Hide case code" : " Reveal case code"}`;
       if (revealed) U.toast("Make sure no one is watching your screen.", "warning");
     });
     mount.querySelector("#save-creds").addEventListener("click", dl);
@@ -803,64 +846,48 @@ window.VeilReporter = (() => {
   /* ---------- Access case ---------- */
   function renderAccess(mount, params) {
     const prefillId = (params && params.id) || "";
-    mount.innerHTML = `
-      <div class="site">
-        <header class="site-nav" role="banner">
-          <div class="container nav-inner">
-            <a class="brand" href="#/" aria-label="VeilDrop home">
-              <img class="brand-logo" src="img/logo.png" alt="VeilDrop logo" width="44" height="44" />
-              <span class="brand-name">VeilDrop</span>
-            </a>
-            <nav class="nav-actions" aria-label="Primary">
-              <button class="btn-icon" data-theme-toggle aria-label="Switch theme">${U.themeIcon(window.VeilTheme ? window.VeilTheme.current() : "light")}</button>
-              <a class="btn btn-ghost" href="#/">Back to home</a>
-            </nav>
-          </div>
-        </header>
-        <main class="site-main">
-          <div class="container narrow access-wrap">
-            <div class="auth-card card card-pad">
-              <span class="login-icon">${U.icon("key")}</span>
-              <h1>Access your case</h1>
-              <p class="auth-sub">Enter the credentials from your sealed receipt. They decrypt the case on your device.</p>
-              <form id="access-form" novalidate>
-                <div class="field">
-                  <label for="a-caseid">Case ID</label>
-                  <input class="input mono" id="a-caseid" type="text" value="${U.esc(prefillId)}" placeholder="VEIL-XXXXXXXXXXXX" autocomplete="off" spellcheck="false" />
-                </div>
-                <div class="field">
-                  <label for="a-secret">Case code</label>
-                  <div class="secret-input">
-                    <input class="input mono" id="a-secret" type="password" placeholder="7-word case code" autocomplete="off" spellcheck="false" />
-                    <button class="btn-icon" type="button" data-secret-toggle="a-secret" aria-label="Show case code">${U.icon("eye")}</button>
-                  </div>
-                  <p class="field-hint">Older cases may call this a recovery secret. It's the same thing.</p>
-                </div>
-                <div class="alert alert-danger alert-spaced hidden" id="access-error" role="alert">
-                  <span class="icon">${U.icon("alert")}</span>
-                  <div class="alert-body">
-                    <span class="alert-title">Could not open this case</span>
-                    <span id="access-error-text"></span>
-                  </div>
-                </div>
-                <button class="btn btn-primary btn-block" type="submit">Unlock my case</button>
-              </form>
-              <div class="divider"></div>
-              <div class="stack-xs">
-                <a class="btn btn-ghost btn-block" href="#/submit">${U.icon("plus")} Submit a new report</a>
-                <p class="field-hint text-center">Your credentials are checked against the vault — they are never sent anywhere else.</p>
+    mount.innerHTML = raw(flowShell(html`
+      <section class="flow-section">
+        <div class="container flow-narrow access-flow">
+          ${flowHead("Case access", "Access your case", "Enter the case ID and case code from your sealed receipt. They decrypt the case on your device.")}
+          <div class="card card-pad flow-card">
+            <form id="access-form" novalidate>
+              <div class="field">
+                <label for="a-caseid">Case ID</label>
+                <input class="input mono" id="a-caseid" type="text" value="${prefillId}" placeholder="VEIL-XXXXXXXXXXXX" autocomplete="off" spellcheck="false" />
               </div>
-            </div>
-            <div class="alert alert-info alert-top">
-              <span class="icon">${U.icon("shield")}</span>
-              <div class="alert-body">
-                <span class="alert-title">Lost your recovery information?</span>
-                <span>By design, VeilDrop cannot restore it for you. If you still have the case ID, the receiving team can extend retention or help you share additional context.</span>
+              <div class="field">
+                <label for="a-secret">Case code</label>
+                <div class="secret-input">
+                  <input class="input mono" id="a-secret" type="password" placeholder="7-word case code" autocomplete="off" spellcheck="false" />
+                  <button class="btn-icon" type="button" data-secret-toggle="a-secret" aria-label="Show case code">${icon("eye")}</button>
+                </div>
+                <p class="field-hint">Older cases may call this a recovery secret. It's the same thing.</p>
               </div>
+              <div class="alert alert-danger alert-spaced hidden" id="access-error" role="alert">
+                <span class="icon">${icon("alert")}</span>
+                <div class="alert-body">
+                  <span class="alert-title">Could not open this case</span>
+                  <span id="access-error-text"></span>
+                </div>
+              </div>
+              <button class="btn btn-primary btn-block" type="submit">Unlock my case</button>
+            </form>
+            <hr class="divider" />
+            <div class="stack-xs">
+              <a class="btn btn-ghost btn-block" href="#/submit">${icon("plus")} Submit a new report</a>
+              <p class="field-hint text-center">Your credentials are checked against the vault — they are never sent anywhere else.</p>
             </div>
           </div>
-        </main>
-      </div>`;
+          <div class="alert alert-info alert-top">
+            <span class="icon">${icon("shield")}</span>
+            <div class="alert-body">
+              <span class="alert-title">Lost your recovery information?</span>
+              <span>By design, VeilDrop cannot restore it for you. If you still have the case ID, the receiving team can extend retention or help you share additional context.</span>
+            </div>
+          </div>
+        </div>
+      </section>`, { actionHref: "#/", actionLabel: "Back to home" }));
     U.secretToggles(mount);
     const form = mount.querySelector("#access-form");
     form.addEventListener("submit", (e) => {
@@ -868,10 +895,22 @@ window.VeilReporter = (() => {
       const id = form.querySelector("#a-caseid").value.trim().toUpperCase();
       const secret = form.querySelector("#a-secret").value.trim();
       let ok = true;
+      let firstInvalid = null;
       form.querySelectorAll(".field.invalid").forEach((f) => f.classList.remove("invalid"));
-      if (!id) { form.querySelector("#a-caseid").closest(".field").classList.add("invalid"); ok = false; }
-      if (!secret) { form.querySelector("#a-secret").closest(".field").classList.add("invalid"); ok = false; }
-      if (!ok) return;
+      form.querySelectorAll("#a-caseid, #a-secret").forEach((el) => el.setAttribute("aria-invalid", "false"));
+      if (!id) {
+        form.querySelector("#a-caseid").closest(".field").classList.add("invalid");
+        form.querySelector("#a-caseid").setAttribute("aria-invalid", "true");
+        firstInvalid = form.querySelector("#a-caseid");
+        ok = false;
+      }
+      if (!secret) {
+        form.querySelector("#a-secret").closest(".field").classList.add("invalid");
+        form.querySelector("#a-secret").setAttribute("aria-invalid", "true");
+        firstInvalid = firstInvalid || form.querySelector("#a-secret");
+        ok = false;
+      }
+      if (!ok) { if (firstInvalid) firstInvalid.focus(); return; }
       const btn = form.querySelector('button[type="submit"]');
       const errBox = mount.querySelector("#access-error");
       const errText = mount.querySelector("#access-error-text");
@@ -885,6 +924,8 @@ window.VeilReporter = (() => {
         form.querySelectorAll(".field.invalid").forEach((f) => f.classList.remove("invalid"));
         form.querySelector("#a-caseid").closest(".field").classList.add("invalid");
         form.querySelector("#a-secret").closest(".field").classList.add("invalid");
+        form.querySelector("#a-caseid").setAttribute("aria-invalid", "true");
+        form.querySelector("#a-secret").setAttribute("aria-invalid", "true");
         if (errBox && errText) { errText.textContent = msg; errBox.classList.remove("hidden"); }
         U.toast(msg, "error");
       };
@@ -941,7 +982,10 @@ window.VeilReporter = (() => {
 
     // Drop the error state as soon as the reporter starts correcting it.
     mount.querySelectorAll("#a-caseid, #a-secret").forEach((el) => {
-      el.addEventListener("input", () => el.closest(".field").classList.remove("invalid"));
+      el.addEventListener("input", () => {
+        el.closest(".field").classList.remove("invalid");
+        el.setAttribute("aria-invalid", "false");
+      });
     });
   }
 
@@ -954,78 +998,47 @@ window.VeilReporter = (() => {
     /* No case is open in this tab. Guessing at one would show somebody else's
        case ID in the header, so send the reporter back to the door instead. */
     if (!caseId) {
-      mount.innerHTML = `
-        <div class="site">
-          <header class="site-nav" role="banner">
-            <div class="container nav-inner">
-              <a class="brand" href="#/" aria-label="VeilDrop home">
-                <img class="brand-logo" src="img/logo.png" alt="VeilDrop logo" width="44" height="44" />
-                <span class="brand-name">VeilDrop</span>
-              </a>
-              <nav class="nav-actions" aria-label="Primary">
-                <button class="btn-icon" data-theme-toggle aria-label="Switch theme">${U.themeIcon(window.VeilTheme ? window.VeilTheme.current() : "light")}</button>
-                <a class="btn btn-ghost" href="#/">Back to home</a>
-              </nav>
+      mount.innerHTML = raw(flowShell(html`
+        <section class="flow-section">
+          <div class="container flow-narrow">
+            ${flowHead("Case workspace", "No case is open", "Your credentials are held only for the browser tab you unlocked in, so a new tab starts locked. Enter your case ID and case code to open your case.", "lock")}
+            <div class="flow-actions-center">
+              <a class="btn btn-primary btn-lg" href="#/access">Access my case</a>
+              <a class="btn btn-secondary btn-lg" href="#/submit">Submit a report</a>
             </div>
-          </header>
-          <main class="site-main">
-            <div class="container narrow">
-              <section class="empty">
-                <div class="empty-icon">${U.icon("lock")}</div>
-                <h3>No case is open</h3>
-                <p>Your credentials are held only for the browser tab you unlocked in, so a new tab starts locked. Enter your case ID and case code to open your case.</p>
-                <a class="btn btn-primary" href="#/access">Access my case</a>
-              </section>
-            </div>
-          </main>
-        </div>`;
+          </div>
+        </section>`, { actionHref: "#/", actionLabel: "Back to home" }));
       return;
     }
 
-    mount.innerHTML = `
-      <div class="site">
-        <header class="site-nav" role="banner">
-          <div class="container nav-inner">
-            <a class="brand" href="#/" aria-label="VeilDrop home">
-              <img class="brand-logo" src="img/logo.png" alt="VeilDrop logo" width="44" height="44" />
-              <span class="brand-name">VeilDrop</span>
-            </a>
-            <nav class="nav-actions" aria-label="Primary">
-              <button class="btn-icon" data-theme-toggle aria-label="Switch theme">${U.themeIcon(window.VeilTheme ? window.VeilTheme.current() : "light")}</button>
-              <a class="btn btn-ghost" href="#/access">Switch case</a>
-            </nav>
+    mount.innerHTML = raw(flowShell(html`
+      <div class="container workspace-wrap">
+        <header class="case-top">
+          <div class="case-top-copy">
+            <div class="case-meta">
+              <span class="badge badge-outline mono" id="case-id">${caseId}</span>
+              <span class="badge badge-success" id="case-status"><span class="dot"></span> Loading</span>
+            </div>
+            <h1 id="case-title">Loading case…</h1>
+            <p class="case-sub" id="case-sub"></p>
           </div>
+          <aside class="card card-pad case-side" aria-label="Case facts">
+            <div class="kv">
+              <div class="kv-row"><span class="kv-label">Case created</span><span class="kv-value" id="case-created">—</span></div>
+              <div class="kv-row"><span class="kv-label">Retention</span><span class="kv-value" id="case-retention">—</span></div>
+              <div class="kv-row"><span class="kv-label">Your role</span><span class="kv-value" id="case-role">Reporter</span></div>
+            </div>
+            <a class="btn btn-secondary btn-block" href="#/access" id="leave-case">${icon("lock")} Leave case securely</a>
+          </aside>
         </header>
-        <main class="site-main">
-          <div class="container">
-            <div class="case-head">
-              <div>
-                <div class="case-meta">
-                  <span class="badge badge-outline mono" id="case-id">${U.esc(caseId)}</span>
-                  <span class="badge badge-success" id="case-status"><span class="dot"></span> Loading</span>
-                </div>
-                <h1 id="case-title">Loading case…</h1>
-                <p class="case-sub" id="case-sub"></p>
-              </div>
-              <div class="case-head-right">
-                <div class="kv">
-                  <div class="kv-row"><span class="kv-label">Case created</span><span class="kv-value" id="case-created">—</span></div>
-                  <div class="kv-row"><span class="kv-label">Retention</span><span class="kv-value" id="case-retention">—</span></div>
-                  <div class="kv-row"><span class="kv-label">Your role</span><span class="kv-value" id="case-role">Reporter</span></div>
-                </div>
-                <a class="btn btn-secondary" href="#/access" id="leave-case">Leave case securely</a>
-              </div>
-            </div>
 
-            <div id="case-demo-banner"></div>
+        <div id="case-demo-banner"></div>
 
-            <div class="tabs" role="tablist" aria-label="Case sections">
-              ${tabs.map((t, i) => `<button class="tab" role="tab" id="tab-${i}" aria-selected="${i === 0}" aria-controls="case-tab" tabindex="${i === 0 ? 0 : -1}" data-tab="${i}">${t}</button>`).join("")}
-            </div>
-            <div class="tab-panel" id="case-tab" role="tabpanel" aria-labelledby="tab-0"></div>
-          </div>
-        </main>
-      </div>`;
+        <div class="tabs" role="tablist" aria-label="Case sections">
+          ${tabs.map((t, i) => html`<button class="tab" role="tab" id="tab-${i}" aria-selected="${i === 0 ? "true" : "false"}" aria-controls="case-tab" tabindex="${i === 0 ? 0 : -1}" data-tab="${i}">${t}</button>`)}
+        </div>
+        <div class="tab-panel" id="case-tab" role="tabpanel" aria-labelledby="tab-0"></div>
+      </div>`, { actionHref: "#/access", actionLabel: "Switch case" }));
 
     const panel = mount.querySelector("#case-tab");
     let data = null;
@@ -1035,7 +1048,7 @@ window.VeilReporter = (() => {
       mount.querySelector("#case-id").textContent = d.case_id;
       const status = mount.querySelector("#case-status");
       status.className = "badge " + statusBadgeClass(d.status);
-      status.innerHTML = `<span class="dot"></span> ${U.esc(statusLabel(d.status))}`;
+      status.innerHTML = html`<span class="dot"></span> ${statusLabel(d.status)}`;
       /* The title and summary come from decrypting the vault's own copy of the
          report — they are never kept in the browser, so there is no local
          fallback to fall back to. */
@@ -1049,18 +1062,18 @@ window.VeilReporter = (() => {
       mount.querySelector("#case-retention").textContent = d.expires_at ? retentionLabel(d.created_at, d.expires_at) : "—";
       const banner = mount.querySelector("#case-demo-banner");
       if (!data._decrypted) {
-        banner.innerHTML = `
+        banner.innerHTML = html`
           <div class="alert alert-warning" role="alert">
-            <span class="icon">${U.icon("alert")}</span>
+            <span class="icon">${icon("alert")}</span>
             <div class="alert-body">
               <span class="alert-title">This case could not be decrypted</span>
               <span>Your case code didn't unwrap this case's key, so message and report contents stay sealed. Re-enter your credentials to try again.</span>
             </div>
           </div>`;
       } else if (!d.envelope) {
-        banner.innerHTML = `
+        banner.innerHTML = html`
           <div class="alert alert-info">
-            <span class="icon">${U.icon("lock")}</span>
+            <span class="icon">${icon("lock")}</span>
             <div class="alert-body">
               <span class="alert-title">Sealed case · live vault</span>
               <span>This case is stored as ciphertext. Message contents are only readable with your case code on your device.</span>
@@ -1079,16 +1092,16 @@ window.VeilReporter = (() => {
     };
 
     const load = async () => {
-      panel.innerHTML = `<div class="card card-pad">${U.skeleton(5)}</div>`;
+      panel.innerHTML = html`<div class="card card-pad">${raw(U.skeleton(5))}</div>`;
       try {
         data = await apiFetch("/api/v1/reporter/cases/" + encodeURIComponent(caseId));
       } catch (e) {
         if (!mount.isConnected) return;
         if (e.status === 404 || e.status === 410) {
-          panel.innerHTML = `
+          panel.innerHTML = html`
             <section class="empty" role="alert">
-              <div class="empty-icon">${U.icon("alert")}</div>
-              <h3>${e.status === 410 ? "This case has expired" : "Case not found"}</h3>
+              <div class="empty-icon">${icon("alert")}</div>
+              <h2>${e.status === 410 ? "This case has expired" : "Case not found"}</h2>
               <p>${e.status === 410 ? "Retention has ended and the case was purged from the vault." : "No case matches that ID on the vault."}</p>
               <a class="btn btn-primary" href="#/access">Try another case</a>
             </section>`;
@@ -1097,11 +1110,11 @@ window.VeilReporter = (() => {
         /* Anything else means we simply don't know the state of this case.
            Showing sample messages here would be indistinguishable from real
            correspondence, so show the failure and offer a retry. */
-        panel.innerHTML = `
+        panel.innerHTML = html`
           <section class="empty" role="alert">
-            <div class="empty-icon">${U.icon("alert")}</div>
-            <h3>Couldn't load your case</h3>
-            <p>${U.esc(U.errText(e, "The vault didn't respond."))} Nothing about your case has changed — this is a problem reaching the vault, not with your report.</p>
+            <div class="empty-icon">${icon("alert")}</div>
+            <h2>Couldn't load your case</h2>
+            <p>${U.errText(e, "The vault didn't respond.")} Nothing about your case has changed — this is a problem reaching the vault, not with your report.</p>
             <button class="btn btn-primary" id="case-retry">Try again</button>
           </section>`;
         panel.querySelector("#case-retry").addEventListener("click", load);
@@ -1144,18 +1157,18 @@ window.VeilReporter = (() => {
        next person to open this tab is one click from the case. Ask first. */
     mount.querySelector("#leave-case").addEventListener("click", (e) => {
       e.preventDefault();
-      const dlg = U.openDialog(`
+      const dlg = U.openDialog(raw(html`
         <div class="dialog-header">
           <h2>Leave this case?</h2>
-          <button class="btn-icon sm" data-dlg-close aria-label="Close">${U.icon("x")}</button>
+          <button class="btn-icon sm" data-dlg-close aria-label="Close">${icon("x")}</button>
         </div>
         <div class="dialog-body">
           <p>Your case ID and case code will be removed from this browser. You need both to return. VeilDrop cannot recover them for you.</p>
         </div>
         <div class="dialog-footer">
           <button class="btn btn-secondary" data-dlg-close>Stay</button>
-          <button class="btn btn-danger" id="confirm-leave-case">${U.icon("lock")} Leave case</button>
-        </div>`);
+          <button class="btn btn-danger" id="confirm-leave-case">${icon("lock")} Leave case</button>
+        </div>`));
       dlg.overlay.querySelector("#confirm-leave-case").addEventListener("click", () => {
         clearReporter();
         dlg.close();
@@ -1169,8 +1182,8 @@ window.VeilReporter = (() => {
 
   function sealedBadge(m) {
     if (!m.burn_after_read) return "";
-    if (m.consumed_at) return `<span class="badge badge-danger"><span class="dot"></span> Consumed</span>`;
-    return `<span class="badge badge-warning"><span class="dot"></span> Burn-on-read</span>`;
+    if (m.consumed_at) return html`<span class="badge badge-danger"><span class="dot"></span> Consumed</span>`;
+    return html`<span class="badge badge-warning"><span class="dot"></span> Burn-on-read</span>`;
   }
 
   function formatReportBody(text) {
@@ -1178,34 +1191,34 @@ window.VeilReporter = (() => {
       const obj = JSON.parse(text);
       if (obj && typeof obj === "object" && (obj.category || obj.title)) {
         const fields = [];
-        if (obj.category) fields.push(`<div class="report-field"><span class="report-label">Category</span><span>${U.esc(obj.category)}</span></div>`);
-        if (obj.title) fields.push(`<div class="report-field"><span class="report-label">Title</span><span>${U.esc(obj.title)}</span></div>`);
-        if (obj.summary) fields.push(`<div class="report-field"><span class="report-label">Summary</span><span>${U.esc(obj.summary)}</span></div>`);
-        if (obj.details) fields.push(`<div class="report-field"><span class="report-label">Details</span><span>${U.esc(obj.details)}</span></div>`);
-        if (fields.length) return `<div class="report-body">${fields.join("")}</div>`;
+        if (obj.category) fields.push(html`<div class="report-field"><span class="report-label">Category</span><span>${obj.category}</span></div>`);
+        if (obj.title) fields.push(html`<div class="report-field"><span class="report-label">Title</span><span>${obj.title}</span></div>`);
+        if (obj.summary) fields.push(html`<div class="report-field"><span class="report-label">Summary</span><span>${obj.summary}</span></div>`);
+        if (obj.details) fields.push(html`<div class="report-field"><span class="report-label">Details</span><span>${obj.details}</span></div>`);
+        if (fields.length) return html`<div class="report-body">${fields}</div>`;
       }
-    } catch {}
-    return U.esc(text);
+    } catch (_) {}
+    return html`${text}`;
   }
 
   function sealedMsgCard(m) {
     if (m._plaintext && !(m.burn_after_read && m.sender_type === "investigator" && !m.consumed_at)) {
-      return `
+      return html`
         <div class="msg ${m.sender_type === "investigator" ? "investigator" : "reporter"}">
           <div class="msg-meta">
             <span class="msg-name">${m.sender_type === "investigator" ? "Investigator" : "You (reporter)"}</span>
             <span>·</span>
             <span>${U.timeAgo(m.created_at)}</span>
-            ${m.burn_after_read ? '<span class="badge badge-danger"><span class="dot"></span> Burn-on-read</span>' : ""}
+            ${m.burn_after_read ? html`<span class="badge badge-danger"><span class="dot"></span> Burn-on-read</span>` : ""}
           </div>
           <div class="msg-bubble">${formatReportBody(m._plaintext)}</div>
           <div class="file-info info-tight"><span class="mono">decrypted locally · AES-256-GCM v1</span></div>
         </div>`;
     }
     if (m.burn_after_read && m.sender_type === "investigator" && !m.consumed_at) {
-      return `
-        <div class="burn-card sealed-card" data-burn="${U.esc(m.message_id)}">
-          <span class="file-icon icon-warning">${U.icon("flame")}</span>
+      return html`
+        <div class="burn-card sealed-card" data-burn="${m.message_id}">
+          <span class="file-icon icon-warning">${icon("flame")}</span>
           <div class="flex-1">
             <div class="row row-tight">
               <strong class="text-warning">Burn-on-read message</strong>
@@ -1213,13 +1226,13 @@ window.VeilReporter = (() => {
             <div class="file-info mt-1">${U.timeAgo(m.created_at)} · Sealed under your case envelope</div>
             <div class="file-info">A one-time message is waiting. It becomes unreadable after you open it once.</div>
           </div>
-          <button class="btn btn-danger" data-reveal="${U.esc(m.message_id)}">Reveal message</button>
+          <button class="btn btn-danger" data-reveal="${m.message_id}">Reveal message</button>
         </div>`;
     }
     if (m.burn_after_read && m.consumed_at) {
-      return `
+      return html`
         <div class="sealed-card dim">
-          <span class="file-icon">${U.icon("flame")}</span>
+          <span class="file-icon">${icon("flame")}</span>
           <div class="flex-1">
             <div class="row row-tight">
               <strong>Investigator</strong>
@@ -1230,13 +1243,13 @@ window.VeilReporter = (() => {
           </div>
         </div>`;
     }
-    return `
+    return html`
       <div class="sealed-card">
-        <span class="file-icon">${U.icon("lock")}</span>
+        <span class="file-icon">${icon("lock")}</span>
         <div class="flex-1">
           <div class="row row-tight">
             <strong>${m.sender_type === "investigator" ? "Investigator" : "You (reporter)"}</strong>
-            <span class="badge badge-outline">v${U.esc(m.crypto_version)}</span>
+            <span class="badge badge-outline">v${m.crypto_version}</span>
             ${sealedBadge(m)}
           </div>
           <div class="file-info mt-1">${U.timeAgo(m.created_at)}</div>
@@ -1248,33 +1261,33 @@ window.VeilReporter = (() => {
   function paintConversation(panel, data, caseId) {
     const msgs = data.messages || [];
     const locked = !data._dek;
-    panel.innerHTML = `
+    panel.innerHTML = html`
       <div class="conversation-layout">
         <div class="alert alert-info">
-          <span class="icon">${U.icon("lock")}</span>
+          <span class="icon">${icon("lock")}</span>
           <div class="alert-body">
             <span class="alert-title">End-to-end encrypted conversation</span>
             <span>The vault stores only ciphertext. ${msgs.length ? "Messages below show their sealed state on the server." : "Send a message below — it will be sealed before it reaches the vault."}</span>
           </div>
         </div>
         <div class="thread" id="sealed-thread">
-          ${msgs.map(sealedMsgCard).join("")}
-          ${msgs.length ? "" : `
+          ${msgs.map(sealedMsgCard)}
+          ${msgs.length ? "" : html`
             <section class="empty">
-              <div class="empty-icon">${U.icon("file")}</div>
-              <h3>No messages yet</h3>
+              <div class="empty-icon">${icon("file")}</div>
+              <h2>No messages yet</h2>
               <p>Your report is the first message. Send a note below when you're ready.</p>
             </section>`}
         </div>
         <div class="composer">
-          <textarea id="composer-input" placeholder="${locked ? "Unlock this case to write a message" : "Write a message… (sealed on your device before sending)"}" aria-label="New message"${locked ? " disabled" : ""}></textarea>
+          <textarea id="composer-input" placeholder="${locked ? "Unlock this case to write a message" : "Write a message… (sealed on your device before sending)"}" aria-label="New message" ${locked ? raw("disabled") : ""}></textarea>
           <div class="composer-toolbar">
             <div class="composer-note">
-              ${U.icon("lock")} <span>${locked ? "Case locked — messages can only be sealed with your case code" : "Sealed locally · Burn-on-read available"}</span>
+              ${icon("lock")} <span>${locked ? "Case locked — messages can only be sealed with your case code" : "Sealed locally · Burn-on-read available"}</span>
             </div>
             <div class="row-tight">
-              <button class="btn btn-secondary" id="composer-burn" title="Send as burn-on-read"${locked ? " disabled" : ""}>${U.icon("flame")} Burn</button>
-              <button class="btn btn-primary" id="composer-send"${locked ? " disabled" : ""}>Send</button>
+              <button class="btn btn-secondary" id="composer-burn" title="Send as burn-on-read" ${locked ? raw("disabled") : ""}>${icon("flame")} Burn</button>
+              <button class="btn btn-primary" id="composer-send" ${locked ? raw("disabled") : ""}>Send</button>
             </div>
           </div>
         </div>
@@ -1317,9 +1330,9 @@ window.VeilReporter = (() => {
         /* The read is already spent server-side, so say so plainly rather than
            substituting placeholder text that looks like the real message. */
         const bubble = plaintext === null
-          ? `<div class="msg-bubble"><em>This message was consumed on the vault, but it could not be decrypted here — its envelope doesn't match your case key. The contents are unrecoverable.</em></div>`
-          : `<div class="msg-bubble">${formatReportBody(plaintext)}</div>`;
-        card.outerHTML = `
+          ? html`<div class="msg-bubble"><em>This message was consumed on the vault, but it could not be decrypted here — its envelope doesn't match your case key. The contents are unrecoverable.</em></div>`
+          : html`<div class="msg-bubble">${formatReportBody(plaintext)}</div>`;
+        card.outerHTML = html`
           <div class="msg investigator">
             <div class="msg-meta"><span class="msg-name">Investigator</span><span>·</span><span>just now</span><span class="badge badge-danger"><span class="dot"></span> Consumed</span></div>
             ${bubble}
@@ -1335,15 +1348,15 @@ window.VeilReporter = (() => {
       if (!text) { U.toast("Write a message first.", "error"); return; }
       const proceed = () => finishSend(burn);
       if (burn) {
-        const { overlay, close } = U.openDialog(`
-          <div class="dialog-header"><h2>Send burn-on-read?</h2><button class="btn-icon" data-dlg-close aria-label="Close">${U.icon("x")}</button></div>
+        const { overlay, close } = U.openDialog(raw(html`
+          <div class="dialog-header"><h2>Send burn-on-read?</h2><button class="btn-icon" data-dlg-close aria-label="Close">${icon("x")}</button></div>
           <div class="dialog-body">
             <p>This message becomes unreadable immediately after the receiving team opens it once. It cannot be retrieved afterwards.</p>
           </div>
           <div class="dialog-footer">
             <button class="btn btn-ghost" data-dlg-close>Cancel</button>
-            <button class="btn btn-danger" data-confirm-burn>${U.icon("flame")} Confirm burn-on-read</button>
-          </div>`);
+            <button class="btn btn-danger" data-confirm-burn>${icon("flame")} Confirm burn-on-read</button>
+          </div>`));
         overlay.querySelector("[data-confirm-burn]").addEventListener("click", () => { close(); proceed(); });
         overlay.querySelectorAll("[data-dlg-close]").forEach((b) => b.addEventListener("click", () => close()));
       } else {
@@ -1390,14 +1403,14 @@ window.VeilReporter = (() => {
         if (thread) {
           const empty = thread.querySelector(".empty");
           if (empty) empty.remove();
-          thread.insertAdjacentHTML("beforeend", sealedMsgCard(msg));
+          thread.insertAdjacentHTML("beforeend", html`${sealedMsgCard(msg)}`);
         }
         panel.querySelector("#composer-input").value = "";
         if (burn) {
-          U.openDialog(`
-            <div class="dialog-header"><h2>Sent as burn-on-read</h2><button class="btn-icon" data-dlg-close aria-label="Close">${U.icon("x")}</button></div>
+          U.openDialog(raw(html`
+            <div class="dialog-header"><h2>Sent as burn-on-read</h2><button class="btn-icon" data-dlg-close aria-label="Close">${icon("x")}</button></div>
             <div class="dialog-body"><p>Your message is sealed and will burn after a single read. It can no longer be recalled.</p></div>
-            <div class="dialog-footer"><button class="btn btn-primary" data-dlg-close>Done</button></div>`);
+            <div class="dialog-footer"><button class="btn btn-primary" data-dlg-close>Done</button></div>`));
         }
         U.toast(burn ? "Sent as burn-on-read." : "Message sent.", "success");
       } catch (e) {
@@ -1419,50 +1432,49 @@ window.VeilReporter = (() => {
   function paintEvidence(panel, data, caseId) {
     const items = data.evidence || [];
     const canDecrypt = Boolean(data._dek);
-    panel.innerHTML = `
+    panel.innerHTML = html`
       <div class="evidence-grid">
-        <div class="card">
-          <div class="card-header"><h3>Sealed evidence (${items.length})</h3></div>
+        <section class="card" aria-labelledby="evidence-list-title">
+          <div class="card-header"><h2 id="evidence-list-title">Sealed evidence (${items.length})</h2></div>
           <div class="card-body">
-            ${items.length ? `
+            ${items.length ? html`
               <div class="file-list">
-                ${items.map((e) => `
+                ${items.map((e) => html`
                   <div class="file-row">
-                    <span class="file-icon">${U.icon("file")}</span>
+                    <span class="file-icon">${icon("file")}</span>
                     <div class="file-meta">
-                      <div class="file-name">${U.esc(contentTypeLabel(e.content_type))} · ${U.esc(String(e.evidence_id || "").slice(0, 8))}</div>
+                      <div class="file-name">${contentTypeLabel(e.content_type)} · ${String(e.evidence_id || "").slice(0, 8)}</div>
                       <div class="file-info">
                         <span>${fmtSize(e.original_size)} original</span>
                         <span>${fmtSize(e.encrypted_size)} sealed</span>
                         <span>${U.formatDate(e.created_at)}</span>
                       </div>
-                      <div class="file-info mono">object: ${U.esc(e.object_key)}</div>
+                      <div class="file-info mono">object: ${e.object_key}</div>
                     </div>
                     <div class="file-actions">
-                      <button class="btn btn-ghost btn-sm" data-download="${U.esc(e.evidence_id)}"
-                        ${canDecrypt ? "" : "disabled title='Unlock the case with your case code to download'"}>
-                        ${U.icon("download")} Download
+                      <button class="btn btn-ghost btn-sm" data-download="${e.evidence_id}" ${canDecrypt ? "" : raw("disabled title='Unlock the case with your case code to download'")}>
+                        ${icon("download")} Download
                       </button>
                     </div>
-                  </div>`).join("")}
-              </div>` : `
+                  </div>`)}
+              </div>` : html`
               <section class="empty">
-                <div class="empty-icon">${U.icon("file")}</div>
-                <h3>No evidence yet</h3>
+                <div class="empty-icon">${icon("file")}</div>
+                <h2>No evidence yet</h2>
                 <p>Files you upload are sealed under this case envelope.</p>
               </section>`}
-            ${!canDecrypt && items.length ? `
+            ${!canDecrypt && items.length ? html`
               <p class="muted mt-3">
-                ${U.icon("lock")} Decryption happens on this device. Enter your case code to enable downloads.
+                ${icon("lock")} Decryption happens on this device. Enter your case code to enable downloads.
               </p>` : ""}
           </div>
-        </div>
-        <div class="card">
-          <div class="card-header"><h3>Evidence notes</h3></div>
+        </section>
+        <section class="card" aria-labelledby="evidence-notes-title">
+          <div class="card-header"><h2 id="evidence-notes-title">Evidence notes</h2></div>
           <div class="card-body">
             <p class="muted">Evidence is content-addressed and stored as ciphertext. The vault keeps the sealed bytes, sizes, and content type — never the plaintext. Downloads decrypt in your browser before saving.</p>
           </div>
-        </div>
+        </section>
       </div>`;
 
     panel.querySelectorAll("[data-download]").forEach((btn) => {
@@ -1546,50 +1558,50 @@ window.VeilReporter = (() => {
     if (data.expires_at) events.push({ at: data.expires_at, title: "Retention ends", detail: "Sealed materials are purged from the vault." });
     events.sort((a, b) => new Date(a.at) - new Date(b.at));
 
-    panel.innerHTML = `
-      <div class="card card-pad">
-        <h3 class="mb-6">Case timeline</h3>
-        ${events.length ? `
+    panel.innerHTML = html`
+      <section class="card card-pad" aria-labelledby="timeline-title">
+        <h2 class="mb-6 case-panel-title" id="timeline-title">Case timeline</h2>
+        ${events.length ? html`
           <div class="timeline">
-            ${events.slice().reverse().map((t, i) => `
+            ${events.slice().reverse().map((t, i) => html`
               <div class="timeline-item ${i === 0 ? "current" : ""}">
-                <div class="timeline-title">${U.esc(t.title)}</div>
-                <div class="timeline-time">${U.esc(t.detail)}</div>
+                <div class="timeline-title">${t.title}</div>
+                <div class="timeline-time">${t.detail}</div>
                 <div class="timeline-time">${U.formatDateTime(t.at)}</div>
-              </div>`).join("")}
-          </div>` : `
-          <section class="empty"><div class="empty-icon">${U.icon("clock")}</div><h3>No events yet</h3></section>`}
-      </div>`;
+              </div>`)}
+          </div>` : html`
+          <section class="empty"><div class="empty-icon">${icon("clock")}</div><h2>No events yet</h2></section>`}
+      </section>`;
   }
 
   function paintReporterDetails(panel, data) {
     const en = data.envelope;
     const rc = data.receipt;
-    panel.innerHTML = `
+    panel.innerHTML = html`
       <div class="grid g2">
-        <div class="card">
+        <section class="card" aria-labelledby="env-status-title">
           <div class="card-header">
-            <h3>Envelope status</h3>
-            ${en ? '<span class="sec-badge verified">' + U.icon("shield") + ' Active</span>' : ""}
+            <h2 id="env-status-title">Envelope status</h2>
+            ${en ? html`<span class="sec-badge verified">${icon("shield")} Active</span>` : ""}
           </div>
           <div class="card-body">
-            ${en ? `
+            ${en ? html`
               <div class="kv">
-                <div class="kv-row"><span class="kv-label">Encryption scheme</span><span class="kv-value mono">${U.esc(en.algorithm)}</span></div>
+                <div class="kv-row"><span class="kv-label">Encryption scheme</span><span class="kv-value mono">${en.algorithm}</span></div>
                 <div class="kv-row"><span class="kv-label">Key version</span><span class="kv-value">v${en.key_version}</span></div>
                 <div class="kv-row"><span class="kv-label">Crypto version</span><span class="kv-value">v${data.crypto_version}</span></div>
-                <div class="kv-row"><span class="kv-label">Vault record</span><span class="kv-value mono">reporter-${U.esc(data.case_id)}</span></div>
+                <div class="kv-row"><span class="kv-label">Vault record</span><span class="kv-value mono">reporter-${data.case_id}</span></div>
               </div>
-              <p class="field-hint mt-4">Your report is stored as ciphertext. Only you can read it, with your case code.</p>` : `
+              <p class="field-hint mt-4">Your report is stored as ciphertext. Only you can read it, with your case code.</p>` : html`
               <section class="empty">
-                <div class="empty-icon">${U.icon("key")}</div>
-                <h3>Envelope unavailable</h3>
+                <div class="empty-icon">${icon("key")}</div>
+                <h2>Envelope unavailable</h2>
                 <p>No envelope record was returned for this case.</p>
               </section>`}
           </div>
-        </div>
-        <div class="card">
-          <div class="card-header"><h3>Retention</h3></div>
+        </section>
+        <section class="card" aria-labelledby="retention-title">
+          <div class="card-header"><h2 id="retention-title">Retention</h2></div>
           <div class="card-body">
             <div class="kv">
               <div class="kv-row"><span class="kv-label">Created</span><span class="kv-value">${U.formatDateTime(data.created_at)}</span></div>
@@ -1599,24 +1611,24 @@ window.VeilReporter = (() => {
               <div class="kv-row"><span class="kv-label">Evidence files</span><span class="kv-value">${(data.evidence || []).length}</span></div>
             </div>
           </div>
-        </div>
-        <div class="card">
+        </section>
+        <section class="card" aria-labelledby="receipt-title">
           <div class="card-header">
-            <h3>Receipt</h3>
-            ${rc ? '<span class="sec-badge verified">' + U.icon("check") + ' Verified</span>' : '<span class="badge badge-outline">Preview</span>'}
+            <h2 id="receipt-title">Receipt</h2>
+            ${rc ? html`<span class="sec-badge verified">${icon("check")} Verified</span>` : html`<span class="badge badge-outline">Preview</span>`}
           </div>
           <div class="card-body">
-            ${rc ? `
+            ${rc ? html`
               <div class="kv">
-                <div class="kv-row"><span class="kv-label">Ciphertext hash</span><span class="kv-value mono" data-copy="${U.esc(rc.ciphertext_hash)}" title="Copy">${U.esc(String(rc.ciphertext_hash || "").slice(0, 30))}… <button class="btn-icon sm" aria-label="Copy ciphertext hash">${U.icon("copy")}</button></span></div>
-                <div class="kv-row"><span class="kv-label">Signature</span><span class="kv-value mono" data-copy="${U.esc(rc.signature)}" title="Copy">${U.esc(String(rc.signature || "").slice(0, 30))}… <button class="btn-icon sm" aria-label="Copy signature">${U.icon("copy")}</button></span></div>
-                <div class="kv-row"><span class="kv-label">Verification key</span><span class="kv-value mono" data-copy="${U.esc(rc.verification_key)}" title="Copy">${U.esc(String(rc.verification_key || "").slice(0, 30))}… <button class="btn-icon sm" aria-label="Copy verification key">${U.icon("copy")}</button></span></div>
+                <div class="kv-row"><span class="kv-label">Ciphertext hash</span><span class="kv-value mono" data-copy="${rc.ciphertext_hash}" title="Copy">${String(rc.ciphertext_hash || "").slice(0, 30)}… <button class="btn-icon sm" aria-label="Copy ciphertext hash">${icon("copy")}</button></span></div>
+                <div class="kv-row"><span class="kv-label">Signature</span><span class="kv-value mono" data-copy="${rc.signature}" title="Copy">${String(rc.signature || "").slice(0, 30)}… <button class="btn-icon sm" aria-label="Copy signature">${icon("copy")}</button></span></div>
+                <div class="kv-row"><span class="kv-label">Verification key</span><span class="kv-value mono" data-copy="${rc.verification_key}" title="Copy">${String(rc.verification_key || "").slice(0, 30)}… <button class="btn-icon sm" aria-label="Copy verification key">${icon("copy")}</button></span></div>
                 <div class="kv-row"><span class="kv-label">Signed</span><span class="kv-value">${U.formatDateTime(rc.created_at)}</span></div>
               </div>
-              <p class="field-hint mt-4">Hybrid (Ed25519 + ML-DSA-65) receipt proving the vault received exactly this report.</p>` : `
+              <p class="field-hint mt-4">Hybrid (Ed25519 + ML-DSA-65) receipt proving the vault received exactly this report.</p>` : html`
               <p class="field-hint">This preview case has no signed receipt on the vault. Live cases include one you can verify anytime.</p>`}
           </div>
-        </div>
+        </section>
       </div>`;
     U.copyAttr(panel);
   }
