@@ -61,7 +61,7 @@ window.VeilRouter = (() => {
         </section>`;
       return;
     }
-    main.scrollTop = 0;
+    scrollTop();
     if (window.VeilUI && window.VeilUI.closeAllModals) window.VeilUI.closeAllModals();
     m.handler(main, m.params);
   }

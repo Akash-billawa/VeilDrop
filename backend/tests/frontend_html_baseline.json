@@ -1,0 +1,20 @@
+{
+  "frontend/js/investigator.js|empty.innerHTML = `<div class=\"empty-icon\">${U.icon(\"search\")}</div><h3>No matching cases</h3><p>No visible case matches \u201c${esc(raw)}\u201d. Clear the filter to see all cases.</p>`;": 1,
+  "frontend/js/investigator.js|host.innerHTML = `": 13,
+  "frontend/js/investigator.js|host.innerHTML = `<div class=\"card card-pad\">${U.skeleton(5)}</div>`;": 6,
+  "frontend/js/investigator.js|host.querySelector(\"#audit-tbody\").innerHTML = rows.map((a) => {": 1,
+  "frontend/js/investigator.js|mount.innerHTML = `": 2,
+  "frontend/js/investigator.js|tbody.innerHTML = `<tr><td colspan=\"7\"><section class=\"empty\"><div class=\"empty-icon\">${U.icon(\"file\")}</div><h3>No cases match</h3><p>Try clearing a filter.</p></section></td></tr>`;": 1,
+  "frontend/js/investigator.js|tbody.innerHTML = slice.map((c) => `": 1,
+  "frontend/js/investigator.js|thread.innerHTML = messages.length": 1,
+  "frontend/js/investigator.js|ws.innerHTML = `": 3,
+  "frontend/js/router.js|main.innerHTML = `": 1,
+  "frontend/js/theme.js|if (window.VeilUI && window.VeilUI.themeIcon) b.innerHTML = window.VeilUI.themeIcon(theme);": 1,
+  "frontend/js/ui.js|btn.innerHTML = isHidden ? icons.eye : icons.eyeOff;": 1,
+  "frontend/js/ui.js|el.innerHTML = `": 1,
+  "frontend/js/ui.js|el.innerHTML = `${icon(\"alert\")}<span>You are offline. Changes cannot be saved until the connection returns.</span><button class=\"btn\" type=\"button\" data-net-retry>Retry</button>`;": 1,
+  "frontend/js/ui.js|el.innerHTML = `<div class=\"drawer-panel\">${html}</div>`;": 1,
+  "frontend/js/ui.js|list.innerHTML = filtered.map((it, i) => `": 1,
+  "frontend/js/ui.js|overlay.innerHTML = `": 1,
+  "frontend/js/ui.js|overlay.innerHTML = `<div class=\"dialog\">${html}</div>`;": 1
+}
