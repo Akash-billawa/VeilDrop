@@ -11,6 +11,19 @@ from ..database import clear_db_context
 
 logger = logging.getLogger(__name__)
 
+# Public static assets are cacheable with ETag revalidation. HTML, API
+# responses, and everything else stay no-store.
+_STATIC_ASSET_PREFIXES = ("/css/", "/js/", "/fonts/", "/img/")
+_STATIC_ASSET_FILES = {"/favicon.ico", "/robots.txt"}
+
+
+def _is_static_asset(method: str, path: str) -> bool:
+    if method not in ("GET", "HEAD"):
+        return False
+    if path.startswith("/api/"):
+        return False
+    return path.startswith(_STATIC_ASSET_PREFIXES) or path in _STATIC_ASSET_FILES
+
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
@@ -24,7 +37,10 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
-        response.headers["Cache-Control"] = "no-store"
+        if _is_static_asset(request.method, request.url.path):
+            response.headers["Cache-Control"] = "public, no-cache"
+        else:
+            response.headers["Cache-Control"] = "no-store"
         response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
         response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
         response.headers["Cross-Origin-Embedder-Policy"] = "require-corp"
@@ -34,7 +50,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             csp = (
                 "default-src 'self'; "
                 "script-src 'self'; "
-                "style-src 'self' 'unsafe-inline'; "
+                "style-src 'self'; "
                 "font-src 'self'; "
                 "img-src 'self' data:; "
                 "connect-src 'self'; "

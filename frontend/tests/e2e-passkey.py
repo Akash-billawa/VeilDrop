@@ -43,6 +43,8 @@ def boot_server(url: str) -> subprocess.Popen | None:
     port = url.rsplit(":", 1)[-1]
     env = dict(os.environ)
     env["VEILDROP_WEBAUTHN_RP_ID"] = "localhost"
+    # The server derives allowed localhost origins from VEILDROP_PORT.
+    env["VEILDROP_PORT"] = port
     # WebAuthn needs a secure context. Chrome rejects an RP ID of
     # "localhost" on a 127.0.0.1-IP page (SecurityError: invalid domain),
     # so the server must be reached as http://localhost:<port>, which

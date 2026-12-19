@@ -122,7 +122,7 @@ window.VeilInvestigator = (() => {
       finishLogin(res);
     } catch (err) {
       U.setLoading(btn, false);
-      U.toast(err.detail || err.message || "Passkey sign-in failed. Use password sign-in.", "error");
+      U.toast(U.errText(err, "Passkey sign-in failed. Use password sign-in."), "error");
     }
   }
 
@@ -144,7 +144,7 @@ window.VeilInvestigator = (() => {
       U.toast("Passkey added.", "success");
     } catch (err) {
       say("Passkey setup failed. You can try again.");
-      U.toast(err.detail || err.message || "Passkey setup failed.", "error");
+      U.toast(U.errText(err, "Passkey setup failed."), "error");
     } finally {
       U.setLoading(btn, false);
     }
@@ -178,8 +178,8 @@ window.VeilInvestigator = (() => {
       if (badge) { badge.textContent = "Registered"; badge.className = "badge badge-success"; }
       U.toast("Recipient PQ keys registered.", "success");
     } catch (err) {
-      say("Registration failed. " + (err.detail || err.message || "Try again."));
-      U.toast(err.detail || err.message || "Recipient key registration failed.", "error");
+      say("Registration failed. " + U.errText(err, "Try again."));
+      U.toast(U.errText(err, "Recipient key registration failed."), "error");
     } finally { U.setLoading(btn, false); }
   }
   function concatBytes(a, b) { const o = new Uint8Array(a.length + b.length); o.set(a, 0); o.set(b, a.length); return o; }
@@ -221,7 +221,16 @@ window.VeilInvestigator = (() => {
   function esc(s) { return U.esc(s); }
 
   function emptyState(html, title, sub) {
-    return `<section class="empty"><div class="empty-icon">${html}</div><h3>${title}</h3><p>${sub}</p></section>`;
+    const retry = /Couldn't/i.test(title) ? '<button class="btn btn-secondary mt-4" type="button" data-retry>Retry</button>' : "";
+    return `<section class="empty"><div class="empty-icon">${html}</div><h3>${title}</h3><p>${sub}</p>${retry}</section>`;
+  }
+  let retryBound = false;
+  function bindRetry() {
+    if (retryBound) return;
+    retryBound = true;
+    document.addEventListener("click", (e) => {
+      if (e.target.closest("[data-retry]")) window.location.reload();
+    });
   }
 
   /* ---------- Login ---------- */
@@ -247,7 +256,7 @@ window.VeilInvestigator = (() => {
               <span class="login-icon">${U.icon("shield")}</span>
               <h1>Investigator sign-in</h1>
               <p class="auth-sub">Use your recovery password. Sessions expire automatically per policy.</p>
-              <div class="alert alert-info" style="margin-bottom:var(--sp-5)">
+              <div class="alert alert-info alert-spaced">
                 <span class="icon">${U.icon("info")}</span>
                 <div class="alert-body">
                   <span class="alert-title">Passkeys are available</span>
@@ -298,7 +307,7 @@ window.VeilInvestigator = (() => {
         window.location.hash = "#/investigator/overview";
       } catch (err) {
         U.setLoading(btn, false);
-        U.toast(err.detail || "Sign-in failed. Check your credentials.", "error");
+        U.toast(U.errText(err, "Sign-in failed. Check your credentials."), "error");
       }
     });
     const pkBtn = mount.querySelector("#passkey-login");
@@ -341,10 +350,10 @@ window.VeilInvestigator = (() => {
               </a>`).join("")}
           </nav>
           <div class="sidebar-profile">
-            <span class="avatar">${initials}</span>
+            <span class="avatar">${esc(initials)}</span>
             <div>
-              <div style="font-size:var(--fs-sm);font-weight:var(--fw-semibold)">${esc(session.username || "Investigator")}</div>
-              <div style="font-size:var(--fs-xs);color:var(--text-muted)">${esc((session.role || "investigator").replace(/_/g, " "))}</div>
+              <div class="t-sm t-semibold">${esc(session.username || "Investigator")}</div>
+              <div class="t-xs muted">${esc((session.role || "investigator").replace(/_/g, " "))}</div>
             </div>
             <button class="btn-icon sm" data-logout aria-label="Sign out">${U.icon("x")}</button>
           </div>
@@ -353,13 +362,14 @@ window.VeilInvestigator = (() => {
         <div class="main">
           <header class="topbar">
             <button class="btn-icon mobile-menu" data-menu-toggle aria-label="Open navigation menu">${U.icon("menu")}</button>
+            <button class="btn-icon search-toggle" type="button" data-search-toggle aria-label="Search cases" aria-expanded="false">${U.icon("search")}</button>
             <div class="search-input topbar-search">
               ${U.icon("search")}
-              <input class="input" type="text" placeholder="Search cases…" aria-label="Search cases" data-search />
+              <input class="input" type="text" placeholder="Filter cases by ID, title, or category…" aria-label="Filter cases" data-search />
             </div>
-            <div style="flex:1"></div>
+            <span class="search-count" data-search-count role="status" aria-live="polite"></span>
+            <div class="flex-1"></div>
             <button class="btn-icon" data-theme-toggle aria-label="Switch theme">${U.themeIcon(window.VeilTheme ? window.VeilTheme.current() : "light")}</button>
-            <a class="btn btn-primary" href="#/submit">${U.icon("plus")} New case</a>
           </header>
           <main class="app-main" id="page-host" tabindex="-1"></main>
         </div>
@@ -377,12 +387,50 @@ window.VeilInvestigator = (() => {
       backdrop.classList.toggle("open");
     });
     mount.querySelectorAll("[data-sidebar-close], .nav-item").forEach((el) => el.addEventListener("click", closeSidebar));
-    mount.querySelector("[data-search]").addEventListener("input", (e) => {
-      const q = e.target.value.trim().toLowerCase();
-      document.querySelectorAll("[data-searchable]").forEach((el) => {
-        el.style.display = el.textContent.toLowerCase().includes(q) ? "" : "none";
+    bindRetry();
+    const searchInput = mount.querySelector("[data-search]");
+    const searchCount = mount.querySelector("[data-search-count]");
+    const searchToggle = mount.querySelector("[data-search-toggle]");
+    const topbar = mount.querySelector(".topbar");
+    const host = mount.querySelector("#page-host");
+    /* Search filters visible case metadata only. It never decrypts or reads report content. */
+    const applySearch = () => {
+      const raw = searchInput.value.trim();
+      const q = raw.toLowerCase();
+      const rows = Array.from(host.querySelectorAll(".case-row[data-searchable], tr[data-searchable]"));
+      let shown = 0;
+      rows.forEach((el) => {
+        const hit = !q || el.textContent.toLowerCase().includes(q);
+        el.style.display = hit ? "" : "none";
+        if (hit) shown++;
       });
+      let empty = host.querySelector(".search-empty");
+      if (q && rows.length && shown === 0) {
+        if (!empty) {
+          empty = document.createElement("div");
+          empty.className = "empty search-empty";
+          empty.innerHTML = `<div class="empty-icon">${U.icon("search")}</div><h3>No matching cases</h3><p>No visible case matches “${esc(raw)}”. Clear the filter to see all cases.</p>`;
+          host.appendChild(empty);
+        }
+      } else if (empty) {
+        empty.remove();
+      }
+      if (q && rows.length) {
+        searchCount.textContent = shown + " of " + rows.length + " cases";
+        searchCount.classList.add("show");
+      } else {
+        searchCount.textContent = "";
+        searchCount.classList.remove("show");
+      }
+    };
+    searchInput.addEventListener("input", applySearch);
+    if (searchToggle) searchToggle.addEventListener("click", () => {
+      const open = !topbar.classList.contains("search-open");
+      topbar.classList.toggle("search-open", open);
+      searchToggle.setAttribute("aria-expanded", String(open));
+      if (open) searchInput.focus(); else { searchInput.value = ""; applySearch(); }
     });
+    new MutationObserver(applySearch).observe(host, { childList: true, subtree: true });
 
     apiFetch("/api/v1/investigator/session").catch((err) => {
       if (err.status === 401) { signOut(); U.toast("Your session expired. Sign in again.", "warning"); }
@@ -424,7 +472,7 @@ window.VeilInvestigator = (() => {
       host.innerHTML = `
         <div class="page">
           <div class="card card-pad">
-            ${emptyState(U.icon("alert"), "Couldn't load cases", esc(err.detail || "The vault is unreachable. Try again."))}
+            ${emptyState(U.icon("alert"), "Couldn't load cases", esc(U.errText(err, "The vault is unreachable. Try again.")))}
           </div>
         </div>`;
       return;
@@ -450,7 +498,7 @@ window.VeilInvestigator = (() => {
     const row = (c) => `
       <div class="case-row" data-href="/investigator/case/${encodeURIComponent(c.case_id)}" data-searchable>
         <div>
-          <div class="row" style="gap:var(--sp-2)">
+          <div class="row row-tight">
             <span class="badge ${statusClass(c.status)}"><span class="dot"></span> ${esc(statusLabel(c.status))}</span>
             <span class="badge badge-outline mono">${esc(c.case_id)}</span>
           </div>
@@ -466,7 +514,7 @@ window.VeilInvestigator = (() => {
             <h1>${greet}, ${esc(name)}</h1>
             <p class="page-sub">${U.formatDate(new Date())} · ${active.length} active case${active.length === 1 ? "" : "s"} assigned to you</p>
           </div>
-          <div class="row" style="gap:var(--sp-3)">
+          <div class="row">
             <button class="btn btn-secondary" data-go="/investigator/cases">${U.icon("file")} All cases</button>
           </div>
         </div>
@@ -531,7 +579,7 @@ window.VeilInvestigator = (() => {
       host.innerHTML = `
         <div class="page">
           <div class="card card-pad">
-            ${emptyState(U.icon("alert"), "Couldn't load cases", esc(err.detail || "The vault is unreachable. Try again."))}
+            ${emptyState(U.icon("alert"), "Couldn't load cases", esc(U.errText(err, "The vault is unreachable. Try again.")))}
           </div>
         </div>`;
       return;
@@ -589,7 +637,7 @@ window.VeilInvestigator = (() => {
         <tr data-href="/investigator/case/${encodeURIComponent(c.case_id)}" data-searchable>
           <td data-label="Case">
             <div class="case-title">${esc(categoryOf(c))}</div>
-            <div class="mono" style="color:var(--text-muted)">${esc(c.case_id)}</div>
+            <div class="mono muted">${esc(c.case_id)}</div>
           </td>
           <td data-label="Status"><span class="badge ${statusClass(c.status)}"><span class="dot"></span> ${esc(statusLabel(c.status))}</span></td>
           <td data-label="Access" class="cell-secondary">${esc(c.permission || (c.is_assigned ? "read" : "unassigned"))}</td>
@@ -687,7 +735,7 @@ window.VeilInvestigator = (() => {
         if (row) { row.is_assigned = true; row.permission = "admin"; }
         apply();
       } catch (err) {
-        U.toast(err.detail || "Assignment failed.", "error");
+        U.toast(U.errText(err, "Assignment failed."), "error");
         btn.disabled = false;
         btn.textContent = "Assign";
       }
@@ -724,7 +772,7 @@ window.VeilInvestigator = (() => {
       host.innerHTML = `
         <div class="page">
           <div class="card card-pad">
-            ${emptyState(U.icon("alert"), "Couldn't load the queue", esc(err.detail || "The vault is unreachable. Try again."))}
+            ${emptyState(U.icon("alert"), "Couldn't load the queue", esc(U.errText(err, "The vault is unreachable. Try again.")))}
           </div>
         </div>`;
       return;
@@ -745,7 +793,7 @@ window.VeilInvestigator = (() => {
         <tr data-href="/investigator/case/${encodeURIComponent(c.case_id)}" data-searchable>
           <td data-label="Case">
             <div class="case-title">${esc(categoryOf(c))}</div>
-            <div class="mono" style="color:var(--text-muted)">${esc(c.case_id)}</div>
+            <div class="mono muted">${esc(c.case_id)}</div>
           </td>
           <td data-label="Why">${c.reasons.map((r) => `<span class="badge badge-warning"><span class="dot"></span> ${esc(r)}</span>`).join(" ")}</td>
           <td data-label="Status"><span class="badge ${statusClass(c.status)}"><span class="dot"></span> ${esc(statusLabel(c.status))}</span></td>
@@ -763,11 +811,11 @@ window.VeilInvestigator = (() => {
           <div><h1>Needs attention</h1><p class="page-sub">${rows.length} of your ${cases.length} assigned case${cases.length === 1 ? "" : "s"}</p></div>
         </div>
 
-        <div class="alert alert-info" style="margin-bottom:var(--sp-5)">
+        <div class="alert alert-info alert-spaced">
           <span class="icon">${U.icon("info")}</span>
           <div class="alert-body">
-            <span class="alert-title">Not ranked by severity</span>
-            <span>The vault stores no severity or priority field, so this queue can't rank cases the way the architecture describes. It surfaces what the backend does report: cases awaiting your action, and cases within ${URGENT_WINDOW_DAYS} days of their retention deadline.</span>
+            <span class="alert-title">Ordered by deadline</span>
+            <span>This queue lists cases awaiting your action first, then cases within ${URGENT_WINDOW_DAYS} days of their retention deadline.</span>
           </div>
         </div>
 
@@ -805,7 +853,7 @@ window.VeilInvestigator = (() => {
       host.innerHTML = `
         <div class="page">
           <div class="card card-pad">
-            ${emptyState(U.icon(err.status === 404 ? "alert" : "alert"), err.status === 404 ? "Case not found" : "Couldn't load the case", esc(err.detail || "The vault is unreachable. Try again."))}
+            ${emptyState(U.icon(err.status === 404 ? "alert" : "alert"), err.status === 404 ? "Case not found" : "Couldn't load the case", esc(U.errText(err, "The vault is unreachable. Try again.")))}
           </div>
         </div>`;
       return;
@@ -818,7 +866,7 @@ window.VeilInvestigator = (() => {
       <div class="page case-page">
         <div class="page-head">
           <div>
-            <div class="row" style="gap:var(--sp-2)">
+            <div class="row row-tight">
               <a class="btn-icon sm" href="#/investigator/cases" aria-label="Back to cases">${U.icon("arrow")}</a>
               <span class="badge badge-outline mono">${esc(data.case_id)}</span>
               <span class="badge ${statusClass(data.status)}"><span class="dot"></span> ${esc(statusLabel(data.status))}</span>
@@ -853,15 +901,10 @@ window.VeilInvestigator = (() => {
             </div>
             <div class="card">
               <div class="card-header"><h3>Actions</h3></div>
-              <div class="card-body" style="display:flex;flex-direction:column;gap:var(--sp-2)">
-                <button class="btn btn-secondary btn-block" id="btn-rotate-key" disabled aria-describedby="rotate-hint">${U.icon("key")} Rotate envelope key</button>
+              <div class="card-body stack-2">
                 ${isPrivileged()
                   ? `<button class="btn btn-secondary btn-block" id="btn-reassign">${U.icon("users")} Assign investigator</button>`
-                  : ""}
-              </div>
-              <div class="card-body">
-                <p class="field-hint" id="rotate-hint">${U.icon("lock")} The vault exposes no DEK-rotation endpoint, so key rotation can't be performed from this console.</p>
-                ${isPrivileged() ? "" : `<p class="field-hint">${U.icon("lock")} Assigning investigators requires senior investigator or above.</p>`}
+                  : `<p class="field-hint">${U.icon("lock")} Assigning investigators requires senior investigator or above.</p>`}
               </div>
             </div>
           </aside>
@@ -913,33 +956,33 @@ window.VeilInvestigator = (() => {
             ${m.burn_after_read ? '<span class="badge badge-warning"><span class="dot"></span> Burn-on-read</span>' : ""}
           </div>
           <div class="msg-bubble">${formatReportBody(m._plaintext)}</div>
-          <div class="file-info" style="margin-top:var(--sp-1);align-self:flex-end"><span class="mono">decrypted locally · AES-256-GCM v${m.crypto_version || 1}</span></div>
+          <div class="file-info info-tight"><span class="mono">decrypted locally · AES-256-GCM v${m.crypto_version || 1}</span></div>
         </div>`;
     }
     if (isUnlocked && m.burn_after_read && m.sender_type === "reporter" && !m.consumed_at) {
       return `
-        <div class="burn-card sealed-card" data-burn="${m.message_id}" style="border-color:var(--warning)">
-          <span class="file-icon" style="color:var(--warning)">${U.icon("flame")}</span>
-          <div style="flex:1;min-width:0">
-            <div class="row" style="gap:var(--sp-2);flex-wrap:wrap">
-              <strong style="color:var(--warning)">Burn-on-read message</strong>
+        <div class="burn-card sealed-card" data-burn="${esc(m.message_id)}">
+          <span class="file-icon icon-warning">${U.icon("flame")}</span>
+          <div class="flex-1">
+            <div class="row row-tight">
+              <strong class="text-warning">Burn-on-read message</strong>
             </div>
-            <div class="file-info" style="margin-top:var(--sp-1)">${U.timeAgo(m.created_at)} · Sealed under the case envelope</div>
+            <div class="file-info mt-1">${U.timeAgo(m.created_at)} · Sealed under the case envelope</div>
             <div class="file-info">A one-time message from the reporter is waiting. It becomes unreadable after you open it once.</div>
           </div>
-          <button class="btn btn-danger" data-reveal="${m.message_id}">Reveal message</button>
+          <button class="btn btn-danger" data-reveal="${esc(m.message_id)}">Reveal message</button>
         </div>`;
     }
     if (isUnlocked && m.burn_after_read && m.consumed_at && !m._plaintext) {
       return `
-        <div class="sealed-card" style="opacity:.65">
+        <div class="sealed-card dim">
           <span class="file-icon">${U.icon("flame")}</span>
-          <div style="flex:1;min-width:0">
-            <div class="row" style="gap:var(--sp-2);flex-wrap:wrap">
+          <div class="flex-1">
+            <div class="row row-tight">
               <strong>${sender}</strong>
               <span class="badge badge-warning"><span class="dot"></span> Consumed</span>
             </div>
-            <div class="file-info" style="margin-top:var(--sp-1)">${U.timeAgo(m.created_at)}</div>
+            <div class="file-info mt-1">${U.timeAgo(m.created_at)}</div>
             <div class="file-info">This one-time message was opened and is no longer readable.</div>
           </div>
         </div>`;
@@ -947,13 +990,13 @@ window.VeilInvestigator = (() => {
     return `
       <div class="sealed-card" data-searchable>
         <span class="file-icon">${U.icon("lock")}</span>
-        <div style="flex:1;min-width:0">
-          <div class="row" style="gap:var(--sp-2);flex-wrap:wrap">
+        <div class="flex-1">
+          <div class="row row-tight">
             <strong>${sender}</strong>
             ${m.burn_after_read ? `<span class="badge badge-warning"><span class="dot"></span> Burn-on-read${m.consumed_at ? " · consumed" : ""}</span>` : ""}
             <span class="field-hint">${U.timeAgo(m.created_at)}</span>
           </div>
-          <div class="file-info" style="margin-top:var(--sp-1)">Sealed under the case envelope · AES-256-GCM v${m.crypto_version || 1}</div>
+          <div class="file-info mt-1">Sealed under the case envelope · AES-256-GCM v${m.crypto_version || 1}</div>
         </div>
       </div>`;
   }
@@ -993,23 +1036,23 @@ window.VeilInvestigator = (() => {
     ws.innerHTML = `
       <div class="card card-pad">
         ${hasEnvelope ? `
-        <div class="alert alert-info" style="margin-bottom:var(--sp-5)">
+        <div class="alert alert-info alert-spaced">
           <span class="icon">${U.icon("lock")}</span>
           <div class="alert-body">
             <span class="alert-title">Unlock conversation</span>
             <span>Enter your password to open your recipient envelope. If this case uses the reporter's case code instead, enter that code. Decryption happens in your browser; the vault never sees plaintext.</span>
           </div>
         </div>
-        <div class="field" style="margin-bottom:var(--sp-5)">
+        <div class="field field-spaced">
           <label for="inv-recovery">Your password or the reporter's case code</label>
           <div class="secret-input">
             <input class="input mono" id="inv-recovery" type="password" placeholder="Your password, or the reporter's case code" autocomplete="off" spellcheck="false" />
-            <button class="btn-icon" type="button" data-secret-toggle="inv-recovery" aria-label="Show recovery secret">${U.icon("eye")}</button>
+            <button class="btn-icon" type="button" data-secret-toggle="inv-recovery" aria-label="Show case code">${U.icon("eye")}</button>
           </div>
-          <button class="btn btn-primary" id="inv-unlock" style="margin-top:var(--sp-2)">${U.icon("lock")} Decrypt conversation</button>
+          <button class="btn btn-primary mt-2" id="inv-unlock">${U.icon("lock")} Decrypt conversation</button>
         </div>
         ` : `
-        <div class="alert alert-warning" style="margin-bottom:var(--sp-5)">
+        <div class="alert alert-warning alert-spaced">
           <span class="icon">${U.icon("alert")}</span>
           <div class="alert-body">
             <span class="alert-title">No envelope</span>
@@ -1020,17 +1063,17 @@ window.VeilInvestigator = (() => {
           ${messages.length ? messages.map((m) => sealedMsgCard(m, false)).join("") : emptyState(U.icon("edit"), "No messages yet", "Send a message below to start the conversation.")}
         </div>
         ${hasEnvelope ? (canWrite ? `
-        <div class="composer" style="margin-top:var(--sp-4)">
-          <div class="field" style="flex:1">
+        <div class="composer mt-4">
+          <div class="field flex-1">
             <label for="inv-msg" class="sr-only">Message</label>
             <textarea class="input" id="inv-msg" rows="2" placeholder="Type a message to the reporter…" disabled></textarea>
           </div>
-          <div style="display:flex;gap:var(--sp-2)">
+          <div class="row-tight">
             <button class="btn btn-secondary" id="inv-burn" title="Send as burn-on-read" disabled>${U.icon("flame")} Burn</button>
             <button class="btn btn-primary" id="inv-send" disabled>${U.icon("edit")} Send</button>
           </div>
         </div>` : `
-        <div class="alert alert-info" style="margin-top:var(--sp-4)">
+        <div class="alert alert-info alert-top">
           <span class="icon">${U.icon("lock")}</span>
           <div class="alert-body">
             <span class="alert-title">Read-only access</span>
@@ -1174,7 +1217,7 @@ window.VeilInvestigator = (() => {
             if (e && (e.status === 401 || e.detail?.includes("Session") || e.detail?.includes("session"))) {
               U.toast("Session expired. Refresh the page and log in again.", "error");
             } else {
-              U.toast(e.detail || "Failed to send message.", "error");
+              U.toast(U.errText(e, "Failed to send message."), "error");
             }
           } finally {
             sendBtn.disabled = false;
@@ -1216,7 +1259,7 @@ window.VeilInvestigator = (() => {
     const evidence = data.evidence || [];
     ws.innerHTML = `
       <div class="card card-pad">
-        <div class="alert alert-info" style="margin-bottom:var(--sp-5)">
+        <div class="alert alert-info alert-spaced">
           <span class="icon">${U.icon("lock")}</span>
           <div class="alert-body">
             <span class="alert-title">Encrypted evidence</span>
@@ -1225,15 +1268,15 @@ window.VeilInvestigator = (() => {
         </div>
         <div class="evidence-grid">
           ${evidence.length ? evidence.map((f) => `
-            <div class="card card-clickable ev-item" data-evidence="${f.evidence_id}" data-searchable>
-              <div class="row" style="gap:var(--sp-3)">
+            <div class="card card-clickable ev-item" data-evidence="${esc(f.evidence_id)}" data-searchable>
+              <div class="row">
                 <span class="file-icon">${U.icon("file")}</span>
                 <div class="file-meta">
                   <div class="file-name">${esc(f.object_key)}</div>
                   <div class="file-info"><span>${fmtSize(f.original_size)}</span>·<span>${esc(f.content_type || "octet-stream")}</span></div>
                 </div>
               </div>
-              <div class="file-info" style="margin-top:var(--sp-3)"><span class="mono">${esc(f.object_key.slice(0, 20))}…</span></div>
+              <div class="file-info mt-3"><span class="mono">${esc(f.object_key.slice(0, 20))}…</span></div>
               <div class="file-info"><span>Uploaded ${U.timeAgo(f.created_at)} · sealed</span></div>
             </div>`).join("") : emptyState(U.icon("file"), "No evidence", "Encrypted files for this case appear here.")}
         </div>
@@ -1273,7 +1316,7 @@ window.VeilInvestigator = (() => {
           URL.revokeObjectURL(a.href);
           U.toast("Sealed ciphertext copy downloaded.", "success");
         } catch (err) {
-          U.toast(err.detail || "Download failed.", "error");
+          U.toast(U.errText(err, "Download failed."), "error");
         }
       });
       const decryptBtn = overlay.querySelector("#ev-decrypt");
@@ -1293,7 +1336,7 @@ window.VeilInvestigator = (() => {
             invSaveBytes(bytes, name, f.content_type || "application/octet-stream");
             U.toast("Evidence decrypted and downloaded.", "success");
           } catch (err) {
-            U.toast((err && err.message) || "Could not decrypt the evidence — wrong recovery secret?", "error");
+            U.toast(U.errText(err, "Could not decrypt the evidence. Check the case code and try again."), "error");
           } finally {
             decryptBtn.disabled = false;
           }
@@ -1346,7 +1389,7 @@ window.VeilInvestigator = (() => {
                 <div class="kv-row"><span class="kv-label">Wrapped DEK</span><span class="kv-value mono">${esc(String(data.envelope.wrapped_dek || "").slice(0, 24))}…</span></div>
                 <div class="kv-row"><span class="kv-label">Crypto version</span><span class="kv-value mono">v${data.crypto_version}</span></div>
               </div>
-              <p class="field-hint" style="margin-top:var(--sp-4)">${U.icon("lock")} Your envelope lets you unwrap the case data key in-browser using the reporter's recovery secret. Enter it on the Conversation tab to decrypt messages.</p>` : `
+              <p class="field-hint mt-4">${U.icon("lock")} Your envelope lets you unwrap the case data key in your browser using the reporter's case code. Enter it on the Conversation tab to decrypt messages.</p>` : `
               <p class="field-hint">No envelope has been issued to you for this case yet. An admin assigns one via the vault API.</p>`}
           </div>
         </div>
@@ -1375,7 +1418,7 @@ window.VeilInvestigator = (() => {
       host.innerHTML = `
         <div class="page">
           <div class="card card-pad">
-            ${emptyState(U.icon("alert"), "Couldn't load policy", esc(err.detail || "The vault is unreachable. Try again."))}
+            ${emptyState(U.icon("alert"), "Couldn't load policy", esc(U.errText(err, "The vault is unreachable. Try again.")))}
           </div>
         </div>`;
       return;
@@ -1393,7 +1436,7 @@ window.VeilInvestigator = (() => {
           <span class="posture-icon">${U.icon("shield")}</span>
           <div>
             <h2>Vault-managed policy</h2>
-            <p>Session, retention, crypto and upload limits are served live from the backend.</p>
+            <p>Session, retention, crypto, and upload limits for this workspace.</p>
           </div>
           <div class="posture-meta">
             <div class="posture-stat"><strong>v${p.crypto_active_version}</strong><span>crypto version</span></div>
@@ -1463,7 +1506,7 @@ window.VeilInvestigator = (() => {
       host.innerHTML = `
         <div class="page">
           <div class="card card-pad">
-            ${emptyState(U.icon("alert"), "Couldn't load the audit log", esc(err.detail || "The vault is unreachable. Try again."))}
+            ${emptyState(U.icon("alert"), "Couldn't load the audit log", esc(U.errText(err, "The vault is unreachable. Try again.")))}
           </div>
         </div>`;
       return;
@@ -1481,7 +1524,7 @@ window.VeilInvestigator = (() => {
         const s = AUDIT_SEV[a.severity] || AUDIT_SEV.info;
         const hash = a.event_hash ? String(a.event_hash).slice(0, 10) + "…" : "—";
         return `
-          <tr data-audit="${a.event_id}">
+          <tr data-audit="${esc(a.event_id)}">
             <td data-label="Time" class="cell-secondary">${U.formatDateTime(a.created_at)}</td>
             <td data-label="Severity"><span class="badge ${s.cls}"><span class="dot"></span> ${s.label}</span></td>
             <td data-label="Event"><span class="mono">${esc(a.event_type)}</span></td>
@@ -1509,7 +1552,7 @@ window.VeilInvestigator = (() => {
               <button class="filter-chip" data-value="all" aria-pressed="true">All</button>
               ${Object.entries(AUDIT_SEV).map(([k, v]) => `<button class="filter-chip" data-value="${k}" aria-pressed="false">${v.label}</button>`).join("")}
             </div>
-            <div class="row" style="gap:var(--sp-3)">
+            <div class="row">
               <span class="badge badge-outline" id="audit-count"></span>
             </div>
           </div>
@@ -1520,7 +1563,7 @@ window.VeilInvestigator = (() => {
             </table>
           </div>
           <div class="card-foot">
-            <span class="row" style="gap:var(--sp-2)">${U.icon("lock")} Each event carries a SHA-256 content hash</span>
+            <span class="row row-tight">${U.icon("lock")} Each event carries a SHA-256 content hash</span>
           </div>
         </div>
       </div>`;
@@ -1553,7 +1596,7 @@ window.VeilInvestigator = (() => {
       </div>
       <div class="drawer-body">
         <h3>${esc(a.event_type)}</h3>
-        <p class="page-sub" style="margin-bottom:var(--sp-5)">Tamper-evident security event recorded by the vault.</p>
+        <p class="page-sub mb-6">Tamper-evident security event recorded by the vault.</p>
         <div class="kv">
           <div class="kv-row"><span class="kv-label">Event ID</span><span class="kv-value mono">${esc(a.event_id)}</span></div>
           <div class="kv-row"><span class="kv-label">Severity</span><span class="kv-value">${esc(a.severity)}</span></div>
@@ -1580,12 +1623,12 @@ window.VeilInvestigator = (() => {
         <h2>Assign investigator</h2>
         <button class="btn-icon" data-dlg-close aria-label="Close">${U.icon("x")}</button>
       </div>
-      <div class="dialog-body" style="display:flex;flex-direction:column;gap:var(--sp-4);">
+      <div class="dialog-body stack">
         <div class="alert alert-info">
           <span class="icon">${U.icon("info")}</span>
           <div class="alert-body">
-            <span class="alert-title">No investigator directory</span>
-            <span>The vault doesn't expose a searchable investigator list, so paste the recipient's investigator ID. Assigning grants them a copy of the case envelope.</span>
+            <span class="alert-title">Assign by investigator ID</span>
+            <span>Paste the recipient's investigator ID. Assigning shares a copy of the case envelope with them.</span>
           </div>
         </div>
         <div class="field">
@@ -1626,7 +1669,7 @@ window.VeilInvestigator = (() => {
       } catch (err) {
         U.setLoading(confirmBtn, false);
         if (err.status === 403) U.toast("Your role can't assign cases. Senior investigator or above is required.", "error");
-        else U.toast(err.detail || "Assignment failed.", "error");
+        else U.toast(U.errText(err, "Assignment failed."), "error");
       }
     });
   }
@@ -1649,8 +1692,8 @@ window.VeilInvestigator = (() => {
           <div class="card">
             <div class="card-header"><h3>Security</h3></div>
             <div class="card-body">
-              <div class="row" style="justify-content:space-between;padding:var(--sp-2) 0">
-                <div><strong style="font-size:var(--fs-md)">Passkey</strong><div class="field-hint">${U.icon("shield")} Sign in with your device</div></div>
+              <div class="row-between">
+                <div><strong>Passkey</strong><div class="field-hint">${U.icon("shield")} Sign in with your device</div></div>
                 <span class="badge badge-success">Available</span>
               </div>
               <p class="field-hint">Add a passkey on this device. Your password stays as recovery.</p>
@@ -1661,8 +1704,8 @@ window.VeilInvestigator = (() => {
           <div class="card">
             <div class="card-header"><h3>Recipient keys</h3></div>
             <div class="card-body">
-              <div class="row" style="justify-content:space-between;padding:var(--sp-2) 0">
-                <div><strong style="font-size:var(--fs-md)">Post-quantum identity</strong><div class="field-hint">${U.icon("shield")} ML-KEM-768 + ML-DSA-65</div></div>
+              <div class="row-between">
+                <div><strong>Post-quantum identity</strong><div class="field-hint">${U.icon("shield")} ML-KEM-768 + ML-DSA-65</div></div>
                 <span class="badge badge-info" id="recipient-key-badge">Not checked</span>
               </div>
               <p class="field-hint">Generate hybrid keys on this device. Private seeds stay wrapped in your browser; the vault stores public keys signed by the org root.</p>

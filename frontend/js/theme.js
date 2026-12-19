@@ -19,7 +19,26 @@ window.VeilTheme = (() => {
     apply(current() === "dark" ? "light" : "dark");
   }
 
+  function initDemoNotice() {
+    const notice = document.querySelector(".demo-notice");
+    if (!notice) return;
+    const KEY = "veildrop-demo-notice";
+    try { if (sessionStorage.getItem(KEY) === "dismissed") { notice.hidden = true; return; } } catch (_) {}
+    const wrap = notice.querySelector(".container") || notice;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "demo-notice-dismiss";
+    btn.setAttribute("aria-label", "Dismiss demo notice");
+    btn.innerHTML = '<svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+    btn.addEventListener("click", () => {
+      notice.hidden = true;
+      try { sessionStorage.setItem(KEY, "dismissed"); } catch (_) {}
+    });
+    wrap.appendChild(btn);
+  }
+
   function init() {
+    initDemoNotice();
     let saved = null;
     try { saved = localStorage.getItem(KEY); } catch (_) {}
     const theme = saved || (window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
