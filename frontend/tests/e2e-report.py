@@ -2,7 +2,7 @@
 """End-to-end reporter flow in a real browser.
 
 Files a report through the wizard, attaches one evidence file, and checks the
-credentials page: case ID issued, 7-word case code shown, receipt reported as
+credentials page: case ID issued, 7-part case code shown, receipt reported as
 signed, no page errors. It proves the client crypto, the upload path and the
 server round trip work together — not just in unit tests.
 
@@ -112,17 +112,24 @@ def main() -> int:
             case = re.search(r"VEIL-[0-9A-F]{8,}", text)
             if not case:
                 failures.append("no case ID was issued")
-            if "case code (7 words)" not in text.lower():  # CSS uppercases the label
+            if "case code (7 parts)" not in text.lower():  # CSS uppercases the label
                 failures.append("case code panel missing")
-            if len(words) != 7 or not all(w.isalpha() and w.islower() for w in words):
-                failures.append(f"7-word case code not shown (got {len(words)} words: {code_text!r})")
+            mixed = all(
+                len(w) == 6
+                and re.search(r"[a-z]", w)
+                and re.search(r"[0-9]", w)
+                and re.search(r"[!@#$%&*+=?]", w)
+                for w in words
+            )
+            if len(words) != 7 or not mixed:
+                failures.append(f"7-part mixed case code not shown (got {len(words)} parts: {code_text!r})")
             if "receipt" not in text.lower():
                 failures.append("receipt not mentioned on the credentials page")
             if errors:
                 failures.append(f"page errors: {errors}")
 
             print(f"[e2e] case id: {case.group(0) if case else 'none'}")
-            print(f"[e2e] code words: {len(words)}")
+            print(f"[e2e] code parts: {len(words)}")
             browser.close()
     finally:
         if proc is not None and not args.keep_server:

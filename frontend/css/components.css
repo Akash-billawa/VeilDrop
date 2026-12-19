@@ -208,7 +208,7 @@
 }
 .file-meta { flex: 1; min-width: 0; }
 .file-name { font-size: var(--fs-md); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-info { font-size: var(--fs-xs); color: var(--text-muted); display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.file-info { font-size: var(--fs-xs); color: var(--text-muted); display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; min-width: 0; overflow-wrap: anywhere; }
 .file-status { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--success); font-size: var(--fs-xs); font-weight: var(--fw-medium); }
 @media (max-width: 560px) {
   .file-row {
@@ -472,7 +472,7 @@
 .kv { display: flex; flex-direction: column; gap: var(--sp-4); }
 .kv-row { display: flex; justify-content: space-between; gap: var(--sp-4); font-size: var(--fs-sm); }
 .kv-label { color: var(--text-muted); }
-.kv-value { color: var(--text); text-align: right; font-weight: var(--fw-medium); }
+.kv-value { color: var(--text); text-align: right; font-weight: var(--fw-medium); min-width: 0; overflow-wrap: anywhere; }
 .kv-value.mono { font-family: var(--font-mono); font-weight: var(--fw-regular); }
 
 /* ---- Misc ---- */

@@ -23,7 +23,7 @@
 Most reporting channels ask a whistleblower to trust the middleman. VeilDrop removes that trust requirement:
 
 - **The server cannot read reports, messages, or evidence.** Encryption and decryption happen in the browser with the Web Crypto API.
-- **No reporter account exists to leak.** A reporter gets a Case ID and a 7-word case code, then returns with them at any time.
+- **No reporter account exists to leak.** A reporter gets a Case ID and a 7-part case code, then returns with them at any time.
 - **Investigators keep their own keys.** Case keys are sealed to each active investigator's hybrid post-quantum recipient key in the reporter's browser.
 - **Retention and destruction are enforced.** Cases expire on schedule, closed or expired cases refuse access, and burned messages erase their ciphertext.
 - **The database enforces access too.** Forced PostgreSQL Row-Level Security backs up the application checks.
@@ -58,7 +58,7 @@ All screenshots use a temporary demo database and fictional sample content. They
 | Area | What it does |
 |---|---|
 | **Client-side encryption** | AES-256-GCM + HKDF + versioned envelope protocol. Report text, messages, and evidence files encrypt in the browser with keys that never reach the server. |
-| **Anonymous reporting** | No account required. A Case ID plus a 7-word case code (256-bit entropy) unlock the case. The server stores only a SHA-256 hash of the key-derived access proof. |
+| **Anonymous reporting** | No account required. A Case ID plus a 7-part case code (>190-bit entropy) unlock the case. The server stores only a SHA-256 hash of the key-derived access proof. |
 | **Hybrid post-quantum envelopes** | Recipient envelopes use ML-KEM-768 + X25519 + AES-256-GCM. The reporter browser fetches active investigator keys, verifies the ML-DSA-65 organisation root signature, and seals the case key to each recipient. |
 | **Investigator identity** | Argon2id password sign-in (16+ character policy with three character classes) and WebAuthn passkeys. Roles: investigator, senior investigator, security admin. Passkey origins come from `VEILDROP_WEBAUTHN_ORIGINS`. |
 | **Case access control** | Every case-scoped reporter request requires the derived reporter proof. Closed or expired cases return `410 Gone` on both reporter and investigator routes. Burn and message actions require write or admin permission. |
@@ -96,7 +96,7 @@ sequenceDiagram
 2. **Seal** — The server validates bounds and stores ciphertext, wrapped keys, and a hash of the reporter proof. It never sees the plaintext or DEK.
 3. **Assign** — An admin assigns the case to an investigator. Assignment copies no key, because the reporter already sealed a recipient envelope to the investigator's public key.
 4. **Investigate** — The investigator signs in, fetches the encrypted case, unlocks their local recipient key with their password, unwraps the DEK, and decrypts the report, conversation, and evidence in the browser.
-5. **Return** — The reporter returns with the Case ID and 7-word case code to read replies, add evidence, or send burn-on-read messages.
+5. **Return** — The reporter returns with the Case ID and 7-part case code to read replies, add evidence, or send burn-on-read messages.
 
 ## Tech Stack
 
@@ -169,7 +169,7 @@ the admin API or console.
 ### Reporter Flow
 
 1. Open `/#/submit` and complete the guide. Title, summary, details, and evidence encrypt in the browser before upload.
-2. Save the Case ID and 7-word case code shown once after sealing. The code is never stored by the server.
+2. Save the Case ID and 7-part case code shown once after sealing. The code is never stored by the server.
 3. Return at `/#/access` with both to read replies, add evidence, or send burn-on-read messages.
 
 ### Investigator Flow

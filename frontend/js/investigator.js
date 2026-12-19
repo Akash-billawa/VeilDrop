@@ -156,6 +156,7 @@ window.VeilInvestigator = (() => {
     const PQ = window.VeilPQ;
     const C2 = window.VeilCrypto;
     if (!PQ || !C2) { say("Post-quantum module unavailable."); return; }
+    if (!sessionPasswordHint) { say("Enter your password to wrap your private keys."); return; }
     U.setLoading(btn, true);
     try {
       const cfgRes = await fetch("/api/v1/config");
@@ -624,7 +625,19 @@ window.VeilInvestigator = (() => {
         const cell = th.closest("th");
         if (cell) cell.setAttribute("aria-sort", isActive ? (sortDir === "asc" ? "ascending" : "descending") : "none");
       });
-      host.querySelectorAll(".tab").forEach((t) => { t.setAttribute("aria-selected", String(t.dataset.tab === tab)); });
+      const liveCounts = {
+        all: all.length,
+        active: all.filter((c) => c.status !== "closed" && c.status !== "expired").length,
+        resolved: all.filter((c) => c.status === "closed" || c.status === "expired").length,
+        unassigned: all.filter((c) => !c.is_assigned).length,
+      };
+      host.querySelectorAll(".tab").forEach((t) => {
+        t.setAttribute("aria-selected", String(t.dataset.tab === tab));
+        const badge = t.querySelector(".tab-count");
+        if (badge) badge.textContent = liveCounts[t.dataset.tab];
+      });
+      const sub = host.querySelector(".page-head .page-sub");
+      if (sub) sub.textContent = `${liveCounts.active} active · ${liveCounts.resolved} closed or expired`;
       host.querySelector(".pagination-info").textContent = `${rows.length ? (page - 1) * PAGE_SIZE + 1 : 0}–${Math.min(page * PAGE_SIZE, rows.length)} of ${rows.length}`;
       host.querySelector("#page-prev").disabled = page <= 1;
       host.querySelector("#page-next").disabled = page >= totalPages;
@@ -815,7 +828,7 @@ window.VeilInvestigator = (() => {
           <span class="icon">${U.icon("info")}</span>
           <div class="alert-body">
             <span class="alert-title">Ordered by deadline</span>
-            <span>This queue lists cases awaiting your action first, then cases within ${URGENT_WINDOW_DAYS} days of their retention deadline.</span>
+            <span>This queue lists cases awaiting your action and cases within ${URGENT_WINDOW_DAYS} days of their retention deadline. Cases are ordered by deadline.</span>
           </div>
         </div>
 
@@ -1002,7 +1015,8 @@ window.VeilInvestigator = (() => {
   }
 
   function wsCaseConversation(ws, data) {
-    const messages = data.messages || [];
+    if (!Array.isArray(data.messages)) data.messages = [];
+    const messages = data.messages;
     const hasEnvelope = data.envelope && data.envelope.wrapped_dek;
     const canWrite = data.permission !== "read";
     let dek = null;
@@ -1138,7 +1152,7 @@ window.VeilInvestigator = (() => {
               kek = (await PQ.deriveCaseKeys(words, (cfg && cfg.case_code_salt) || "")).kek;
             } else {
               let secretBytes;
-              try { secretBytes = C.hexToBytes(secret.toLowerCase()); } catch (_) { U.toast("That is not your password, a 7-word case code, or a 64-hex secret.", "error"); return; }
+              try { secretBytes = C.hexToBytes(secret.toLowerCase()); } catch (_) { U.toast("That is not your password, a 7-part case code, or a 64-hex secret.", "error"); return; }
               kek = await C.deriveKek(secretBytes);
             }
             unlocked = await C.unwrapDek(kek, C.hexToBytes(data.envelope.wrapped_dek));
@@ -1273,7 +1287,7 @@ window.VeilInvestigator = (() => {
                 <span class="file-icon">${U.icon("file")}</span>
                 <div class="file-meta">
                   <div class="file-name">${esc(f.object_key)}</div>
-                  <div class="file-info"><span>${fmtSize(f.original_size)}</span>·<span>${esc(f.content_type || "octet-stream")}</span></div>
+                  <div class="file-info"><span>${fmtSize(f.original_size)}</span>·<span>${esc(f.content_type && f.content_type !== "application/octet-stream" ? f.content_type : "Sealed file")}</span></div>
                 </div>
               </div>
               <div class="file-info mt-3"><span class="mono">${esc(f.object_key.slice(0, 20))}…</span></div>
@@ -1310,10 +1324,14 @@ window.VeilInvestigator = (() => {
           const arr = new Uint8Array(bytes.map((h) => parseInt(h, 16)));
           const out = new Blob([arr], { type: "application/octet-stream" });
           const a = document.createElement("a");
-          a.href = URL.createObjectURL(out);
-          a.download = (f.object_key || "evidence").split("/").pop() + ".enc";
+          const url = URL.createObjectURL(out);
+          a.href = url;
+          const sealedName = (f.object_key || "evidence").split("/").pop();
+          a.download = sealedName.endsWith(".enc") ? sealedName : sealedName + ".enc";
+          document.body.appendChild(a);
           a.click();
-          URL.revokeObjectURL(a.href);
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 5000);
           U.toast("Sealed ciphertext copy downloaded.", "success");
         } catch (err) {
           U.toast(U.errText(err, "Download failed."), "error");
@@ -1332,7 +1350,9 @@ window.VeilInvestigator = (() => {
             const objectId = meta.file_id || meta.object_key || f.object_key || "";
             if (!objectId) throw new Error("Evidence object id missing from metadata");
             const bytes = await C.decryptFileAny(data._dek, objectId, C.hexToBytes(res.encrypted_data));
-            const name = "veildrop-evidence-" + id.slice(0, 8) + invExtFor(f.content_type);
+            let ext = invExtFor(f.content_type);
+            if (ext === ".bin") ext = invSniffExt(bytes);
+            const name = "veildrop-evidence-" + id.slice(0, 8) + ext;
             invSaveBytes(bytes, name, f.content_type || "application/octet-stream");
             U.toast("Evidence decrypted and downloaded.", "success");
           } catch (err) {
@@ -1361,6 +1381,44 @@ window.VeilInvestigator = (() => {
     if (map[contentType]) return map[contentType];
     const slash = contentType.split("/");
     if (slash.length === 2 && slash[0] === "image") return "." + slash[1];
+    return ".bin";
+  }
+
+  function invSniffExt(bytes) {
+    const b = bytes || [];
+    if (b.length >= 5 && b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46 && b[4] === 0x2d) return ".pdf";
+    if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return ".jpg";
+    if (b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 && b[4] === 0x0d && b[5] === 0x0a && b[6] === 0x1a && b[7] === 0x0a) return ".png";
+    if (b.length >= 6 && b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38 && (b[4] === 0x37 || b[4] === 0x39) && b[5] === 0x61) return ".gif";
+    if (b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return ".webp";
+    if (b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x41 && b[10] === 0x56 && b[11] === 0x45) return ".wav";
+    if (b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x41 && b[9] === 0x56 && b[10] === 0x49 && b[11] === 0x20) return ".avi";
+    if (b.length >= 8 && b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70) return ".mp4";
+    if (b.length >= 3 && b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) return ".mp3";
+    if (b.length >= 4 && b[0] === 0x66 && b[1] === 0x4c && b[2] === 0x61 && b[3] === 0x43) return ".flac";
+    if (b.length >= 4 && b[0] === 0x4f && b[1] === 0x67 && b[2] === 0x67 && b[3] === 0x53) return ".ogg";
+    if (b.length >= 4 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return ".webm";
+    if (b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && (b[2] === 0x03 || b[2] === 0x05 || b[2] === 0x07) && (b[3] === 0x04 || b[3] === 0x06 || b[3] === 0x08)) {
+      const text = new TextDecoder("utf-8", { fatal: false }).decode(b.subarray(0, Math.min(b.length, 65536)));
+      if (text.includes("word/")) return ".docx";
+      if (text.includes("xl/")) return ".xlsx";
+      if (text.includes("ppt/")) return ".pptx";
+      return ".zip";
+    }
+    if (b.length >= 4 && b[0] === 0x52 && b[1] === 0x61 && b[2] === 0x72 && b[3] === 0x21) return ".rar";
+    if (b.length >= 6 && b[0] === 0x37 && b[1] === 0x7a && b[2] === 0xbc && b[3] === 0xaf && b[4] === 0x27 && b[5] === 0x1c) return ".7z";
+    if (b.length >= 2 && b[0] === 0x1f && b[1] === 0x8b) return ".gz";
+    if (b.length >= 2 && b[0] === 0x42 && b[1] === 0x4d) return ".bmp";
+    if (b.length >= 4 && ((b[0] === 0x49 && b[1] === 0x49 && b[2] === 0x2a && b[3] === 0x00) || (b[0] === 0x4d && b[1] === 0x4d && b[2] === 0x00 && b[3] === 0x2a))) return ".tif";
+    const sample = b.subarray(0, Math.min(b.length, 4096));
+    let textOk = sample.length > 0;
+    for (let i = 0; i < sample.length; i++) {
+      const c = sample[i];
+      if (c === 0 || c < 9 || (c > 13 && c < 32)) { textOk = false; break; }
+    }
+    if (textOk) {
+      try { new TextDecoder("utf-8", { fatal: true }).decode(sample); return ".txt"; } catch (_) {}
+    }
     return ".bin";
   }
 
@@ -1575,10 +1633,13 @@ window.VeilInvestigator = (() => {
         .map((v) => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"').join(","));
       const blob = new Blob([head + "\n" + lines.join("\n")], { type: "text/csv" });
       const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
+      const url = URL.createObjectURL(blob);
+      a.href = url;
       a.download = "veildrop-audit.csv";
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(a.href);
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
       U.toast("Audit export downloaded.", "success");
     });
     apply();

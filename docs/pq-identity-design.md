@@ -12,7 +12,7 @@ Decisions approved by owner: old v1/v2 reports stay readable; noble hybrid libra
 
 ## 2. Submitter model (no account)
 
-1. Browser picks 7 diceware words with `crypto.getRandomValues`. Min 90 bits entropy.
+1. Browser picks 7 random tokens (letters, digits, symbols) with `crypto.getRandomValues`. More than 190 bits entropy.
 2. Browser shows words once. User must confirm save. Browser never stores words.
    - Keep words only in page memory. Clear on page close.
 3. Browser derives keys with Argon2id: at least 64 MiB, t at least 3.
@@ -84,7 +84,7 @@ Audit close-out (gaps from Step 1):
 
 - v1 and v2 reports: keep readers. No re-encryption needed (server cannot decrypt anyway).
 - New reports: v3 envelope only, after tests pass.
-- Case code flow: new submitters use 7-word code. Old hex secret flow keeps working for old cases until owner chooses cut-off. No stored report breaks.
+- Case code flow: new submitters use a 7-part mixed-character code. Old 7-word and hex secret flows keep working for old cases until owner chooses cut-off. No stored report breaks.
 - DB: additive migrations only. New columns/tables for wrapped recipient keys, root signatures, revocation, recovery code hashes, PoW challenges. Old rows untouched.
 
 ## 8. Tests planned (Step 4)

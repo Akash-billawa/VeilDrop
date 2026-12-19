@@ -494,7 +494,7 @@
     const steps = [
       { n: "01", icon: "edit", title: "Write your report", text: "Add what happened and attach any files. Nothing leaves this device yet." },
       { n: "02", icon: "lock", title: "Seal it on your device", text: "Your report and files are encrypted in your browser. The vault stores only ciphertext." },
-      { n: "03", icon: "key", title: "Save your case ID and case code", text: "You get a case ID and a 7-word case code. Keep both safe — they are the only way back." },
+      { n: "03", icon: "key", title: "Save your case ID and case code", text: "You get a case ID and a 7-part case code. Keep both safe — they are the only way back." },
       { n: "04", icon: "clock", title: "Return when you choose", text: "Answer questions, add evidence, or read replies until the retention date you picked." },
     ];
     return html`
@@ -672,7 +672,7 @@
       },
       {
         q: "What is a case code?",
-        a: "A case code is a 7-word code created in your browser. It unlocks your case and is the only way back in. VeilDrop does not store it and cannot reset it. Save your case ID and case code before you close the page.",
+        a: "A case code is a 7-part code created in your browser. It unlocks your case and is the only way back in. VeilDrop does not store it and cannot reset it. Save your case ID and case code before you close the page.",
       },
       {
         q: "Who can read my report?",
