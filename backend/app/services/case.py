@@ -51,7 +51,9 @@ async def create_case(
     async with pool.acquire() as conn, conn.transaction():
         await conn.execute(
             """
-            INSERT INTO cases (case_id, status, reporter_meta, created_at, expires_at, crypto_version, reporter_proof_hash)
+            INSERT INTO cases (
+                case_id, status, reporter_meta, created_at, expires_at, crypto_version, reporter_proof_hash
+            )
             VALUES ($1, 'open', $2::JSONB, $3, $4, $5, $6)
             """,
             case_id,
