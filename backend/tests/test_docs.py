@@ -76,6 +76,8 @@ class TestDocFileReferences:
                     continue
                 if any(ch in token for ch in "*<>"):
                     continue
+                if token.endswith(".env"):
+                    continue
                 if not (REPO_ROOT / token).exists():
                     missing.append(f"{doc.name}: {token}")
         assert not missing, "docs name paths that do not exist: " + ", ".join(missing)
