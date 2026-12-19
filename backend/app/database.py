@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from contextvars import ContextVar
 from pathlib import Path
 
@@ -54,12 +54,10 @@ class RLSPool:
             )
             yield conn
         finally:
-            try:
+            with suppress(Exception):
                 await conn.execute(
                     "SELECT set_config('app.investigator_id', '', false), set_config('app.role', '', false)"
                 )
-            except Exception:
-                pass
             await self._inner.release(conn)
 
     async def close(self) -> None:
