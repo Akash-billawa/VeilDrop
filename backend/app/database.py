@@ -45,20 +45,19 @@ class RLSPool:
 
     @asynccontextmanager
     async def acquire(self):
-        conn = await self._inner.acquire()
-        try:
-            await conn.execute(
-                "SELECT set_config('app.investigator_id', $1, false), set_config('app.role', $2, false)",
-                _investigator_ctx.get(),
-                _role_ctx.get(),
-            )
-            yield conn
-        finally:
-            with suppress(Exception):
+        async with self._inner.acquire() as conn:
+            try:
                 await conn.execute(
-                    "SELECT set_config('app.investigator_id', '', false), set_config('app.role', '', false)"
+                    "SELECT set_config('app.investigator_id', $1, false), set_config('app.role', $2, false)",
+                    _investigator_ctx.get(),
+                    _role_ctx.get(),
                 )
-            await self._inner.release(conn)
+                yield conn
+            finally:
+                with suppress(Exception):
+                    await conn.execute(
+                        "SELECT set_config('app.investigator_id', '', false), set_config('app.role', '', false)"
+                    )
 
     async def close(self) -> None:
         await self._inner.close()
@@ -131,7 +130,7 @@ async def apply_migrations(conn: asyncpg.Connection) -> list[int]:
     return ran
 
 
-async def init_db(p: Pool) -> None:
+async def init_db(p: Pool | RLSPool) -> None:
     async with p.acquire() as conn:
         await apply_migrations(conn)
 
