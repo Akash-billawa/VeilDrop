@@ -4,7 +4,6 @@
  * so the two independent implementations must agree byte for byte.
  */
 global.window = global;
-require("../js/wordlist.js");
 require("../js/pq-bundle.js");
 const PQ = global.VeilPQ;
 const fs = require("fs");

@@ -182,7 +182,7 @@ window.VeilReporter = (() => {
     return "badge-info";
   }
   function contentTypeLabel(ct) {
-    if (!ct) return "File";
+    if (!ct || ct === "application/octet-stream") return "File";
     if (ct.includes("pdf")) return "PDF";
     if (ct.includes("spreadsheet") || ct.includes("excel") || ct.includes("csv")) return "Spreadsheet";
     if (ct.includes("image")) return "Image";
@@ -587,7 +587,7 @@ window.VeilReporter = (() => {
           <span class="icon">${icon("lock")}</span>
           <div class="alert-body">
             <span class="alert-title">Ready to seal</span>
-            <span>Submitting will encrypt your report and evidence in this browser before anything is sent. You'll receive a case ID and a 7-word case code to return.</span>
+            <span>Submitting will encrypt your report and evidence in this browser before anything is sent. You'll receive a case ID and a 7-part case code to return.</span>
           </div>
         </div>
       </div>`;
@@ -745,7 +745,7 @@ window.VeilReporter = (() => {
       return;
     }
     const failedFiles = (creds.failedFiles || []).filter(Boolean);
-    const OBSCURED = "•••• •••• •••• •••• •••• ••••";
+    const OBSCURED = "•••• •••• •••• •••• •••• •••• ••••";
     let revealed = false;
     mount.innerHTML = raw(flowShell(html`
       <section class="flow-section">
@@ -774,7 +774,7 @@ window.VeilReporter = (() => {
                 <button class="btn-icon" data-copy="${outcome.case_id}" aria-label="Copy case ID">${icon("copy")}</button>
               </div>
               <div class="code-field case-code-box">
-                <span class="code-field-label">Case code (7 words)</span>
+                <span class="code-field-label">Case code (7 parts)</span>
                 <div class="code-field-value secret-value" id="recovery-value">${OBSCURED}</div>
                 <div class="code-field-actions">
                   <button class="btn btn-secondary btn-sm" id="reveal-recovery" aria-label="Reveal case code">${icon("eye")} Reveal case code</button>
@@ -811,7 +811,7 @@ window.VeilReporter = (() => {
         </div>
       </section>`, { actionHref: "#/", actionLabel: "Back to home" }));
     U.copyAttr(mount);
-    const credsText = `VeilDrop — report credentials\n\nCase ID: ${outcome.case_id}\nCase code (7 words): ${creds.recovery}\n\nStore this somewhere safe. It is the only way to return to your report.`;
+    const credsText = `VeilDrop — report credentials\n\nCase ID: ${outcome.case_id}\nCase code (7 parts): ${creds.recovery}\n\nStore this somewhere safe. It is the only way to return to your report.`;
     const dl = () => {
       const blob = new Blob([credsText], { type: "text/plain" });
       const a = document.createElement("a");
@@ -859,7 +859,7 @@ window.VeilReporter = (() => {
               <div class="field">
                 <label for="a-secret">Case code</label>
                 <div class="secret-input">
-                  <input class="input mono" id="a-secret" type="password" placeholder="7-word case code" autocomplete="off" spellcheck="false" />
+                  <input class="input mono" id="a-secret" type="password" placeholder="7-part case code" autocomplete="off" spellcheck="false" />
                   <button class="btn-icon" type="button" data-secret-toggle="a-secret" aria-label="Show case code">${icon("eye")}</button>
                 </div>
                 <p class="field-hint">Older cases may call this a recovery secret. It's the same thing.</p>
@@ -997,11 +997,12 @@ window.VeilReporter = (() => {
 
     /* No case is open in this tab. Guessing at one would show somebody else's
        case ID in the header, so send the reporter back to the door instead. */
-    if (!caseId) {
+    if (!caseId || !reporter || !reporter.recovery) {
+      try { if (caseId) sessionStorage.removeItem("veildrop-case-id"); } catch (_) {}
       mount.innerHTML = raw(flowShell(html`
         <section class="flow-section">
           <div class="container flow-narrow">
-            ${flowHead("Case workspace", "No case is open", "Your credentials are held only for the browser tab you unlocked in, so a new tab starts locked. Enter your case ID and case code to open your case.", "lock")}
+            ${flowHead("Case workspace", "Case locked", "Your case code is held only in the page where you unlocked the case. Reloading or opening a new tab clears it. Enter your case ID and case code to open your case again.", "lock")}
             <div class="flow-actions-center">
               <a class="btn btn-primary btn-lg" href="#/access">Access my case</a>
               <a class="btn btn-secondary btn-lg" href="#/submit">Submit a report</a>
@@ -1495,7 +1496,9 @@ window.VeilReporter = (() => {
       const objectId = meta.file_id || meta.object_key || "";
       if (!objectId) throw new Error("Evidence object id missing from metadata");
       const bytes = await C.decryptFileAny(data._dek, objectId, C.hexToBytes(res.encrypted_data));
-      const name = "veildrop-evidence-" + evidenceId.slice(0, 8) + extFor(res.content_type);
+      let ext = extFor(res.content_type);
+      if (ext === ".bin") ext = sniffExt(bytes);
+      const name = "veildrop-evidence-" + evidenceId.slice(0, 8) + ext;
       saveBytes(bytes, name, res.content_type || "application/octet-stream");
       btn.textContent = "Downloaded";
       btn.classList.remove("loading");
@@ -1527,6 +1530,44 @@ window.VeilReporter = (() => {
     if (map[contentType]) return map[contentType];
     const slash = contentType.split("/");
     if (slash.length === 2 && slash[0] === "image") return "." + slash[1];
+    return ".bin";
+  }
+
+  function sniffExt(bytes) {
+    const b = bytes || [];
+    if (b.length >= 5 && b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46 && b[4] === 0x2d) return ".pdf";
+    if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return ".jpg";
+    if (b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 && b[4] === 0x0d && b[5] === 0x0a && b[6] === 0x1a && b[7] === 0x0a) return ".png";
+    if (b.length >= 6 && b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38 && (b[4] === 0x37 || b[4] === 0x39) && b[5] === 0x61) return ".gif";
+    if (b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return ".webp";
+    if (b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x41 && b[10] === 0x56 && b[11] === 0x45) return ".wav";
+    if (b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x41 && b[9] === 0x56 && b[10] === 0x49 && b[11] === 0x20) return ".avi";
+    if (b.length >= 8 && b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70) return ".mp4";
+    if (b.length >= 3 && b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) return ".mp3";
+    if (b.length >= 4 && b[0] === 0x66 && b[1] === 0x4c && b[2] === 0x61 && b[3] === 0x43) return ".flac";
+    if (b.length >= 4 && b[0] === 0x4f && b[1] === 0x67 && b[2] === 0x67 && b[3] === 0x53) return ".ogg";
+    if (b.length >= 4 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return ".webm";
+    if (b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && (b[2] === 0x03 || b[2] === 0x05 || b[2] === 0x07) && (b[3] === 0x04 || b[3] === 0x06 || b[3] === 0x08)) {
+      const text = new TextDecoder("utf-8", { fatal: false }).decode(b.subarray(0, Math.min(b.length, 65536)));
+      if (text.includes("word/")) return ".docx";
+      if (text.includes("xl/")) return ".xlsx";
+      if (text.includes("ppt/")) return ".pptx";
+      return ".zip";
+    }
+    if (b.length >= 4 && b[0] === 0x52 && b[1] === 0x61 && b[2] === 0x72 && b[3] === 0x21) return ".rar";
+    if (b.length >= 6 && b[0] === 0x37 && b[1] === 0x7a && b[2] === 0xbc && b[3] === 0xaf && b[4] === 0x27 && b[5] === 0x1c) return ".7z";
+    if (b.length >= 2 && b[0] === 0x1f && b[1] === 0x8b) return ".gz";
+    if (b.length >= 2 && b[0] === 0x42 && b[1] === 0x4d) return ".bmp";
+    if (b.length >= 4 && ((b[0] === 0x49 && b[1] === 0x49 && b[2] === 0x2a && b[3] === 0x00) || (b[0] === 0x4d && b[1] === 0x4d && b[2] === 0x00 && b[3] === 0x2a))) return ".tif";
+    const sample = b.subarray(0, Math.min(b.length, 4096));
+    let textOk = sample.length > 0;
+    for (let i = 0; i < sample.length; i++) {
+      const c = sample[i];
+      if (c === 0 || c < 9 || (c > 13 && c < 32)) { textOk = false; break; }
+    }
+    if (textOk) {
+      try { new TextDecoder("utf-8", { fatal: true }).decode(sample); return ".txt"; } catch (_) {}
+    }
     return ".bin";
   }
 

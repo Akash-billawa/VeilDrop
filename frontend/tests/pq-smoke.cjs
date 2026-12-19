@@ -1,12 +1,17 @@
 /* Smoke test for the bundled PQ module. Run: node tests/pq-smoke.cjs */
 global.window = global;
-require("../js/wordlist.js");
 require("../js/pq-bundle.js");
 const pq = global.VeilPQ;
 const assert = require("node:assert");
 
 const words = pq.pickWords(7);
 assert.strictEqual(words.length, 7);
+for (const token of words) {
+  assert.strictEqual(token.length, 6);
+  assert.match(token, /[a-z]/);
+  assert.match(token, /[0-9]/);
+  assert.match(token, /[!@#$%&*+=?]/);
+}
 assert.strictEqual(pq.parseCode(words.join(" ")).length, 7);
 assert.strictEqual(pq.parseCode("a-b-c-d-e-f-g").length, 7);
 assert.strictEqual(pq.parseCode("only three words"), null);
