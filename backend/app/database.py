@@ -66,6 +66,7 @@ class RLSPool:
     def __getattr__(self, name: str):
         return getattr(self._inner, name)
 
+
 # Numbered SQL files applied in order. 001_initial is the baseline; new schema
 # changes are new files, never edits to an applied one.
 MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / "migrations"
