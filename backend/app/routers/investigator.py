@@ -37,10 +37,7 @@ def _request_is_https(request: Request) -> bool:
     if request.url.scheme == "https":
         return True
     # Only trust the proxy header when the deployment says a proxy is present.
-    return bool(
-        get_settings().trust_proxy
-        and request.headers.get("x-forwarded-proto", "").lower() == "https"
-    )
+    return bool(get_settings().trust_proxy and request.headers.get("x-forwarded-proto", "").lower() == "https")
 
 
 def _set_session_cookie(response: Response, request: Request, token: str) -> None:

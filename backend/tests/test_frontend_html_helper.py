@@ -20,9 +20,7 @@ BASELINE_PATH = Path(__file__).with_name("frontend_html_baseline.json")
 EXCLUDED = {"pq-bundle.js"}
 
 ASSIGN_RE = re.compile(r"\.(innerHTML|outerHTML)\s*=\s*")
-INSERT_RE = re.compile(
-    r"\.insertAdjacentHTML\(\s*(['\"])(?:beforeend|afterbegin|beforebegin|afterend)\1\s*,\s*"
-)
+INSERT_RE = re.compile(r"\.insertAdjacentHTML\(\s*(['\"])(?:beforeend|afterbegin|beforebegin|afterend)\1\s*,\s*")
 
 # Helper calls that are allowed to feed innerHTML / insertAdjacentHTML.
 HELPER_PREFIXES = (
@@ -160,9 +158,7 @@ def test_all_frontend_assignments_use_helper_or_legacy_baseline() -> None:
     for key, count in sorted(counts.items()):
         allowed = int(baseline.get(key, 0))
         if count > allowed:
-            problems.append(
-                f"{examples[key]} (found {count}, baseline allows {allowed})"
-            )
+            problems.append(f"{examples[key]} (found {count}, baseline allows {allowed})")
     assert not problems, (
         "New innerHTML/outerHTML/insertAdjacentHTML assignments must use the "
         "html`` helper (or raw() for trusted fragments):\n" + "\n".join(problems)
