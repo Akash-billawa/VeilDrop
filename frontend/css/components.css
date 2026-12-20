@@ -48,6 +48,7 @@
 .field { display: flex; flex-direction: column; gap: var(--sp-2); }
 .field > label { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--text); }
 .field-hint { font-size: var(--fs-xs); color: var(--text-muted); line-height: var(--lh-normal); }
+.field-hint .icon { display: inline-block; width: 14px; height: 14px; vertical-align: -2px; margin-right: var(--sp-1); }
 .field-error { font-size: var(--fs-xs); color: var(--danger); display: none; }
 .field.invalid .field-error { display: block; }
 .field.invalid .input, .field.invalid .textarea, .field.invalid .select { border-color: var(--danger); }
@@ -240,7 +241,7 @@
 .dialog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-4); padding: var(--sp-5) var(--sp-6); border-bottom: var(--border-width) solid var(--border); }
 .dialog-header h2 { font-size: var(--fs-xl); }
 .dialog-body { padding: var(--sp-6); }
-.dialog-footer { display: flex; justify-content: flex-end; gap: var(--sp-3); padding: var(--sp-4) var(--sp-6); border-top: var(--border-width) solid var(--border); }
+.dialog-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-3); padding: var(--sp-4) var(--sp-6); border-top: var(--border-width) solid var(--border); }
 
 /* ---- Drawer ---- */
 .drawer {
@@ -295,7 +296,7 @@
 
 /* ---- Toasts: top-right so they never cover page actions ---- */
 .toast-root {
-  position: fixed; top: calc(var(--topbar-height) + var(--sp-4)); right: var(--sp-6);
+  position: fixed; top: calc(var(--notice-height, 0px) + var(--topbar-height) + var(--sp-4)); right: var(--sp-6);
   z-index: var(--z-toast); display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-3);
   max-width: min(400px, calc(100vw - var(--sp-8)));
 }
@@ -431,11 +432,11 @@
 .viewer-doc { width: 100%; max-width: 560px; min-height: 320px; border: var(--border-width) solid var(--border); border-radius: var(--r-md); background: var(--surface-2); display: flex; align-items: center; justify-content: center; color: var(--text-muted); }
 
 /* ---- Shell: sidebar + topbar ---- */
-.shell { display: flex; min-height: 100vh; }
+.shell { display: flex; height: calc(100vh - var(--notice-height, 0px)); min-height: 0; }
 .sidebar {
   width: var(--sidebar-width); flex: none; display: flex; flex-direction: column;
   border-right: var(--border-width) solid var(--border); background: var(--surface);
-  position: fixed; top: 0; bottom: 0; left: 0; z-index: var(--z-nav);
+  position: fixed; top: var(--notice-height, 0px); bottom: 0; left: 0; z-index: var(--z-nav);
 }
 .sidebar-brand { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-4) var(--sp-5); min-height: var(--topbar-height); border-bottom: var(--border-width) solid var(--border); }
 .sidebar-brand-mark { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: var(--r-sm); background: var(--accent); color: var(--accent-contrast); font-weight: var(--fw-bold); font-size: var(--fs-lg); }
@@ -459,7 +460,7 @@
 }
 .avatar-sm { width: 28px; height: 28px; font-size: var(--fs-xs); }
 
-.main { flex: 1; margin-left: var(--sidebar-width); min-width: 0; display: flex; flex-direction: column; }
+.main { flex: 1; margin-left: var(--sidebar-width); min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .topbar {
   min-height: var(--topbar-height); flex: none; display: flex; align-items: center; gap: var(--sp-4);
   padding: var(--sp-2) var(--sp-6); border-bottom: var(--border-width) solid var(--border); background: var(--surface);
@@ -471,7 +472,7 @@
 /* ---- Key/value rows ---- */
 .kv { display: flex; flex-direction: column; gap: var(--sp-4); }
 .kv-row { display: flex; justify-content: space-between; gap: var(--sp-4); font-size: var(--fs-sm); }
-.kv-label { color: var(--text-muted); }
+.kv-label { color: var(--text-muted); flex: none; white-space: nowrap; }
 .kv-value { color: var(--text); text-align: right; font-weight: var(--fw-medium); min-width: 0; overflow-wrap: anywhere; }
 .kv-value.mono { font-family: var(--font-mono); font-weight: var(--fw-regular); }
 

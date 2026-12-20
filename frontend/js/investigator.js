@@ -356,7 +356,7 @@ window.VeilInvestigator = (() => {
               <div class="t-sm t-semibold">${esc(session.username || "Investigator")}</div>
               <div class="t-xs muted">${esc((session.role || "investigator").replace(/_/g, " "))}</div>
             </div>
-            <button class="btn-icon sm" data-logout aria-label="Sign out">${U.icon("x")}</button>
+            <button class="btn-icon sm" data-logout aria-label="Sign out" title="Sign out">${U.icon("logout")}</button>
           </div>
         </aside>
 
@@ -494,7 +494,7 @@ window.VeilInvestigator = (() => {
 
     const hr = new Date().getHours();
     const greet = hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
-    const name = (session.username || "").split(".")[0] || "Investigator";
+    const name = session.username || "Investigator";
 
     const row = (c) => `
       <div class="case-row" data-href="/investigator/case/${encodeURIComponent(c.case_id)}" data-searchable>
@@ -1019,7 +1019,8 @@ window.VeilInvestigator = (() => {
     const messages = data.messages;
     const hasEnvelope = data.envelope && data.envelope.wrapped_dek;
     const canWrite = data.permission !== "read";
-    let dek = null;
+    let dek = data._dek || null;
+    const unlockedAtStart = !!dek;
 
     function renderMessages() {
       const thread = ws.querySelector("#inv-thread");
@@ -1050,20 +1051,22 @@ window.VeilInvestigator = (() => {
     ws.innerHTML = `
       <div class="card card-pad">
         ${hasEnvelope ? `
-        <div class="alert alert-info alert-spaced">
-          <span class="icon">${U.icon("lock")}</span>
-          <div class="alert-body">
-            <span class="alert-title">Unlock conversation</span>
-            <span>Enter your password to open your recipient envelope. If this case uses the reporter's case code instead, enter that code. Decryption happens in your browser; the vault never sees plaintext.</span>
+        <div id="inv-unlock-panel" ${unlockedAtStart ? "hidden" : ""}>
+          <div class="alert alert-info alert-spaced">
+            <span class="icon">${U.icon("lock")}</span>
+            <div class="alert-body">
+              <span class="alert-title">Unlock conversation</span>
+              <span>Enter your password to open your recipient envelope. If this case uses the reporter's case code instead, enter that code. Decryption happens in your browser; the vault never sees plaintext.</span>
+            </div>
           </div>
-        </div>
-        <div class="field field-spaced">
-          <label for="inv-recovery">Your password or the reporter's case code</label>
-          <div class="secret-input">
-            <input class="input mono" id="inv-recovery" type="password" placeholder="Your password, or the reporter's case code" autocomplete="off" spellcheck="false" />
-            <button class="btn-icon" type="button" data-secret-toggle="inv-recovery" aria-label="Show case code">${U.icon("eye")}</button>
+          <div class="field field-spaced">
+            <label for="inv-recovery">Your password or the reporter's case code</label>
+            <div class="secret-input">
+              <input class="input mono" id="inv-recovery" type="password" placeholder="Your password, or the reporter's case code" autocomplete="off" spellcheck="false" />
+              <button class="btn-icon" type="button" data-secret-toggle="inv-recovery" aria-label="Show case code">${U.icon("eye")}</button>
+            </div>
+            <button class="btn btn-primary mt-2" id="inv-unlock">${U.icon("lock")} Decrypt conversation</button>
           </div>
-          <button class="btn btn-primary mt-2" id="inv-unlock">${U.icon("lock")} Decrypt conversation</button>
         </div>
         ` : `
         <div class="alert alert-warning alert-spaced">
@@ -1074,7 +1077,7 @@ window.VeilInvestigator = (() => {
           </div>
         </div>`}
         <div class="thread" id="inv-thread">
-          ${messages.length ? messages.map((m) => sealedMsgCard(m, false)).join("") : emptyState(U.icon("edit"), "No messages yet", "Send a message below to start the conversation.")}
+          ${messages.length ? messages.map((m) => sealedMsgCard(m, unlockedAtStart)).join("") : emptyState(U.icon("edit"), "No messages yet", "Send a message below to start the conversation.")}
         </div>
         ${hasEnvelope ? (canWrite ? `
         <div class="composer mt-4">
@@ -1100,9 +1103,16 @@ window.VeilInvestigator = (() => {
 
     if (hasEnvelope) {
       const unlockBtn = ws.querySelector("#inv-unlock");
+      const unlockPanel = ws.querySelector("#inv-unlock-panel");
       const recoveryInput = ws.querySelector("#inv-recovery");
       const msgInput = ws.querySelector("#inv-msg");
       const sendBtn = ws.querySelector("#inv-send");
+      const burnBtnInit = ws.querySelector("#inv-burn");
+      if (unlockedAtStart) {
+        if (msgInput) msgInput.disabled = false;
+        if (sendBtn) sendBtn.disabled = false;
+        if (burnBtnInit) burnBtnInit.disabled = false;
+      }
 
       unlockBtn.addEventListener("click", async () => {
         const secret = recoveryInput.value.trim();
@@ -1172,12 +1182,13 @@ window.VeilInvestigator = (() => {
             } catch (_) { m._plaintext = null; }
           }
           renderMessages();
+          if (unlockPanel) unlockPanel.hidden = true;
           if (msgInput && sendBtn) { msgInput.disabled = false; sendBtn.disabled = false; }
           const burnBtn = ws.querySelector("#inv-burn");
           if (burnBtn) burnBtn.disabled = false;
           U.toast("Conversation decrypted.", "success");
         } catch (_) {
-          U.toast("Wrong case code — could not unwrap the data key.", "error");
+          U.toast("Wrong password or case code — could not unwrap the data key.", "error");
         }
       });
 
@@ -1277,7 +1288,7 @@ window.VeilInvestigator = (() => {
           <span class="icon">${U.icon("lock")}</span>
           <div class="alert-body">
             <span class="alert-title">Encrypted evidence</span>
-            <span>Files are encrypted on the reporter's device. Unlock the conversation with the reporter case code to decrypt a file in your browser. You can also download the sealed ciphertext copy.</span>
+            <span>Files are encrypted on the reporter's device. Unlock the case on the Conversation tab with your password or the reporter's case code to decrypt a file in your browser. You can also download the sealed ciphertext copy.</span>
           </div>
         </div>
         <div class="evidence-grid">
@@ -1310,6 +1321,7 @@ window.VeilInvestigator = (() => {
             <div class="kv-row"><span class="kv-label">Content type</span><span class="kv-value">${esc(f.content_type || "application/octet-stream")}</span></div>
             <div class="kv-row"><span class="kv-label">Uploaded</span><span class="kv-value">${U.formatDateTime(f.created_at)}</span></div>
           </div>
+          ${data._dek ? "" : `<p class="field-hint mt-4">${U.icon("lock")} Unlock the case on the Conversation tab to decrypt files.</p>`}
         </div>
         <div class="dialog-footer">
           <button class="btn btn-ghost" data-dlg-close>Close</button>
@@ -1447,7 +1459,7 @@ window.VeilInvestigator = (() => {
                 <div class="kv-row"><span class="kv-label">Wrapped DEK</span><span class="kv-value mono">${esc(String(data.envelope.wrapped_dek || "").slice(0, 24))}…</span></div>
                 <div class="kv-row"><span class="kv-label">Crypto version</span><span class="kv-value mono">v${data.crypto_version}</span></div>
               </div>
-              <p class="field-hint mt-4">${U.icon("lock")} Your envelope lets you unwrap the case data key in your browser using the reporter's case code. Enter it on the Conversation tab to decrypt messages.</p>` : `
+              <p class="field-hint mt-4">${U.icon("lock")} Your envelope lets you unwrap the case data key in your browser using your password or the reporter's case code. Enter it on the Conversation tab to decrypt messages.</p>` : `
               <p class="field-hint">No envelope has been issued to you for this case yet. An admin assigns one via the vault API.</p>`}
           </div>
         </div>
@@ -1743,7 +1755,7 @@ window.VeilInvestigator = (() => {
         <div class="grid g2">
           <div class="card">
             <div class="card-header"><h3>Profile</h3></div>
-            <div class="card-body">
+            <div class="card-body stack-sm">
               <div class="field"><label for="s-handle">Handle</label><input class="input mono" id="s-handle" value="${esc(session.username || "")}" disabled /></div>
               <div class="field"><label for="s-role">Role</label><input class="input" id="s-role" value="${esc((session.role || "").replace(/_/g, " "))}" disabled /></div>
               <div class="field"><label for="s-id">Investigator ID</label><input class="input mono" id="s-id" value="${esc(session.investigator_id || "")}" disabled /></div>
@@ -1752,19 +1764,19 @@ window.VeilInvestigator = (() => {
           </div>
           <div class="card">
             <div class="card-header"><h3>Security</h3></div>
-            <div class="card-body">
+            <div class="card-body stack-sm">
               <div class="row-between">
                 <div><strong>Passkey</strong><div class="field-hint">${U.icon("shield")} Sign in with your device</div></div>
                 <span class="badge badge-success">Available</span>
               </div>
               <p class="field-hint">Add a passkey on this device. Your password stays as recovery.</p>
-              <button class="btn btn-primary" type="button" id="passkey-enroll">Add passkey</button>
+              <div><button class="btn btn-primary" type="button" id="passkey-enroll">Add passkey</button></div>
               <p class="field-hint" id="passkey-status" role="status" aria-live="polite"></p>
             </div>
           </div>
           <div class="card">
             <div class="card-header"><h3>Recipient keys</h3></div>
-            <div class="card-body">
+            <div class="card-body stack-sm">
               <div class="row-between">
                 <div><strong>Post-quantum identity</strong><div class="field-hint">${U.icon("shield")} ML-KEM-768 + ML-DSA-65</div></div>
                 <span class="badge badge-info" id="recipient-key-badge">Not checked</span>
@@ -1774,7 +1786,7 @@ window.VeilInvestigator = (() => {
                 <label for="s-recipient-password">Your password (wraps private seeds)</label>
                 <input class="input" id="s-recipient-password" type="password" autocomplete="current-password" />
               </div>
-              <button class="btn btn-primary" type="button" id="recipient-key-register">Register PQ keys</button>
+              <div><button class="btn btn-primary" type="button" id="recipient-key-register">Register PQ keys</button></div>
               <p class="field-hint" id="recipient-key-status" role="status" aria-live="polite"></p>
             </div>
           </div>
