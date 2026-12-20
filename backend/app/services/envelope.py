@@ -18,6 +18,7 @@ ENVELOPE_KEYS = {
     "crypto_version",
 }
 ENVELOPE_VERSIONS = {1, 2, 3}
+SUPPORTED_CRYPTO_VERSIONS = frozenset({1, 2, 3})
 
 
 def parse_versioned_envelope(raw: str | None, *, require_wrapped: bool = False) -> dict | None:
@@ -57,7 +58,7 @@ def parse_versioned_envelope(raw: str | None, *, require_wrapped: bool = False) 
     if require_wrapped and not wrapped:
         raise ValueError("envelope is missing wrapped_key")
     crypto_version = obj.get("crypto_version", 1)
-    if not isinstance(crypto_version, int) or crypto_version < 1:
+    if not isinstance(crypto_version, int) or crypto_version not in SUPPORTED_CRYPTO_VERSIONS:
         raise ValueError("invalid crypto_version")
     return {
         "version": version,

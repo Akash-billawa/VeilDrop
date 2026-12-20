@@ -111,3 +111,63 @@ def test_valid_metadata_is_normalized():
         "priority": "high",
     }
     assert reporter_router._parse_reporter_meta(None, None) == {}
+
+
+@pytest.mark.asyncio
+async def test_validation_errors_do_not_echo_submitted_values():
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        secret = "S3cretSentinel!2026"
+        res = await client.post(
+            "/api/v1/investigator/auth/login",
+            json={"username": "alice", "password": secret * 60},
+        )
+        assert res.status_code == 422
+        assert secret not in res.text
+        detail = res.json()["detail"]
+        assert detail
+        for err in detail:
+            assert set(err) == {"type", "loc", "msg"}
+
+        marker = "usermarker"
+        res = await client.post(
+            "/api/v1/investigator/auth/login",
+            json={"username": marker * 30, "password": "pw"},
+        )
+        assert res.status_code == 422
+        assert marker not in res.text
+
+
+@pytest.mark.asyncio
+async def test_case_creation_rejects_unsupported_crypto_version(monkeypatch):
+    async def fake_create(**kwargs):
+        raise AssertionError("create_case must not run for an invalid crypto version")
+
+    monkeypatch.setattr(case_svc, "create_case", fake_create)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        res = await client.post(
+            "/api/v1/reporter/cases",
+            data=_form(crypto_version="999999999999999999999999"),
+        )
+        assert res.status_code == 400
+        assert res.json()["detail"] == "Unsupported crypto version"
+
+
+def test_envelope_rejects_unsupported_crypto_version():
+    import json
+
+    raw = json.dumps(
+        {
+            "version": 2,
+            "suite_id": "veildrop-v2",
+            "ciphertext": "00" * 16,
+            "nonce": "00" * 12,
+            "tag": "00" * 16,
+            "aad": "",
+            "wrapped_key": "00" * 32,
+            "crypto_version": 999999999999,
+        }
+    )
+    with pytest.raises(ValueError, match="crypto_version"):
+        reporter_router.env_svc.parse_versioned_envelope(raw, require_wrapped=True)
