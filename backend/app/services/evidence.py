@@ -47,6 +47,8 @@ async def store(
         raise ValueError("crypto_metadata must be a JSON object")
     if len(encrypted_data) > settings.max_upload_size:
         raise ValueError(f"Evidence exceeds maximum size of {settings.max_upload_size} bytes")
+    if original_size < 0 or original_size > settings.max_upload_size:
+        raise ValueError("original_size is out of range")
 
     content_hash = hashlib.sha256(encrypted_data).hexdigest()
     object_key = f"{content_hash}.enc"

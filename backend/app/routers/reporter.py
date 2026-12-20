@@ -365,6 +365,8 @@ async def upload_evidence(
         raise HTTPException(status_code=400, detail="Invalid data format")
     if len(enc) > get_settings().max_upload_size:
         raise HTTPException(status_code=413, detail="Evidence exceeds maximum size")
+    if size < 0 or size > get_settings().max_upload_size:
+        raise HTTPException(status_code=400, detail="Invalid original size")
 
     try:
         result = await ev_svc.store(
