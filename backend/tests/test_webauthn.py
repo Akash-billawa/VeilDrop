@@ -201,6 +201,23 @@ class TestLoginVerify:
         )
         assert resp.status_code == 401
 
+    async def test_malformed_credential_id_is_rejected_without_500(self, client, monkeypatch) -> None:
+        async def fake_consume(challenge, purpose, investigator_id=None):
+            return challenge
+
+        lookup = AsyncMock()
+        monkeypatch.setattr(auth_svc, "consume_webauthn_challenge", fake_consume)
+        monkeypatch.setattr(auth_svc, "get_webauthn_credential", lookup)
+        credential = _credential()
+        credential["id"] = ["a"]
+        credential["rawId"] = ["a"]
+        resp = await client.post(
+            "/api/v1/investigator/auth/passkey/login/verify",
+            json={"credential": credential},
+        )
+        assert resp.status_code == 401
+        lookup.assert_not_called()
+
     async def test_consumed_challenge_cannot_be_reused(self, client, monkeypatch) -> None:
         async def fake_consume(challenge, purpose, investigator_id=None):
             return None

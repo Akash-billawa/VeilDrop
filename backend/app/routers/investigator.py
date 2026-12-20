@@ -192,8 +192,18 @@ def _options_json(options) -> dict:
 
 
 def _credential_id_bytes(credential: dict) -> bytes:
+    """Decode the credential ID, or return b"" when the client sent junk.
+
+    The ID comes from an unauthenticated request body, so a list, number or
+    invalid base64 must not raise: the caller treats b"" as unknown.
+    """
     raw = credential.get("id") or credential.get("rawId") or ""
-    return base64url_to_bytes(raw) if raw else b""
+    if not isinstance(raw, str) or not raw:
+        return b""
+    try:
+        return base64url_to_bytes(raw)
+    except Exception:
+        return b""
 
 
 def _descriptors(rows: list[dict]) -> list[PublicKeyCredentialDescriptor]:
@@ -242,7 +252,8 @@ async def passkey_login_verify(req: PasskeyCredentialRequest, request: Request, 
     if expected is None:
         await _audit_safe("auth_failure", severity="warning", details={"method": "passkey"})
         raise generic
-    stored = await auth_svc.get_webauthn_credential(_credential_id_bytes(credential))
+    credential_id = _credential_id_bytes(credential)
+    stored = await auth_svc.get_webauthn_credential(credential_id) if credential_id else None
     if not stored:
         await _audit_safe("auth_failure", severity="warning", details={"method": "passkey"})
         raise generic
