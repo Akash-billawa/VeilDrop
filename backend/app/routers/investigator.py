@@ -616,6 +616,9 @@ async def send_message(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"Invalid envelope: {e}") from None
 
+    if crypto_version not in env_svc.SUPPORTED_CRYPTO_VERSIONS:
+        raise HTTPException(status_code=400, detail="Unsupported crypto version")
+
     if len(ct) > 1_048_576:
         raise HTTPException(status_code=413, detail="Message payload exceeds maximum size")
 
