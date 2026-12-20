@@ -44,6 +44,11 @@ class Settings:
 
     rate_limit_case_per_min: int = field(default_factory=lambda: int(os.getenv("VEILDROP_RATE_CASE", "5")))
     rate_limit_auth_per_min: int = field(default_factory=lambda: int(os.getenv("VEILDROP_RATE_AUTH", "10")))
+    # Per-account login lockout, independent of the caller's IP address.
+    # Counts failures for every username, real or not, so the lockout does
+    # not reveal which accounts exist.
+    login_failure_limit: int = field(default_factory=lambda: int(os.getenv("VEILDROP_LOGIN_FAILURE_LIMIT", "10")))
+    login_lockout_minutes: int = field(default_factory=lambda: int(os.getenv("VEILDROP_LOGIN_LOCKOUT_MIN", "15")))
     # Salt for hashed rate-limit bucket keys. Raw IPs are never stored.
     # Rotate by changing this value; old buckets expire by cleanup.
     # Falls back to session_secret when unset (see rate_limit module).
@@ -86,6 +91,12 @@ class Settings:
     # default: a direct client can set that header and pick its own rate-limit
     # bucket.
     trust_proxy: bool = field(default_factory=lambda: os.getenv("VEILDROP_TRUST_PROXY", "0") == "1")
+
+    # Header the trusted proxy sets to the single real client IP. Empty means
+    # fall back to the rightmost X-Forwarded-For entry. Set to CF-Connecting-IP
+    # behind Cloudflare: Cloudflare sets it and rejects requests where a client
+    # supplies it, so a caller cannot pick its own rate-limit bucket.
+    trusted_client_ip_header: str = field(default_factory=lambda: os.getenv("VEILDROP_TRUSTED_CLIENT_IP_HEADER", ""))
 
     # Build stamp shown by /health (git sha or release id). Set at build time.
     build_stamp: str = field(default_factory=lambda: os.getenv("VEILDROP_BUILD", ""))

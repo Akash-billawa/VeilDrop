@@ -27,6 +27,10 @@ services:
       # Render terminates TLS in front of the app, so trust its proxy header.
       - key: VEILDROP_TRUST_PROXY
         value: "1"
+      # Cloudflare sets CF-Connecting-IP and rejects requests where a client
+      # supplies it. X-Forwarded-For's left side is client-forgeable.
+      - key: VEILDROP_TRUSTED_CLIENT_IP_HEADER
+        value: CF-Connecting-IP
       - key: VEILDROP_DOCS_ENABLED
         value: "0"
       - key: VEILDROP_LOG_FORMAT

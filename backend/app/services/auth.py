@@ -36,6 +36,16 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
+@lru_cache(maxsize=1)
+def _dummy_hash() -> str:
+    """One real Argon2id hash used to equalise unknown-user login timing.
+
+    Built with the active hasher parameters, so a verify against it costs the
+    same as a verify against a real account. It never matches a real password.
+    """
+    return _get_hasher().hash("veildrop-timing-equaliser-not-a-password")
+
+
 async def create_investigator(
     username: str,
     password: str | None = None,
@@ -72,7 +82,13 @@ async def authenticate_password(username: str, password: str) -> dict | None:
             "SELECT investigator_id, password_hash, role, active FROM investigators WHERE username = $1",
             username,
         )
-        if not row or not row["active"] or not row["password_hash"]:
+        if not row or not row["password_hash"]:
+            # Unknown account: do the same Argon2id work as a real verify so
+            # response time does not reveal whether the username exists.
+            verify_password(password, _dummy_hash())
+            return None
+        if not row["active"]:
+            verify_password(password, _dummy_hash())
             return None
         if not verify_password(password, row["password_hash"]):
             return None
