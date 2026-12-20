@@ -8,6 +8,7 @@ from app.main import app
 from app.middleware import rate_limit as rl
 from app.routers import reporter as reporter_router
 from app.services import case as case_svc
+from app.services.reporter_auth import proof_hash
 
 
 @pytest.fixture(autouse=True)
@@ -152,6 +153,34 @@ async def test_case_creation_rejects_unsupported_crypto_version(monkeypatch):
         )
         assert res.status_code == 400
         assert res.json()["detail"] == "Unsupported crypto version"
+
+
+@pytest.mark.asyncio
+async def test_evidence_upload_rejects_out_of_range_original_size(monkeypatch):
+    """A huge original_size overflowed the BIGINT column and returned 500."""
+
+    async def fake_get_case(case_id):
+        return {"case_id": case_id, "status": "active", "reporter_proof_hash": proof_hash("a" * 64)}
+
+    async def fake_store(**kwargs):
+        raise AssertionError("store must not run for an out-of-range original_size")
+
+    monkeypatch.setattr(reporter_router.case_svc, "get_case", fake_get_case)
+    monkeypatch.setattr(reporter_router.ev_svc, "store", fake_store)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        for size in (str(10**30), str(2**63), "-1"):
+            res = await client.post(
+                "/api/v1/reporter/cases/VEIL-TEST/evidence",
+                headers={"X-Reporter-Proof": "a" * 64},
+                data={
+                    "encrypted_data": "00" * 16,
+                    "crypto_metadata": "{}",
+                    "original_size": size,
+                },
+            )
+            assert res.status_code == 400, size
+            assert res.json()["detail"] == "Invalid original size"
 
 
 def test_envelope_rejects_unsupported_crypto_version():
