@@ -24,6 +24,21 @@ def _no_rate_limit(monkeypatch):
     monkeypatch.setattr(rate_limit_module, "_check", fake_check)
     monkeypatch.setattr(rate_limit_module, "_cleanup", fake_cleanup)
 
+    async def fake_locked(username: str) -> bool:
+        return False
+
+    async def fake_failure(username: str) -> bool:
+        return False
+
+    async def fake_clear(username: str) -> None:
+        return None
+
+    import app.routers.investigator as inv_router
+
+    monkeypatch.setattr(inv_router, "login_locked", fake_locked)
+    monkeypatch.setattr(inv_router, "register_login_failure", fake_failure)
+    monkeypatch.setattr(inv_router, "clear_login_failures", fake_clear)
+
 
 async def test_login_sets_httponly_cookie_and_cookie_authenticates(monkeypatch):
     async def fake_auth(username: str, password: str):

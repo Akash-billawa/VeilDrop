@@ -7,7 +7,7 @@ from typing import Annotated, Any
 
 import webauthn
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from webauthn.helpers import base64url_to_bytes, generate_challenge, options_to_json
 from webauthn.helpers.structs import (
     AuthenticatorSelectionCriteria,
@@ -19,7 +19,7 @@ from webauthn.helpers.structs import (
 
 from ..config import get_settings
 from ..database import set_db_context
-from ..middleware.rate_limit import rate_limit
+from ..middleware.rate_limit import clear_login_failures, login_locked, rate_limit, register_login_failure
 from ..services import audit as audit_svc
 from ..services import auth as auth_svc
 from ..services import case as case_svc
@@ -63,8 +63,10 @@ def _clear_session_cookie(response: Response, request: Request) -> None:
 
 
 class LoginRequest(BaseModel):
-    username: str
-    password: str
+    # Bounded so a failed login cannot write an unbounded username into the
+    # audit log or make Argon2 hash an arbitrarily large password.
+    username: str = Field(max_length=128)
+    password: str = Field(max_length=1024)
 
 
 async def _audit_safe(event_type: str, **kw) -> None:
@@ -104,13 +106,23 @@ def require_role(min_role: str):
     return _check
 
 
+LOGIN_LOCKED_DETAIL = "Too many sign-in attempts. Please wait and try again."
+
+
 @router.post("/auth/login")
 @rate_limit("auth")
 async def login(req: LoginRequest, request: Request, response: Response):
+    if await login_locked(req.username):
+        await _audit_safe("auth_failure", severity="warning", details={"username": req.username, "reason": "locked"})
+        raise HTTPException(status_code=429, detail=LOGIN_LOCKED_DETAIL)
     investigator = await auth_svc.authenticate_password(req.username, req.password)
     if not investigator:
+        locked = await register_login_failure(req.username)
         await _audit_safe("auth_failure", severity="warning", details={"username": req.username})
+        if locked:
+            raise HTTPException(status_code=429, detail=LOGIN_LOCKED_DETAIL)
         raise HTTPException(status_code=401, detail="Invalid credentials")
+    await clear_login_failures(req.username)
     session = await auth_svc.create_session(investigator["investigator_id"])
     _set_session_cookie(response, request, session["session_token"])
     await _audit_safe("auth_success", severity="info", investigator_id=investigator["investigator_id"])

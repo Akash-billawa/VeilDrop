@@ -17,7 +17,9 @@ All configuration is env-driven via `backend/.env` (see `app/config.py`):
 | `VEILDROP_RECEIPT_KEY_PATH` / `VEILDROP_RECEIPT_VERIFY_KEY_PATH` | `config/receipt_signing_key.pem` / `config/receipt_verify_key.pem` | Hybrid receipt signing keypair (Ed25519, plus ML-DSA-65 in the sibling `*_mldsa.pem` files). Created once on first use; **keep and back up both halves** |
 | `VEILDROP_CONTACT_EMAIL` | — (empty ⇒ no mail links) | Address published by the SPA from `GET /api/v1/config` |
 | `VEILDROP_DOCS_ENABLED` | `0` | `1` opens `/docs`, `/redoc`, `/openapi.json`. Keep off in production |
-| `VEILDROP_TRUST_PROXY` | `0` | `1` reads `X-Forwarded-For` for rate-limit bucketing. Only behind a proxy you control. The shipped Dockerfile and systemd unit run uvicorn with `--no-proxy-headers`, so this setting is the only switch; start uvicorn the same way by hand |
+| `VEILDROP_TRUST_PROXY` | `0` | `1` reads forwarded client-IP headers for rate-limit bucketing. Only behind a proxy you control. The shipped Dockerfile and systemd unit run uvicorn with `--no-proxy-headers`, so this setting is the only switch; start uvicorn the same way by hand |
+| `VEILDROP_TRUSTED_CLIENT_IP_HEADER` | — (uses rightmost `X-Forwarded-For`) | Single-value header a trusted proxy sets to the real client IP. Set to `CF-Connecting-IP` behind Cloudflare. The app ignores values that are not valid IPs. Never trust a header your proxy does not overwrite |
+| `VEILDROP_LOGIN_FAILURE_LIMIT` / `VEILDROP_LOGIN_LOCKOUT_MIN` | `10` / `15` | Per-username lockout after this many failed sign-ins, for this many minutes. Independent of IP; counted for unknown usernames too so it does not reveal which accounts exist |
 | `VEILDROP_BUILD` | — (reports `dev`) | Build stamp returned by `/health` (git sha or release id) |
 | `VEILDROP_CRYPTO_VERSION` | `2` | Active crypto suite (`1` = HPKE-X25519 legacy, `2` = hybrid ML-KEM-768 default; v1 data stays readable) |
 | `VEILDROP_WEBAUTHN_RP_ID` | `localhost` | Passkey RP ID; must equal the public host name (demo: `veildrop.dpdns.org`, set in `render.yaml`) |

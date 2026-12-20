@@ -21,6 +21,35 @@ router = APIRouter(prefix="/api/v1/reporter", tags=["reporter"])
 
 MAX_RECIPIENT_ENVELOPES = 500
 
+# Values the reporter UI offers. reporter_meta is shown to investigators, so
+# accept only these labels instead of arbitrary client text.
+ALLOWED_CATEGORIES = frozenset(
+    {
+        "Ethics & conduct",
+        "Fraud & finance",
+        "Security & safety",
+        "Privacy concern",
+        "Organizational misconduct",
+        "Other",
+    }
+)
+ALLOWED_PRIORITIES = frozenset({"low", "medium", "high", "critical"})
+MAX_META_FIELD_LENGTH = 64
+
+
+def _parse_reporter_meta(category: str | None, priority: str | None) -> dict:
+    meta: dict[str, str] = {}
+    if category:
+        if len(category) > MAX_META_FIELD_LENGTH or category not in ALLOWED_CATEGORIES:
+            raise ValueError("Unknown report category")
+        meta["category"] = category
+    if priority:
+        normalized = priority.strip().lower()
+        if len(priority) > MAX_META_FIELD_LENGTH or normalized not in ALLOWED_PRIORITIES:
+            raise ValueError("Unknown report priority")
+        meta["priority"] = normalized
+    return meta
+
 
 def _parse_recipient_envelopes(raw: str | None) -> list[dict] | None:
     if raw is None or raw == "":
@@ -60,11 +89,16 @@ def _parse_recipient_envelopes(raw: str | None) -> list[dict] | None:
     return parsed
 
 
-def _require_proof(case: dict, request: Request) -> None:
-    """Every case-scoped reporter request must present the derived proof."""
+def _require_case(case: dict | None, request: Request) -> dict:
+    """Every case-scoped reporter request must present the derived proof.
+
+    A missing case and a wrong proof get the same 403 response, so the
+    endpoint cannot be used to test whether a case ID exists.
+    """
     presented = request.headers.get(PROOF_HEADER)
-    if not verify_proof(case.get("reporter_proof_hash"), presented):
+    if not case or not verify_proof(case.get("reporter_proof_hash"), presented):
         raise HTTPException(status_code=403, detail="Reporter credentials required")
+    return case
 
 
 @router.post("/cases")
@@ -126,11 +160,10 @@ async def create_case(
             detail=f"Retention must be between 1 and {settings.max_case_ttl_days} days",
         )
 
-    reporter_meta = {}
-    if category:
-        reporter_meta["category"] = category
-    if priority:
-        reporter_meta["priority"] = priority
+    try:
+        reporter_meta = _parse_reporter_meta(category, priority)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
 
     try:
         result = await case_svc.create_case(
@@ -171,10 +204,7 @@ async def create_case(
 @router.get("/cases/{case_id}")
 @rate_limit("reporter_read")
 async def get_case(case_id: str, request: Request):
-    case = await case_svc.get_case(case_id)
-    if not case:
-        raise HTTPException(status_code=404, detail="Case not found")
-    _require_proof(case, request)
+    case = _require_case(await case_svc.get_case(case_id), request)
     if case["status"] in ("expired", "closed"):
         raise HTTPException(status_code=410, detail=f"This case is {case['status']}")
 
@@ -241,10 +271,7 @@ async def submit_message(
     crypto_version: int = Form(1),
     burn_after_read: bool = Form(False),
 ):
-    case = await case_svc.get_case(case_id)
-    if not case:
-        raise HTTPException(status_code=404, detail="Case not found")
-    _require_proof(case, request)
+    case = _require_case(await case_svc.get_case(case_id), request)
     if case["status"] in ("closed", "expired"):
         raise HTTPException(status_code=410, detail=f"Case is {case['status']}")
 
@@ -282,10 +309,7 @@ async def submit_message(
 @router.post("/cases/{case_id}/messages/{message_id}/consume")
 @rate_limit("reporter_message")
 async def consume_message(case_id: str, message_id: str, request: Request):
-    case = await case_svc.get_case(case_id)
-    if not case:
-        raise HTTPException(status_code=404, detail="Case not found")
-    _require_proof(case, request)
+    case = _require_case(await case_svc.get_case(case_id), request)
     if case["status"] in ("closed", "expired"):
         raise HTTPException(status_code=410, detail=f"Case is {case['status']}")
 
@@ -308,10 +332,7 @@ async def upload_evidence(
     case_id: str,
     request: Request,
 ):
-    case = await case_svc.get_case(case_id)
-    if not case:
-        raise HTTPException(status_code=404, detail="Case not found")
-    _require_proof(case, request)
+    case = _require_case(await case_svc.get_case(case_id), request)
     if case["status"] in ("closed", "expired"):
         raise HTTPException(status_code=410, detail=f"Case is {case['status']}")
 
@@ -355,10 +376,7 @@ async def upload_evidence(
 @router.get("/cases/{case_id}/evidence/{evidence_id}")
 @rate_limit("reporter_upload")
 async def download_evidence(case_id: str, evidence_id: str, request: Request):
-    case = await case_svc.get_case(case_id)
-    if not case:
-        raise HTTPException(status_code=404, detail="Case not found")
-    _require_proof(case, request)
+    case = _require_case(await case_svc.get_case(case_id), request)
     if case["status"] in ("closed", "expired"):
         raise HTTPException(status_code=410, detail=f"This case is {case['status']}")
 

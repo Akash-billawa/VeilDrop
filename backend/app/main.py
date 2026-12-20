@@ -11,6 +11,7 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__
 from .config import get_settings
@@ -165,11 +166,34 @@ async def metrics_endpoint(authorization: str = Header(None)):
     return PlainTextResponse(metrics.render(), media_type="text/plain; version=0.0.4; charset=utf-8")
 
 
+# The frontend directory also holds tests, package files, js-src, README and
+# node_modules. Only the SPA shell and its asset folders are public.
+_PUBLIC_STATIC_FILES = frozenset({"index.html", "favicon.ico", "robots.txt"})
+_PUBLIC_STATIC_PREFIXES = ("css/", "js/", "fonts/", "img/")
+
+
+class PublicAssetStaticFiles(StaticFiles):
+    """StaticFiles limited to the SPA shell and its asset folders.
+
+    Any other file in the frontend directory is reported as missing.
+    """
+
+    async def get_response(self, path, scope):
+        normalized = path.replace("\\", "/").lstrip("/")
+        if normalized in ("", "."):
+            allowed = True
+        else:
+            allowed = normalized in _PUBLIC_STATIC_FILES or normalized.startswith(_PUBLIC_STATIC_PREFIXES)
+        if not allowed:
+            raise StarletteHTTPException(status_code=404)
+        return await super().get_response(path, scope)
+
+
 # Serve the single-page frontend from the repository's frontend directory.
 # The SPA uses hash routing, so a plain StaticFiles(html=True) mount is sufficient.
 # IMPORTANT: mounted last so explicit routes above are never shadowed.
 _frontend_dir = Path(__file__).resolve().parents[2] / "frontend"
 if _frontend_dir.is_dir():
-    app.mount("/", StaticFiles(directory=_frontend_dir, html=True), name="app")
+    app.mount("/", PublicAssetStaticFiles(directory=_frontend_dir, html=True), name="app")
 else:
     logger.warning("frontend directory not found at %s; serving API only", _frontend_dir)
