@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import json
 import logging
+import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Form, HTTPException, Request
@@ -15,7 +15,7 @@ from ..services import evidence as ev_svc
 from ..services import message as msg_svc
 from ..services import receipt as receipt_svc
 from ..services.reporter_auth import PROOF_HEADER, proof_hash, verify_proof
-from ..validation import is_storable_text, json_is_storable
+from ..validation import is_storable_text, json_is_storable, parse_json_bounded
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/reporter", tags=["reporter"])
@@ -23,6 +23,9 @@ router = APIRouter(prefix="/api/v1/reporter", tags=["reporter"])
 MAX_RECIPIENT_ENVELOPES = 500
 MAX_ENVELOPE_ALGORITHM_LENGTH = 128
 MAX_CRYPTO_METADATA_CHARS = 16_384
+# 500 envelopes with the maximum algorithm, id and wrapped-key sizes, plus JSON
+# syntax. Checked before parsing so a huge form field is refused cheaply.
+MAX_RECIPIENT_ENVELOPES_JSON_CHARS = 4_500_000
 
 # Values the reporter UI offers. reporter_meta is shown to investigators, so
 # accept only these labels instead of arbitrary client text.
@@ -58,8 +61,8 @@ def _parse_recipient_envelopes(raw: str | None) -> list[dict] | None:
     if raw is None or raw == "":
         return None
     try:
-        obj = json.loads(raw)
-    except (ValueError, TypeError):
+        obj = parse_json_bounded(raw, MAX_RECIPIENT_ENVELOPES_JSON_CHARS)
+    except ValueError:
         raise ValueError("recipient_envelopes must be valid JSON") from None
     if not isinstance(obj, list) or len(obj) > MAX_RECIPIENT_ENVELOPES:
         raise ValueError("recipient_envelopes must be a bounded list")
@@ -145,13 +148,14 @@ async def create_case(
             envelope_algorithm = parsed["suite_id"]
             crypto_version = parsed["crypto_version"]
         else:
-            if not (ciphertext and nonce and tag and wrapped_dek):
-                raise ValueError("envelope or legacy cryptographic fields are required")
-            ct = bytes.fromhex(ciphertext)
-            n = bytes.fromhex(nonce)
-            t = bytes.fromhex(tag)
-            ad = bytes.fromhex(aad) if aad else b""
-            wd = bytes.fromhex(wrapped_dek)
+            legacy = env_svc.parse_legacy_envelope(ciphertext, nonce, tag, aad, wrapped_dek, require_wrapped=True)
+            ct, n, t, ad, wd = (
+                legacy["ciphertext"],
+                legacy["nonce"],
+                legacy["tag"],
+                legacy["aad"],
+                legacy["wrapped_key"],
+            )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"Invalid envelope: {e}") from None
 
@@ -296,12 +300,13 @@ async def submit_message(
             ct, n, t, ad = parsed["ciphertext"], parsed["nonce"], parsed["tag"], parsed["aad"]
             crypto_version = parsed["crypto_version"]
         else:
-            if not (ciphertext and nonce and tag):
-                raise ValueError("envelope or legacy cryptographic fields are required")
-            ct = bytes.fromhex(ciphertext)
-            n = bytes.fromhex(nonce)
-            t = bytes.fromhex(tag)
-            ad = bytes.fromhex(aad) if aad else b""
+            legacy = env_svc.parse_legacy_envelope(ciphertext, nonce, tag, aad)
+            ct, n, t, ad = (
+                legacy["ciphertext"],
+                legacy["nonce"],
+                legacy["tag"],
+                legacy["aad"],
+            )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"Invalid envelope: {e}") from None
 
@@ -330,6 +335,14 @@ async def consume_message(case_id: str, message_id: str, request: Request):
     case = _require_case(await case_svc.get_case(case_id), request)
     if case["status"] in ("closed", "expired"):
         raise HTTPException(status_code=410, detail=f"Case is {case['status']}")
+
+    try:
+        message_id = str(uuid.UUID(message_id))
+    except (ValueError, AttributeError):
+        raise HTTPException(
+            status_code=410,
+            detail="Message already consumed or not marked burn-on-read",
+        ) from None
 
     result = await msg_svc.consume_burn(message_id, case_id)
     if not result:
@@ -370,9 +383,9 @@ async def upload_evidence(
 
     try:
         enc = bytes.fromhex(encrypted_data)
-        meta = json.loads(crypto_metadata)
+        meta = parse_json_bounded(crypto_metadata, MAX_CRYPTO_METADATA_CHARS)
         size = int(original_size)
-    except (ValueError, json.JSONDecodeError, TypeError):
+    except (ValueError, TypeError):
         raise HTTPException(status_code=400, detail="Invalid data format") from None
 
     if not isinstance(meta, dict) or not json_is_storable(meta):

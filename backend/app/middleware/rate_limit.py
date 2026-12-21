@@ -212,6 +212,9 @@ def rate_limit(limit_type: str):
     limits = {
         "case_creation": (s.rate_limit_case_per_min, 60.0),
         "auth": (s.rate_limit_auth_per_min, 60.0),
+        "investigator_message": (30, 60.0),
+        "evidence_download": (30, 60.0),
+        "burn_consume": (20, 60.0),
     }
 
     def decorator(func: Callable):

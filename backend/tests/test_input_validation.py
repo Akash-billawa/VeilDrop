@@ -326,6 +326,66 @@ async def test_database_text_error_becomes_400(monkeypatch):
         assert res.json()["detail"] == "Invalid input"
 
 
+@pytest.mark.asyncio
+async def test_deep_json_never_causes_a_server_error(monkeypatch):
+    """Deep nesting raises RecursionError inside json.loads, not ValueError."""
+    deep = "[" * 2000 + "]" * 2000
+
+    async def fake_create(**kwargs):
+        raise AssertionError("create_case must not run for deep JSON")
+
+    monkeypatch.setattr(case_svc, "create_case", fake_create)
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        res = await client.post(
+            "/api/v1/reporter/cases",
+            data={"envelope": deep, "reporter_proof": "a" * 64},
+        )
+        assert res.status_code == 400
+
+        res = await client.post(
+            "/api/v1/reporter/cases",
+            data=_form(recipient_envelopes=deep),
+        )
+        assert res.status_code == 400
+
+    async def fake_get_case(case_id):
+        return {"case_id": case_id, "status": "active", "reporter_proof_hash": proof_hash("a" * 64)}
+
+    async def fake_store(**kwargs):
+        raise AssertionError("store must not run for deep metadata")
+
+    monkeypatch.setattr(reporter_router.case_svc, "get_case", fake_get_case)
+    monkeypatch.setattr(reporter_router.ev_svc, "store", fake_store)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        res = await client.post(
+            "/api/v1/reporter/cases/VEIL-TEST/evidence",
+            headers={"X-Reporter-Proof": "a" * 64},
+            data={
+                "encrypted_data": "00" * 16,
+                "crypto_metadata": deep,
+                "original_size": "16",
+            },
+        )
+        assert res.status_code == 400
+
+
+def test_json_is_storable_bounds_depth():
+    from app.validation import MAX_JSON_DEPTH, json_is_storable
+
+    nested: object = "value"
+    for _ in range(MAX_JSON_DEPTH):
+        nested = [nested]
+    assert json_is_storable(nested) is True
+    assert json_is_storable([nested]) is False
+    assert json_is_storable({"x": "\x00"}) is False
+
+
+def test_envelope_rejects_deep_json():
+    with pytest.raises(ValueError):
+        reporter_router.env_svc.parse_versioned_envelope("[" * 2000 + "]" * 2000)
+
+
 def test_envelope_rejects_unsupported_crypto_version():
     import json
 

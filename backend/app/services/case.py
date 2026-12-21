@@ -190,6 +190,8 @@ async def assign_case(case_id: str, investigator_id: str, permission: str = "rea
             )
             await audit_record("case_assigned", severity="info", case_id=case_id, investigator_id=investigator_id)
             return {"assignment_id": str(row["assignment_id"]), "assigned_at": row["assigned_at"].isoformat()}
+        except asyncpg.ForeignKeyViolationError:
+            raise ValueError("Case or investigator not found") from None
         except asyncpg.UniqueViolationError:
             raise ValueError("Assignment already exists") from None
 
