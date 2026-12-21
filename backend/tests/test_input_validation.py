@@ -183,6 +183,149 @@ async def test_evidence_upload_rejects_out_of_range_original_size(monkeypatch):
             assert res.json()["detail"] == "Invalid original size"
 
 
+@pytest.mark.asyncio
+async def test_login_rejects_nul_and_surrogate_text():
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        res = await client.post(
+            "/api/v1/investigator/auth/login",
+            json={"username": "alice\x00x", "password": "pw"},
+        )
+        assert res.status_code == 422
+
+        for raw in (
+            b'{"username":"alice\\ud800x","password":"pw"}',
+            b'{"username":"alice","password":"pw\\ud800"}',
+        ):
+            res = await client.post(
+                "/api/v1/investigator/auth/login",
+                content=raw,
+                headers={"Content-Type": "application/json"},
+            )
+            assert res.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_path_and_query_nul_are_rejected():
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        res = await client.get("/api/v1/reporter/cases/VEIL-%00ABC")
+        assert res.status_code == 400
+        assert res.json()["detail"] == "Invalid request"
+
+        res = await client.get("/api/v1/config?x=%00")
+        assert res.status_code == 400
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"suite_id": "veildrop-\x00"},
+        {"suite_id": "veildrop-\ud800"},
+        {"version": True},
+        {"crypto_version": True},
+        {"nonce": "00" * 300},
+        {"tag": "00" * 100},
+    ],
+)
+async def test_case_creation_rejects_bad_envelope_text(monkeypatch, overrides):
+    import json
+
+    async def fake_create(**kwargs):
+        raise AssertionError("create_case must not run for an invalid envelope")
+
+    monkeypatch.setattr(case_svc, "create_case", fake_create)
+    envelope = {
+        "version": 1,
+        "suite_id": "veildrop-casecode-argon2id-aes256gcm-v1",
+        "wrapped_key": "00" * 48,
+        "nonce": "00" * 12,
+        "tag": "00" * 16,
+        "aad": "",
+        "ciphertext": "00" * 16,
+        "crypto_version": 1,
+    }
+    envelope.update(overrides)
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        res = await client.post(
+            "/api/v1/reporter/cases",
+            data={"envelope": json.dumps(envelope), "reporter_proof": "a" * 64},
+        )
+        assert res.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_case_creation_rejects_bad_recipient_envelope_text(monkeypatch):
+    import json
+
+    async def fake_create(**kwargs):
+        raise AssertionError("create_case must not run for an invalid recipient")
+
+    monkeypatch.setattr(case_svc, "create_case", fake_create)
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        for recipient in (
+            {"investigator_id": "inv\x00x", "algorithm": "hybrid-x", "wrapped_dek": "00" * 48},
+            {"investigator_id": "inv\ud800x", "algorithm": "hybrid-x", "wrapped_dek": "00" * 48},
+            {"investigator_id": "inv", "algorithm": "hybrid-\x00", "wrapped_dek": "00" * 48},
+        ):
+            res = await client.post(
+                "/api/v1/reporter/cases",
+                data=_form(recipient_envelopes=json.dumps([recipient])),
+            )
+            assert res.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_evidence_upload_rejects_bad_or_large_metadata(monkeypatch):
+    import json
+
+    async def fake_get_case(case_id):
+        return {"case_id": case_id, "status": "active", "reporter_proof_hash": proof_hash("a" * 64)}
+
+    async def fake_store(**kwargs):
+        raise AssertionError("store must not run for invalid metadata")
+
+    monkeypatch.setattr(reporter_router.case_svc, "get_case", fake_get_case)
+    monkeypatch.setattr(reporter_router.ev_svc, "store", fake_store)
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        targets = (
+            json.dumps({"x": "\x00"}),
+            json.dumps({"x": "\ud800"}),
+            json.dumps({"x": "a" * 20_000}),
+        )
+        for metadata in targets:
+            res = await client.post(
+                "/api/v1/reporter/cases/VEIL-TEST/evidence",
+                headers={"X-Reporter-Proof": "a" * 64},
+                data={
+                    "encrypted_data": "00" * 16,
+                    "crypto_metadata": metadata,
+                    "original_size": "16",
+                },
+            )
+            assert res.status_code == 400
+            assert res.json()["detail"] == "Invalid data format"
+
+
+@pytest.mark.asyncio
+async def test_database_text_error_becomes_400(monkeypatch):
+    import asyncpg
+
+    async def fake_create(**kwargs):
+        raise asyncpg.exceptions.CharacterNotInRepertoireError("invalid byte sequence")
+
+    monkeypatch.setattr(case_svc, "create_case", fake_create)
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        res = await client.post("/api/v1/reporter/cases", data=_form())
+        assert res.status_code == 400
+        assert res.json()["detail"] == "Invalid input"
+
+
 def test_envelope_rejects_unsupported_crypto_version():
     import json
 

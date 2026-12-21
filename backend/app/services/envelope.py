@@ -4,6 +4,7 @@ import json
 import logging
 
 from ..database import get_pool, require_row
+from ..validation import is_storable_text
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +20,27 @@ ENVELOPE_KEYS = {
 }
 ENVELOPE_VERSIONS = {1, 2, 3}
 SUPPORTED_CRYPTO_VERSIONS = frozenset({1, 2, 3})
+MAX_SUITE_ID_LENGTH = 128
+MAX_CIPHERTEXT_BYTES = 1_048_576
+MAX_WRAPPED_KEY_BYTES = 16_384
+MAX_NONCE_BYTES = 256
+MAX_TAG_BYTES = 64
+MAX_AAD_BYTES = 65_536
+
+
+def _hex_field(obj: dict, name: str, max_bytes: int) -> bytes:
+    raw = obj.get(name, "")
+    if raw is None or raw == "":
+        return b""
+    if not isinstance(raw, str):
+        raise ValueError("invalid hex in envelope")
+    raw = raw.strip()
+    if len(raw) > max_bytes * 2:
+        raise ValueError(f"{name} is too large")
+    try:
+        return bytes.fromhex(raw)
+    except ValueError:
+        raise ValueError("invalid hex in envelope") from None
 
 
 def parse_versioned_envelope(raw: str | None, *, require_wrapped: bool = False) -> dict | None:
@@ -40,25 +62,31 @@ def parse_versioned_envelope(raw: str | None, *, require_wrapped: bool = False) 
     if unknown:
         raise ValueError("unknown envelope fields: " + ", ".join(sorted(unknown)))
     version = obj.get("version")
-    if not isinstance(version, int) or version not in ENVELOPE_VERSIONS:
+    if isinstance(version, bool) or not isinstance(version, int) or version not in ENVELOPE_VERSIONS:
         raise ValueError("unsupported envelope version")
     suite_id = obj.get("suite_id")
-    if not isinstance(suite_id, str) or not suite_id.startswith("veildrop-"):
+    if (
+        not isinstance(suite_id, str)
+        or len(suite_id) > MAX_SUITE_ID_LENGTH
+        or not suite_id.startswith("veildrop-")
+        or not is_storable_text(suite_id)
+    ):
         raise ValueError("invalid suite_id")
-    try:
-        ciphertext = bytes.fromhex(str(obj.get("ciphertext", "")))
-        nonce = bytes.fromhex(str(obj.get("nonce", "")))
-        tag = bytes.fromhex(str(obj.get("tag", "")))
-        aad = bytes.fromhex(str(obj.get("aad", "")))
-        wrapped = bytes.fromhex(str(obj.get("wrapped_key", ""))) if obj.get("wrapped_key") else b""
-    except ValueError:
-        raise ValueError("invalid hex in envelope") from None
+    ciphertext = _hex_field(obj, "ciphertext", MAX_CIPHERTEXT_BYTES)
+    nonce = _hex_field(obj, "nonce", MAX_NONCE_BYTES)
+    tag = _hex_field(obj, "tag", MAX_TAG_BYTES)
+    aad = _hex_field(obj, "aad", MAX_AAD_BYTES)
+    wrapped = _hex_field(obj, "wrapped_key", MAX_WRAPPED_KEY_BYTES)
     if not ciphertext or not nonce or not tag:
         raise ValueError("envelope is missing required fields")
     if require_wrapped and not wrapped:
         raise ValueError("envelope is missing wrapped_key")
     crypto_version = obj.get("crypto_version", 1)
-    if not isinstance(crypto_version, int) or crypto_version not in SUPPORTED_CRYPTO_VERSIONS:
+    if (
+        isinstance(crypto_version, bool)
+        or not isinstance(crypto_version, int)
+        or crypto_version not in SUPPORTED_CRYPTO_VERSIONS
+    ):
         raise ValueError("invalid crypto_version")
     return {
         "version": version,

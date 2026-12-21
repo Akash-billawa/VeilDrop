@@ -15,11 +15,14 @@ from ..services import evidence as ev_svc
 from ..services import message as msg_svc
 from ..services import receipt as receipt_svc
 from ..services.reporter_auth import PROOF_HEADER, proof_hash, verify_proof
+from ..validation import is_storable_text, json_is_storable
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/reporter", tags=["reporter"])
 
 MAX_RECIPIENT_ENVELOPES = 500
+MAX_ENVELOPE_ALGORITHM_LENGTH = 128
+MAX_CRYPTO_METADATA_CHARS = 16_384
 
 # Values the reporter UI offers. reporter_meta is shown to investigators, so
 # accept only these labels instead of arbitrary client text.
@@ -72,9 +75,11 @@ def _parse_recipient_envelopes(raw: str | None) -> list[dict] | None:
             not isinstance(inv_id, str)
             or not inv_id
             or len(inv_id) > 64
+            or not is_storable_text(inv_id)
             or not isinstance(algorithm, str)
             or not algorithm.startswith("hybrid-")
-            or len(algorithm) > 128
+            or len(algorithm) > MAX_ENVELOPE_ALGORITHM_LENGTH
+            or not is_storable_text(algorithm)
             or not isinstance(wrapped, str)
         ):
             raise ValueError("invalid recipient envelope")
@@ -149,6 +154,13 @@ async def create_case(
             wd = bytes.fromhex(wrapped_dek)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"Invalid envelope: {e}") from None
+
+    if (
+        not isinstance(envelope_algorithm, str)
+        or len(envelope_algorithm) > MAX_ENVELOPE_ALGORITHM_LENGTH
+        or not is_storable_text(envelope_algorithm)
+    ):
+        raise HTTPException(status_code=400, detail="Invalid envelope: invalid suite_id")
 
     if crypto_version not in env_svc.SUPPORTED_CRYPTO_VERSIONS:
         raise HTTPException(status_code=400, detail="Unsupported crypto version")
@@ -353,6 +365,8 @@ async def upload_evidence(
         or not isinstance(original_size, str)
     ):
         raise HTTPException(status_code=400, detail="Invalid data format") from None
+    if len(crypto_metadata) > MAX_CRYPTO_METADATA_CHARS:
+        raise HTTPException(status_code=400, detail="Invalid data format")
 
     try:
         enc = bytes.fromhex(encrypted_data)
@@ -361,7 +375,7 @@ async def upload_evidence(
     except (ValueError, json.JSONDecodeError, TypeError):
         raise HTTPException(status_code=400, detail="Invalid data format") from None
 
-    if not isinstance(meta, dict):
+    if not isinstance(meta, dict) or not json_is_storable(meta):
         raise HTTPException(status_code=400, detail="Invalid data format")
     if len(enc) > get_settings().max_upload_size:
         raise HTTPException(status_code=413, detail="Evidence exceeds maximum size")
