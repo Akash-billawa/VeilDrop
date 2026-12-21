@@ -13,14 +13,14 @@
   border-bottom: var(--border-width) solid var(--border);
 }
 .nav-inner { display: flex; align-items: center; gap: var(--sp-6); width: 100%; }
-.brand { display: inline-flex; align-items: center; gap: var(--sp-3); text-decoration: none; color: var(--text); }
+.brand { display: inline-flex; align-items: center; gap: var(--sp-2); text-decoration: none; color: var(--text); }
 .brand:hover { text-decoration: none; }
 .brand-mark {
   display: flex; align-items: center; justify-content: center; width: 32px; height: 32px;
   border-radius: var(--r-sm); background: var(--accent); color: var(--accent-contrast);
   font-weight: var(--fw-bold); font-size: var(--fs-lg);
 }
-.brand-logo { display: block; width: 36px; height: 36px; border-radius: var(--r-sm); object-fit: cover; }
+.brand-logo { display: block; width: 32px; height: 32px; border-radius: var(--r-sm); object-fit: cover; }
 .sidebar-brand-logo { width: 32px; height: 32px; border-radius: var(--r-sm); }
 .brand-name { font-weight: var(--fw-semibold); font-size: var(--fs-lg); letter-spacing: var(--ls-tight); }
 .nav-links { display: flex; gap: var(--sp-1); }

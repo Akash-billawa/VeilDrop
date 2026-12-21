@@ -58,7 +58,7 @@
         <header class="site-nav" role="banner">
           <div class="container nav-inner">
             <a class="brand" href="#/" aria-label="VeilDrop home">
-              <img class="brand-logo" src="img/logo.png" alt="VeilDrop logo" width="44" height="44" />
+              <img class="brand-logo" src="img/logo.png" alt="VeilDrop logo" width="32" height="32" />
               <span class="brand-name">VeilDrop</span>
             </a>
             ${navHTML(active, opts.landing === true)}
@@ -83,7 +83,7 @@
           <div class="footer-grid">
             <div class="footer-col footer-brand">
               <a class="brand" href="#/" aria-label="VeilDrop home">
-                <img class="brand-logo" src="img/logo.png" alt="VeilDrop logo" width="44" height="44" />
+                <img class="brand-logo" src="img/logo.png" alt="VeilDrop logo" width="32" height="32" />
                 <span class="brand-name">VeilDrop</span>
               </a>
               <p class="footer-blurb">Client-side encrypted reporting and secure evidence exchange. Your materials are sealed before they ever leave your device.</p>

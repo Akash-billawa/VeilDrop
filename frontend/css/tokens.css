@@ -51,6 +51,8 @@
   /* ---- Color: borders ---- */
   --border: #e3e7ed;
   --border-strong: #828b99;
+  --border-ghost: rgba(17, 20, 24, 0.14);
+  --border-ghost-hover: rgba(17, 20, 24, 0.32);
 
   /* ---- Color: text ---- */
   --text: #111418;
@@ -91,6 +93,7 @@
   --fs-xs: 0.75rem;
   --fs-sm: 0.8125rem;
   --fs-md: 0.875rem;
+  --fs-card: 0.9375rem;
   --fs-lg: 1rem;
   --fs-xl: 1.125rem;
   --fs-2xl: clamp(1.375rem, 1.15rem + 0.6vw, 1.75rem);
@@ -100,6 +103,7 @@
   --lh-tight: 1.15;
   --lh-snug: 1.35;
   --lh-normal: 1.55;
+  --lh-relaxed: 1.6;
 
   --fw-regular: 400;
   --fw-medium: 500;
@@ -107,6 +111,7 @@
   --fw-bold: 700;
 
   --ls-tight: -0.02em;
+  --ls-heading: -0.015em;
   --ls-normal: 0;
   --ls-wide: 0.06em;
 
@@ -159,6 +164,7 @@
   /* ---- Component defaults ---- */
   --focus-ring: 0 0 0 3px var(--accent-soft), 0 0 0 1px var(--accent);
   --control-sm: 36px;
+  --nav-control: 40px;
   --btn-height: 44px;
   --input-height: 44px;
   --sidebar-width: 248px;
@@ -177,6 +183,8 @@
 
   --border: #262c36;
   --border-strong: #5c6675;
+  --border-ghost: rgba(242, 244, 247, 0.16);
+  --border-ghost-hover: rgba(242, 244, 247, 0.36);
 
   --text: #f2f4f7;
   --text-secondary: #b0b7c3;

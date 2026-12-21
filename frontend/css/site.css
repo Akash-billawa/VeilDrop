@@ -28,6 +28,18 @@
 
 /* ---- Scroll-aware nav ---- */
 .site-nav { transition: background var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease), border-color var(--dur-2) var(--ease); }
+.site-nav .btn { min-height: var(--nav-control); }
+.site-nav .btn-icon { width: var(--nav-control); height: var(--nav-control); }
+@media (pointer: coarse) {
+  .site-nav .btn { min-height: var(--btn-height); }
+  .site-nav .btn-icon { width: var(--btn-height); height: var(--btn-height); }
+}
+.site-nav .btn-secondary, .landing-hero .btn-secondary {
+  background: transparent; border-color: var(--border-ghost);
+}
+.site-nav .btn-secondary:hover, .landing-hero .btn-secondary:hover {
+  background: var(--surface-2); border-color: var(--border-ghost-hover);
+}
 .site-nav.scrolled { background: color-mix(in srgb, var(--surface) 92%, transparent); box-shadow: var(--shadow-sm); }
 [id] { scroll-margin-top: calc(var(--topbar-height) + var(--sp-4)); }
 
@@ -117,6 +129,7 @@
    ============================================================ */
 
 /* ---- Shared section headers: one left-aligned pattern ---- */
+.landing-page h2 { letter-spacing: var(--ls-heading); }
 .landing-page .section-head,
 .landing-page .landing-head {
   margin-inline: 0; text-align: left; max-width: 720px;
@@ -136,6 +149,18 @@
 
 /* ---- Hero ---- */
 .landing-hero { flex: 1; display: flex; align-items: center; padding-block: var(--sp-10); }
+.landing-hero::before {
+  background:
+    radial-gradient(ellipse 42% 52% at 78% 28%, var(--accent-subtle) 0%, color-mix(in srgb, var(--accent-subtle) 55%, transparent) 38%, transparent 72%),
+    radial-gradient(ellipse 36% 48% at 8% 38%, var(--info-subtle) 0%, color-mix(in srgb, var(--info-subtle) 45%, transparent) 40%, transparent 70%);
+  opacity: 0.9;
+}
+@media (forced-colors: active) {
+  .landing-hero::before { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-hero::before { transition: none; animation: none; }
+}
 .landing-hero .hero-inner {
   padding-top: 0; padding-bottom: 0;
   gap: var(--sp-10); align-items: center;
@@ -152,8 +177,8 @@
 .hero-line { display: block; }
 .hero-reassure {
   display: flex; align-items: flex-start; gap: var(--sp-2);
-  max-width: 46ch; color: var(--text-muted);
-  font-size: var(--fs-sm); line-height: var(--lh-snug);
+  width: 100%; max-width: none; color: var(--text-muted);
+  font-size: var(--fs-md); line-height: var(--lh-snug);
 }
 .hero-reassure .icon { flex: none; color: var(--success); margin-top: var(--sp-1); }
 .sample-envelope { border-color: var(--border-strong); box-shadow: var(--shadow-lg); }
@@ -209,7 +234,7 @@
   border-radius: var(--r-md); background: var(--accent-subtle); color: var(--accent);
 }
 .flow-step h3 { font-size: var(--fs-lg); }
-.flow-step p { color: var(--text-secondary); font-size: var(--fs-md); line-height: var(--lh-normal); }
+.flow-step p { color: var(--text-secondary); font-size: var(--fs-card); line-height: var(--lh-relaxed); }
 
 /* Thin connector with a small node between steps (horizontal on desktop). */
 .flow-step:not(:last-child)::after {
@@ -245,12 +270,15 @@
 .limits-list { display: flex; flex-direction: column; gap: var(--sp-3); }
 .limits-list li {
   position: relative; padding-left: var(--sp-4);
-  color: var(--text-secondary); font-size: var(--fs-md); line-height: var(--lh-normal);
+  color: var(--text-secondary); font-size: var(--fs-card); line-height: var(--lh-relaxed);
 }
 .limits-list li::before {
-  content: ""; position: absolute; left: 0; top: var(--sp-2);
+  content: ""; position: absolute; left: 0; top: calc(var(--sp-2) + var(--border-width) * 2);
   width: var(--sp-1); height: var(--sp-1); border-radius: var(--r-full); background: var(--accent);
 }
+.limits-card-see .limits-list li::before { background: var(--text-muted); }
+.limits-card-cannot .limits-list li::before { background: var(--success); }
+.limits-card-protect .limits-list li::before { background: var(--warning); }
 
 /* ---- Retention and burn-on-read ---- */
 .retention-split {
