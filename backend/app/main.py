@@ -145,8 +145,9 @@ async def invalid_database_input_handler(request: Request, exc: Exception):
     return JSONResponse(status_code=400, content={"detail": "Invalid input"})
 
 
-app.add_exception_handler(asyncpg.exceptions.CharacterNotInRepertoireError, invalid_database_input_handler)
-app.add_exception_handler(asyncpg.exceptions.DataError, invalid_database_input_handler)
+# CharacterNotInRepertoireError is a DataError subclass, so this one handler
+# covers NUL bytes and invalid UTF-8 text.
+app.add_exception_handler(asyncpg.DataError, invalid_database_input_handler)
 
 
 @app.exception_handler(Exception)
