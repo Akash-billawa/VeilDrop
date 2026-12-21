@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.gzip import GZipMiddleware
 
 from . import __version__
 from .config import get_settings
@@ -123,6 +124,9 @@ app.add_middleware(RequestLogMiddleware)
 app.add_middleware(CorrelationMiddleware)
 app.add_middleware(BodySizeLimitMiddleware, upload_max_bytes=s.max_upload_size)
 app.add_middleware(SecurityHeadersMiddleware)
+# gzip static assets and the HTML shell on the wire. Caddy also encodes zstd/gzip
+# in front of the app; Render serves directly through Cloudflare.
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 app.include_router(public.router)
 app.include_router(reporter.router)
