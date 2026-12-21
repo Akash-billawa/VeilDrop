@@ -47,8 +47,14 @@ class TestPublicAssets:
         async def raw_status(raw_path: str) -> int:
             seen: dict[str, int] = {}
 
+            body_sent = False
+
             async def receive() -> dict:
-                return {"type": "http.request", "body": b"", "more_body": False}
+                nonlocal body_sent
+                if not body_sent:
+                    body_sent = True
+                    return {"type": "http.request", "body": b"", "more_body": False}
+                return {"type": "http.disconnect"}
 
             async def send(message: dict) -> None:
                 if message["type"] == "http.response.start":

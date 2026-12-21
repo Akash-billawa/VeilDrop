@@ -82,6 +82,12 @@ class BodySizeLimitMiddleware:
             await self.app(scope, receive, send)
             return
 
+        # A GET/HEAD/OPTIONS request has no body. Pass its receive straight
+        # through: response code may still watch that channel for disconnect.
+        if scope.get("method") not in ("POST", "PUT", "PATCH"):
+            await self.app(scope, receive, send)
+            return
+
         # No Content-Length: a chunked request can still carry any body size.
         if self._is_upload(scope):
             # Uploads stream to the route, which enforces max_upload_size and
