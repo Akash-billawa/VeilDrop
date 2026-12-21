@@ -121,9 +121,9 @@
 /* ---- Sections ---- */
 .section { padding: var(--sp-20) 0; }
 .section-tinted { background: var(--surface-2); border-block: var(--border-width) solid var(--border); }
-.section-head { max-width: 620px; margin-bottom: var(--sp-10); }
-.section-head h2 { font-size: var(--fs-3xl); letter-spacing: var(--ls-tight); margin-bottom: var(--sp-3); }
-.section-head p { color: var(--text-secondary); font-size: var(--fs-lg); line-height: var(--lh-normal); }
+.section-head { max-width: 720px; margin-bottom: var(--sp-10); }
+.section-head h2 { font-size: var(--fs-3xl); letter-spacing: var(--ls-tight); margin-bottom: var(--sp-3); max-width: 36ch; }
+.section-head p { color: var(--text-secondary); font-size: var(--fs-lg); line-height: var(--lh-normal); max-width: 60ch; }
 .step-card { position: relative; }
 .step-num { position: absolute; top: var(--sp-5); right: var(--sp-6); font-family: var(--font-mono); font-size: var(--fs-lg); font-weight: var(--fw-semibold); color: var(--text-muted); }
 .step-card h3, .card h3 { margin-bottom: var(--sp-2); }
@@ -418,7 +418,6 @@ html { scroll-behavior: smooth; }
 }
 
 @media (max-width: 640px) {
-  .container { padding-inline: var(--sp-4); }
   .nav-actions .btn-secondary, .nav-actions .nav-cta-desktop { display: none; }
   .hero h1 { font-size: var(--fs-display); }
   .hero-sub { font-size: var(--fs-lg); }

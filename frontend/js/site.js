@@ -697,7 +697,7 @@
     ];
     return html`
       <section class="section landing-faq" id="landing-faq" aria-labelledby="landing-faq-title">
-        <div class="container narrow">
+        <div class="container">
           ${landingHead("Questions", "Common questions", "Short answers. The full FAQ has more detail.", "landing-faq-title")}
           <div class="landing-faq-list" data-landing-faq>
             ${faqs.map((item, i) => html`
@@ -752,8 +752,10 @@
   function renderHome(mount) {
     mount.innerHTML = raw(shellHTML(html`
       <div class="landing-page">
-        ${landingHero()}
-        ${landingTrustStrip()}
+        <div class="landing-first-screen">
+          ${landingHero()}
+          ${landingTrustStrip()}
+        </div>
         ${landingHowItWorks()}
         ${landingPrivacyLimits()}
         ${landingRetention()}

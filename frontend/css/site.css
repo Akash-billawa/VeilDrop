@@ -93,8 +93,8 @@
 .contact-form > .btn { align-self: flex-start; }
 
 /* ---- Landing spacing ---- */
-.landing-page .section-head { margin-inline: auto; text-align: center; }
-.landing-page .section-head .kicker { justify-content: center; }
+.landing-page .section-head { max-width: 720px; }
+.landing-page .section-head .kicker { justify-content: flex-start; }
 
 /* ---- Responsive ---- */
 @media (max-width: 1024px) {
@@ -116,18 +116,40 @@
    Scoped to .landing-page where possible. Tokens only.
    ============================================================ */
 
-.landing-page .landing-head { margin-inline: auto; text-align: center; }
-.landing-page .landing-head .kicker { justify-content: center; }
+/* ---- Shared section headers: one left-aligned pattern ---- */
+.landing-page .section-head,
+.landing-page .landing-head {
+  margin-inline: 0; text-align: left; max-width: 720px;
+}
+.landing-page .section-head .kicker,
+.landing-page .landing-head .kicker { justify-content: flex-start; }
+.landing-page .section-head h2,
+.landing-page .landing-head h2 { max-width: 36ch; }
+.landing-page .section-head p,
+.landing-page .landing-head p { max-width: 60ch; }
+
+/* ---- First screen: hero and trust strip fill the viewport ---- */
+.landing-first-screen {
+  display: flex; flex-direction: column;
+  min-height: min(calc(100svh - var(--notice-height, 0px) - var(--topbar-height)), 920px);
+}
 
 /* ---- Hero ---- */
-.landing-hero { padding-block: var(--sp-20); }
+.landing-hero { flex: 1; display: flex; align-items: center; padding-block: var(--sp-10); }
 .landing-hero .hero-inner {
   padding-top: 0; padding-bottom: 0;
-  gap: var(--sp-16); align-items: center;
-  grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
+  gap: var(--sp-10); align-items: center;
+  grid-template-columns: minmax(0, 1.18fr) minmax(0, 0.82fr);
 }
 .landing-hero .hero-copy { gap: var(--sp-5); }
-.landing-hero h1 { max-width: 15ch; }
+.landing-hero .hero-art { justify-content: flex-end; }
+.landing-hero .envelope-card { max-width: none; }
+.landing-hero h1 {
+  max-width: none;
+  font-size: clamp(2.25rem, 1.15rem + 2.95vw, 3.375rem);
+  line-height: 1.08; letter-spacing: var(--ls-tight);
+}
+.hero-line { display: block; }
 .hero-reassure {
   display: flex; align-items: flex-start; gap: var(--sp-2);
   max-width: 46ch; color: var(--text-muted);
@@ -149,7 +171,7 @@
 /* ---- Trust strip ---- */
 .landing-page .trust-inner {
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--sp-8); align-items: start; padding-block: var(--sp-8);
+  gap: var(--sp-8); align-items: start; padding-block: var(--sp-6);
 }
 .landing-page .trust-item { align-items: flex-start; }
 .landing-page .trust-icon {
@@ -326,10 +348,9 @@
 /* ---- Landing responsive ---- */
 @media (max-width: 1024px) {
   .landing-hero .hero-inner { grid-template-columns: 1fr; gap: var(--sp-10); }
-  .landing-hero .hero-copy { align-items: center; text-align: center; }
-  .landing-hero h1 { max-width: 18ch; }
-  .landing-hero .hero-sub, .hero-reassure { margin-inline: auto; }
-  .landing-hero .hero-actions { justify-content: center; }
+  .landing-hero .hero-copy { align-items: flex-start; text-align: left; }
+  .landing-hero h1 { max-width: none; }
+  .landing-hero .hero-actions { justify-content: flex-start; }
   .flow-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .retention-split { grid-template-columns: 1fr; gap: var(--sp-8); }
   .retention-copy { align-items: flex-start; }
@@ -342,7 +363,7 @@
   .landing-page .trust-inner { grid-template-columns: 1fr; gap: var(--sp-5); padding-block: var(--sp-6); }
 }
 @media (max-width: 768px) {
-  .landing-hero { padding-block: var(--sp-14); }
+  .landing-hero { padding-block: var(--sp-10); }
   .landing-hero .hero-inner { padding-top: 0; padding-bottom: 0; }
 }
 @media (max-width: 640px) {
