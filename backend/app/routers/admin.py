@@ -17,10 +17,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 
 require_admin = require_role("security_admin")
-require_senior = require_role("senior_investigator")
 
 AdminDep = Annotated[dict, Depends(require_admin)]
-SeniorDep = Annotated[dict, Depends(require_senior)]
 
 ROLES = ("investigator", "senior_investigator", "security_admin")
 PERMISSIONS = ("read", "write", "admin")  # matches case_assignments CHECK constraint
@@ -54,7 +52,7 @@ class RegisterKeyRequest(BaseModel):
 
 
 @router.get("/cases")
-async def list_all_cases(session: SeniorDep):
+async def list_all_cases(session: AdminDep):
     cases = await case_svc.list_all_cases(investigator_id=session["investigator_id"])
     return {
         "cases": [
@@ -103,7 +101,7 @@ async def create_investigator(req: CreateInvestigatorRequest, session: AdminDep)
 
 
 @router.post("/assignments")
-async def assign_case(req: AssignCaseRequest, session: SeniorDep):
+async def assign_case(req: AssignCaseRequest, session: AdminDep):
     if req.permission not in PERMISSIONS:
         raise HTTPException(status_code=422, detail="Unknown permission")
     try:
@@ -120,7 +118,7 @@ async def assign_case(req: AssignCaseRequest, session: SeniorDep):
 
 
 @router.post("/envelopes")
-async def assign_envelope(req: AssignEnvelopeRequest, session: SeniorDep):
+async def assign_envelope(req: AssignEnvelopeRequest, session: AdminDep):
     try:
         wd = bytes.fromhex(req.wrapped_dek)
     except ValueError:
@@ -137,7 +135,7 @@ async def assign_envelope(req: AssignEnvelopeRequest, session: SeniorDep):
 
 
 @router.post("/cases/{case_id}/expire")
-async def expire_case(case_id: str, session: SeniorDep):
+async def expire_case(case_id: str, session: AdminDep):
     ok = await case_svc.expire_case(case_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Case not found or already expired")

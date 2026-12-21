@@ -132,6 +132,51 @@ class TestAuthorization:
         finally:
             await _cleanup_investigators(pool, ids)
 
+    async def test_senior_investigator_cannot_use_admin_routes(self) -> None:
+        """A senior investigator cannot list all cases, assign, add envelopes, or expire."""
+        import httpx
+        from app.main import app
+        from app.routers.investigator import require_session
+
+        async def fake_session():
+            return {
+                "session_id": "session-senior",
+                "investigator_id": "00000000-0000-0000-0000-000000000001",
+                "role": "senior_investigator",
+                "username": "senior",
+            }
+
+        app.dependency_overrides[require_session] = fake_session
+        try:
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                get_cases = await client.get("/api/v1/admin/cases")
+                assert get_cases.status_code == 403
+
+                assign = await client.post(
+                    "/api/v1/admin/assignments",
+                    json={
+                        "case_id": "VEIL-000000000000",
+                        "investigator_id": "00000000-0000-0000-0000-000000000001",
+                    },
+                )
+                assert assign.status_code == 403
+
+                envelope = await client.post(
+                    "/api/v1/admin/envelopes",
+                    json={
+                        "case_id": "VEIL-000000000000",
+                        "investigator_id": "00000000-0000-0000-0000-000000000001",
+                        "wrapped_dek": "00",
+                    },
+                )
+                assert envelope.status_code == 403
+
+                expire = await client.post("/api/v1/admin/cases/VEIL-000000000000/expire")
+                assert expire.status_code == 403
+        finally:
+            app.dependency_overrides.clear()
+
     async def test_assigned_case_meta_and_envelope(self, pool):
         """Assigned-case listing exposes reporter_meta and the investigator envelope."""
         inv, _, _ = await _make_investigator()
