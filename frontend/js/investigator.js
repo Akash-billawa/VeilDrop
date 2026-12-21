@@ -204,10 +204,9 @@ window.VeilInvestigator = (() => {
     return (c.reporter_meta && c.reporter_meta.category) || "Uncategorized";
   }
 
-  /* The vault's admin router requires at least senior_investigator (require_role
-     ranks investigator < senior_investigator < security_admin), so both roles
-     may read /api/v1/admin/* — not security_admin alone. */
-  const PRIVILEGED_ROLES = ["senior_investigator", "security_admin"];
+  /* Only security_admin may read all cases or manage assignments. A senior
+     investigator is a normal investigator for case access. */
+  const PRIVILEGED_ROLES = ["security_admin"];
   function isPrivileged() {
     return !!session && PRIVILEGED_ROLES.includes(session.role);
   }
@@ -557,7 +556,7 @@ window.VeilInvestigator = (() => {
   async function paintCases(host) {
     host.innerHTML = `<div class="card card-pad">${U.skeleton(5)}</div>`;
     let all;
-    // The vault gates /api/v1/admin/cases on senior_investigator, so seniors qualify too.
+    // The vault gates /api/v1/admin/cases on security_admin only.
     let isAdmin = isPrivileged();
     try {
       if (isAdmin) {
@@ -917,7 +916,7 @@ window.VeilInvestigator = (() => {
               <div class="card-body stack-2">
                 ${isPrivileged()
                   ? `<button class="btn btn-secondary btn-block" id="btn-reassign">${U.icon("users")} Assign investigator</button>`
-                  : `<p class="field-hint">${U.icon("lock")} Assigning investigators requires senior investigator or above.</p>`}
+                  : `<p class="field-hint">${U.icon("lock")} Assigning investigators requires a security admin.</p>`}
               </div>
             </div>
           </aside>
@@ -1741,7 +1740,7 @@ window.VeilInvestigator = (() => {
         U.toast("Investigator assigned to this case.", "success");
       } catch (err) {
         U.setLoading(confirmBtn, false);
-        if (err.status === 403) U.toast("Your role can't assign cases. Senior investigator or above is required.", "error");
+        if (err.status === 403) U.toast("Your role can't assign cases. A security admin is required.", "error");
         else U.toast(U.errText(err, "Assignment failed."), "error");
       }
     });
