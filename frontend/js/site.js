@@ -567,7 +567,7 @@
           <div class="retention-copy" data-reveal>
             <span class="kicker">Time limits</span>
             <h2 id="landing-retention-title">Retention and burn-on-read</h2>
-            <p>You choose how long your case stays available: 24 hours, 7 days, 30 days, or 90 days under the organization policy. When retention ends, the case, its messages, and its files are purged from the vault.</p>
+            <p>You choose how long your case stays available: 24 hours, 7 days, 30 days, or 90 days under the organization policy. When retention ends, the case is marked expired, its envelopes are revoked, and its messages and files stop being served.</p>
             <p>You can also mark the first message, or any reply, as burn-on-read. It becomes unreadable after the other side opens it once. The vault consumes it on the first read, so it cannot be opened a second time.</p>
             <a class="text-link" href="#/faq">Read the retention FAQ ${icon("arrow")}</a>
           </div>
@@ -576,35 +576,65 @@
               <span class="retention-visual-title">Retention choices</span>
               <span class="badge badge-outline">Example</span>
             </div>
-            <div class="retention-chips">
-              <span class="retention-chip">24 hours</span>
-              <span class="retention-chip">7 days</span>
-              <span class="retention-chip active">30 days</span>
-              <span class="retention-chip">90 days</span>
+            <div class="retention-chips" role="radiogroup" aria-label="Example retention period" data-retention-group>
+              <button type="button" class="retention-chip" role="radio" aria-checked="false" tabindex="-1" data-retention="24 hours">24 hours</button>
+              <button type="button" class="retention-chip" role="radio" aria-checked="false" tabindex="-1" data-retention="7 days">7 days</button>
+              <button type="button" class="retention-chip active" role="radio" aria-checked="true" tabindex="0" data-retention="30 days">30 days</button>
+              <button type="button" class="retention-chip" role="radio" aria-checked="false" tabindex="-1" data-retention="90 days">90 days</button>
             </div>
             <div class="burn-flow">
               <div class="burn-step">
-                <span class="burn-dot"></span>
+                <span class="burn-node" aria-hidden="true"></span>
                 <strong>Sealed</strong>
                 <span>Stored as ciphertext</span>
               </div>
-              <span class="burn-arrow" aria-hidden="true">→</span>
               <div class="burn-step">
-                <span class="burn-dot active"></span>
+                <span class="burn-node active" aria-hidden="true"></span>
                 <strong>Opened once</strong>
                 <span>Consumed on first read</span>
               </div>
-              <span class="burn-arrow" aria-hidden="true">→</span>
               <div class="burn-step">
-                <span class="burn-dot gone"></span>
+                <span class="burn-node gone" aria-hidden="true"></span>
                 <strong>Gone</strong>
-                <span>No longer readable</span>
+                <span data-retention-gone>Gone after 30 days</span>
               </div>
             </div>
             <p class="retention-visual-foot">${icon("flame")} Burn-on-read message · replies can burn too</p>
           </div>
         </div>
       </section>`;
+  }
+
+  function initRetentionDemo(root) {
+    const group = root.querySelector("[data-retention-group]");
+    if (!group) return;
+    const radios = Array.from(group.querySelectorAll('[role="radio"]'));
+    if (!radios.length) return;
+    const gone = root.querySelector("[data-retention-gone]");
+    const select = (radio) => {
+      radios.forEach((r) => {
+        const on = r === radio;
+        r.setAttribute("aria-checked", on ? "true" : "false");
+        r.tabIndex = on ? 0 : -1;
+        r.classList.toggle("active", on);
+      });
+      if (gone) gone.textContent = "Gone after " + radio.dataset.retention;
+    };
+    radios.forEach((r, i) => {
+      r.addEventListener("click", () => select(r));
+      r.addEventListener("keydown", (e) => {
+        let next = null;
+        if (e.key === "ArrowRight" || e.key === "ArrowDown") next = radios[(i + 1) % radios.length];
+        else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = radios[(i - 1 + radios.length) % radios.length];
+        else if (e.key === "Home") next = radios[0];
+        else if (e.key === "End") next = radios[radios.length - 1];
+        if (next) {
+          e.preventDefault();
+          select(next);
+          next.focus();
+        }
+      });
+    });
   }
 
   function landingVerifiableTrust() {
@@ -680,7 +710,7 @@
       },
       {
         q: "How long is my case kept?",
-        a: "You choose 24 hours, 7 days, 30 days, or 90 days under the organization policy. When retention ends, the case, its messages, and its files are purged from the vault.",
+        a: "You choose 24 hours, 7 days, 30 days, or 90 days under the organization policy. When retention ends, the case is marked expired, its envelopes are revoked, and its messages and files stop being served.",
       },
       {
         q: "How does burn-on-read work?",
@@ -767,6 +797,7 @@
     `, { active: "#/", landing: true, minimalFooter: true }));
     bindShell(mount);
     initLandingFaq(mount);
+    initRetentionDemo(mount);
   }
 
   function renderAbout(mount) {

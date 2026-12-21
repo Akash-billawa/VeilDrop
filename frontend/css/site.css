@@ -273,20 +273,37 @@
   padding: var(--sp-1) var(--sp-3); border-radius: var(--r-full);
   border: var(--border-width) solid var(--border); background: var(--surface-2);
   color: var(--text-secondary); font-size: var(--fs-sm); font-weight: var(--fw-medium);
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
 }
+.retention-chip:hover { border-color: var(--border-strong); color: var(--text); }
+.retention-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .retention-chip.active { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
+
+/* Three nodes on one connecting line, labels under each node. */
 .burn-flow {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
-  gap: var(--sp-2); align-items: center; padding: var(--sp-4);
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-4); align-items: start; padding: var(--sp-4);
   border-radius: var(--r-md); background: var(--surface-2); border: var(--border-width) solid var(--border);
 }
-.burn-step { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-width: 0; }
-.burn-step strong { font-size: var(--fs-sm); color: var(--text); }
-.burn-step span:last-child { font-size: var(--fs-xs); color: var(--text-muted); line-height: var(--lh-snug); }
-.burn-dot { width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-full); background: var(--text-muted); flex: none; }
-.burn-dot.active { background: var(--accent); }
-.burn-dot.gone { background: var(--border-strong); }
-.burn-arrow { color: var(--text-muted); font-size: var(--fs-sm); }
+.burn-step {
+  position: relative; display: flex; flex-direction: column; align-items: flex-start;
+  gap: var(--sp-1); min-width: 0;
+}
+.burn-step:not(:last-child)::before {
+  content: ""; position: absolute; z-index: 0;
+  top: calc(var(--sp-3) / 2 - 1px); left: calc(var(--sp-3) / 2);
+  width: calc(100% + var(--sp-4)); height: 2px; background: var(--border-strong);
+}
+.burn-node {
+  position: relative; z-index: 1;
+  width: var(--sp-3); height: var(--sp-3); flex: none; box-sizing: border-box;
+  border-radius: var(--r-full); border: 2px solid var(--border-strong); background: var(--surface-2);
+}
+.burn-node.active { border-color: var(--accent); background: var(--accent); }
+.burn-node.gone { border-color: var(--text-muted); background: var(--surface-2); }
+.burn-step strong { font-size: var(--fs-sm); color: var(--text); overflow-wrap: anywhere; }
+.burn-step > span:last-child { font-size: var(--fs-xs); color: var(--text-muted); line-height: var(--lh-snug); overflow-wrap: anywhere; }
 .retention-visual-foot { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--text-muted); }
 .retention-visual-foot .icon { color: var(--warning); flex: none; }
 
@@ -394,11 +411,21 @@
   .landing-hero { padding-block: var(--sp-10); }
   .landing-hero .hero-inner { padding-top: 0; padding-bottom: 0; }
 }
-@media (max-width: 640px) {
+@media (max-width: 560px) {
   .landing-hero .hero-actions { width: 100%; }
   .landing-hero .hero-actions .btn { flex: 1 1 100%; }
-  .burn-flow { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); }
-  .burn-arrow { transform: rotate(90deg); }
+  .burn-flow { grid-template-columns: 1fr; gap: var(--sp-4); }
+  .burn-step {
+    display: grid; grid-template-columns: var(--sp-3) minmax(0, 1fr);
+    column-gap: var(--sp-3); row-gap: var(--sp-1); align-items: start;
+  }
+  .burn-step .burn-node { grid-column: 1; grid-row: 1; margin-top: var(--sp-1); }
+  .burn-step strong { grid-column: 2; grid-row: 1; }
+  .burn-step > span:last-child { grid-column: 2; grid-row: 2; }
+  .burn-step:not(:last-child)::before {
+    top: calc(var(--sp-1) + var(--sp-3) / 2); left: calc(var(--sp-3) / 2 - 1px);
+    width: 2px; height: calc(100% + var(--sp-4));
+  }
 }
 @media (max-width: 560px) {
   .flow-grid, .facts-row { grid-template-columns: 1fr; }
