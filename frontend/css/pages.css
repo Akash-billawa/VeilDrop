@@ -108,7 +108,7 @@
 
 /* ---- Trust strip ---- */
 .trust-strip { border-block: var(--border-width) solid var(--border); background: var(--surface); }
-.trust-inner { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-6); padding: var(--sp-8) 0; }
+.trust-inner { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-6); padding-block: var(--sp-8); }
 .trust-item { display: flex; align-items: flex-start; gap: var(--sp-3); }
 .trust-item .trust-icon {
   display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; flex: none;
@@ -403,7 +403,7 @@ html { scroll-behavior: smooth; }
 @media (max-width: 768px) {
   .section { padding: var(--sp-14) 0; }
   .section-head { margin-bottom: var(--sp-8); }
-  .trust-inner { grid-template-columns: 1fr; gap: var(--sp-5); padding: var(--sp-6) 0; }
+  .trust-inner { grid-template-columns: 1fr; gap: var(--sp-5); padding-block: var(--sp-6); }
   .mobile-nav-btn { display: inline-flex; }
   .nav-links {
     position: absolute; top: 100%; left: 0; right: 0;
