@@ -38,14 +38,14 @@ class TestPasskeyClaim:
         assert "routes are not built" not in text, "ROADMAP still says passkey routes are not built"
 
     def test_public_site_makes_no_passkey_claim(self) -> None:
-        site = (REPO_ROOT / "frontend" / "js" / "site.js").read_text(encoding="utf-8").lower()
+        site = (REPO_ROOT / "frontend" / "js-src" / "site.js").read_text(encoding="utf-8").lower()
         assert "passkey" not in site and "webauthn" not in site
 
 
 class TestAdminBootstrapUrl:
     def test_bootstrap_points_at_a_route_the_router_serves(self) -> None:
         """A fresh install follows this line; a wrong hash sends the admin nowhere."""
-        router = (REPO_ROOT / "frontend" / "js" / "main.js").read_text(encoding="utf-8")
+        router = (REPO_ROOT / "frontend" / "js-src" / "main.js").read_text(encoding="utf-8")
         assert '"/investigator/login"' in router
         for path in (REPO_ROOT / "README.md", REPO_ROOT / "scripts" / "create_admin.py"):
             text = path.read_text(encoding="utf-8")
@@ -86,7 +86,7 @@ class TestDocFileReferences:
         for doc in self.DOCS:
             text = doc.read_text(encoding="utf-8")
             assert "mock-data.js" not in text, f"{doc.name} still names the deleted demo data file"
-        site = (REPO_ROOT / "frontend" / "js" / "site.js").read_text(encoding="utf-8")
+        site = (REPO_ROOT / "frontend" / "js-src" / "site.js").read_text(encoding="utf-8")
         assert "mock-data" not in site
 
 

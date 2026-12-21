@@ -4,7 +4,7 @@
  * so the two independent implementations must agree byte for byte.
  */
 global.window = global;
-require("../js/pq-bundle.js");
+require("../js-src/pq-bundle.js");
 const PQ = global.VeilPQ;
 const fs = require("fs");
 const path = require("path");

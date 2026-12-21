@@ -15,7 +15,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-FRONTEND_JS = Path(__file__).resolve().parents[2] / "frontend" / "js"
+FRONTEND_JS = Path(__file__).resolve().parents[2] / "frontend" / "js-src"
 BASELINE_PATH = Path(__file__).with_name("frontend_html_baseline.json")
 EXCLUDED = {"pq-bundle.js"}
 

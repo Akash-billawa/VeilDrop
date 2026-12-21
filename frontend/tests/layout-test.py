@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Landing layout contract test in a real browser.
 
-Measures the landing page at 390, 768, 1024, 1440 and 1920 wide and fails
-when:
+Measures the landing page at 390, 768, 1024, 1440 and 1920 wide in both light
+and dark themes, and fails when:
   a) nav, hero, trust strip, section headings, grids or footer do not align
      to the shared container content edges (within 1px);
   b) cards in the same row have different title-top or body-top positions;
   c) retention timeline nodes do not share a line (same y horizontal, same x
      vertical on mobile);
   d) the document scrolls horizontally;
-  e) a visible heading ends with a single word on its last line at 1440/1920;
+  e) an orphan heading at 1440/1920 ends with a single word on its last line;
   f) a visible text container clips its content (scrollWidth > clientWidth).
 
 Starts the app on 127.0.0.1:8000 if it is not already running.
@@ -237,24 +237,35 @@ def main() -> int:
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch()
-            for width in WIDTHS:
-                context = browser.new_context(viewport={"width": width, "height": HEIGHT}, reduced_motion="reduce")
-                page = context.new_page()
-                errors: list[str] = []
-                page.on("pageerror", lambda exc: errors.append(str(exc)))
-                page.goto(f"{args.url}/#/", wait_until="networkidle")
-                page.evaluate("document.fonts.ready")
-                page.wait_for_timeout(300)
-                result = page.evaluate(MEASURE_JS, width)
-                if errors:
-                    result["issues"].append(f"page errors: {errors}")
-                if result["issues"]:
-                    failures.append(f"width {width}:")
-                    failures.extend(f"  - {issue}" for issue in result["issues"])
-                    print(f"[layout] {width}px: FAIL ({len(result['issues'])} issues)")
-                else:
-                    print(f"[layout] {width}px: ok (container {result['left']:.0f}..{result['right']:.0f})")
-                context.close()
+            for theme in ("light", "dark"):
+                for width in WIDTHS:
+                    context = browser.new_context(
+                        viewport={"width": width, "height": HEIGHT},
+                        reduced_motion="reduce",
+                        color_scheme=theme,
+                    )
+                    context.add_init_script(f"try{{localStorage.setItem('veildrop-theme','{theme}')}}catch(e){{}}")
+                    page = context.new_page()
+                    errors: list[str] = []
+                    page.on("pageerror", lambda exc: errors.append(str(exc)))
+                    page.goto(f"{args.url}/#/", wait_until="networkidle")
+                    page.evaluate("document.fonts.ready")
+                    page.wait_for_timeout(300)
+                    actual_theme = page.get_attribute("html", "data-theme")
+                    if actual_theme != theme:
+                        errors.append(f"theme is {actual_theme}, expected {theme}")
+                    result = page.evaluate(MEASURE_JS, width)
+                    if errors:
+                        result["issues"].append(f"page errors: {errors}")
+                    if result["issues"]:
+                        failures.append(f"width {width} {theme}:")
+                        failures.extend(f"  - {issue}" for issue in result["issues"])
+                        print(f"[layout] {width}px {theme}: FAIL ({len(result['issues'])} issues)")
+                    else:
+                        print(
+                            f"[layout] {width}px {theme}: ok (container {result['left']:.0f}..{result['right']:.0f})"
+                        )
+                    context.close()
             browser.close()
     finally:
         if proc is not None and not args.keep_server:
@@ -268,7 +279,13 @@ def main() -> int:
         print("\nLAYOUT TEST FAILED")
         print("\n".join(failures))
         return 1
-    print("\nLAYOUT TEST PASSED at " + ", ".join(str(w) for w in WIDTHS))
+    print(
+        "\nLAYOUT TEST PASSED at "
+        + ", ".join(str(w) for w in WIDTHS)
+        + " in light and dark themes ("
+        + str(len(WIDTHS) * 2)
+        + " runs)"
+    )
     return 0
 
 

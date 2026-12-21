@@ -208,7 +208,7 @@ window.VeilReporter = (() => {
             </nav>
           </div>
         </header>
-        <main class="site-main" id="site-main">${content}</main>
+        <main class="site-main" id="main" tabindex="-1">${content}</main>
       </div>`;
   }
 

@@ -10,7 +10,7 @@
 "use strict";
 const path = require("path");
 const fs = require("fs");
-const C = require("../js/crypto.js");
+const C = require("../js-src/crypto.js");
 
 const RECOVERY_SECRET_HEX = "4a9c2b8f1d5e7a0b3c6d9f2e8a1b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b";
 const DEK_HEX = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809";
@@ -42,7 +42,7 @@ async function main() {
 
   const vector = {
     protocol: "reporter-e2ee-v1",
-    comment: "Fixed DEK/recovery secret; each object key is HKDF(DEK, purpose|object_id|v1). See frontend/js/crypto.js.",
+    comment: "Fixed DEK/recovery secret; each object key is HKDF(DEK, purpose|object_id|v1). See frontend/js-src/crypto.js.",
     recovery_secret_hex: RECOVERY_SECRET_HEX,
     dek_hex: DEK_HEX,
     wrapped_dek_hex: C.bytesToHex(wrappedDek),

@@ -51,8 +51,8 @@
   /* ---- Color: borders ---- */
   --border: #e3e7ed;
   --border-strong: #828b99;
-  --border-ghost: rgba(17, 20, 24, 0.14);
-  --border-ghost-hover: rgba(17, 20, 24, 0.32);
+  --border-ghost: rgba(17, 20, 24, 0.32);
+  --border-ghost-hover: rgba(17, 20, 24, 0.48);
 
   /* ---- Color: text ---- */
   --text: #111418;
@@ -183,7 +183,7 @@
 
   --border: #262c36;
   --border-strong: #5c6675;
-  --border-ghost: rgba(242, 244, 247, 0.16);
+  --border-ghost: rgba(242, 244, 247, 0.24);
   --border-ghost-hover: rgba(242, 244, 247, 0.36);
 
   --text: #f2f4f7;

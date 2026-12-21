@@ -1,0 +1,37 @@
+{
+  "generated_by": "scripts/build-frontend.cjs",
+  "entry": {
+    "app": "js/app-5PHWSFTA.js"
+  },
+  "routes": {
+    "reporter": "js/reporter-OH4JAZMY.js",
+    "investigator": "js/investigator-HUIFM2RZ.js"
+  },
+  "styles": [
+    "css/tokens.8f5e3cfc.css",
+    "css/base.249caf3e.css",
+    "css/components.c056fdd3.css",
+    "css/pages.336f11fd.css",
+    "css/site.7a001056.css"
+  ],
+  "fonts": {
+    "inter": "fonts/inter.2c295d99.woff2",
+    "jetbrains-mono": "fonts/jetbrains-mono.83c005d4.woff2"
+  },
+  "files": {
+    "css/base.249caf3e.css": "sha384-gXjjzYCBg+GozkISG8Oj5veyfb+LqEtX1EQtYCjXmvKaCkAtwWDP3oQRqtFzjyIB",
+    "css/components.c056fdd3.css": "sha384-Sl7A2CWtVjJa0o3WVrDofu7x1doCzycm1eufHS/h81tG0qSW+LdgmQAoqfVAXR1w",
+    "css/pages.336f11fd.css": "sha384-tEj41FmBheH9k15hYo/jtOpCzNxFFZs4WzWY6vCEjr3pZ4wTycIWTCUBDPH7APGW",
+    "css/site.7a001056.css": "sha384-RWCqu9CHMtoZIB97B22UAUk4DS3pB4A3UxVHD4A4uNxRSnVBi3hAg+wpU/9xk0Bc",
+    "css/tokens.8f5e3cfc.css": "sha384-cN3vsGS2G+EFstFuNolsbGlxzYUXxZAUrLiPPqlu8cz6tC9O8Pee9WtyzmZBokzZ",
+    "fonts/inter-ext.5e6d4fe9.woff2": "sha384-mvguMUPMtxeJOo4P2LC5VcBNPZ2TVmWM/exEgAR5YJePLH99FuhF0hUCq535T3fr",
+    "fonts/inter.2c295d99.woff2": "sha384-J6qsAXAqf6o0318WxA4xhF/vxuL4NhwP9fFcjHZXsSqdyKns1va+jGgjyn5XiIJL",
+    "fonts/jetbrains-mono-ext.db5ff4db.woff2": "sha384-md7lI+WpzcaSgfuu+hCajR6cBH9KQiGR2BEnokGhah1MOLT+PY8Tb5r5PUYGeiuQ",
+    "fonts/jetbrains-mono.83c005d4.woff2": "sha384-9wWypBPwJyfsOnJFplExHD+Wz+6/I6+rtL7ITgA/6wSPgpj+tnQovOLWM9j2rhOF",
+    "img/logo.713d7622.png": "sha384-+tqLjjpRYuPWFzBqHPXrGpNtTuiaqH+227oLqBtAu1MQrp3kafAaP7sYk94vbP+t",
+    "js/app-5PHWSFTA.js": "sha384-az/hxVSbCqrsluQvbP8S1BkkanG3bUXUcpHLdc0v35OFoyiyMbq7xLztYzsCVV3V",
+    "js/chunk-P24AFRI3.js": "sha384-O0WhXEpeSKYGFih+4TmydrejkeCZ4ttVc4sWLrtc6MfoZUJcwAnwonRA3eBotzhD",
+    "js/investigator-HUIFM2RZ.js": "sha384-OYv4XLOiKhMSMw965C8HLjye044ub3WXCN2HlBqzmZcZzLnipBEyFJX6gLsHxUFl",
+    "js/reporter-OH4JAZMY.js": "sha384-XeUTvKWSNTJBjjQcGOBB3fSoRt5XiTzjijvKJi7aabczgcs6D4hWIX5SjjMqxSB+"
+  }
+}

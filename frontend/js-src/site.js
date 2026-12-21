@@ -24,6 +24,14 @@
     return (cfg && typeof cfg.contactEmail === "string") ? cfg.contactEmail.trim() : "";
   }
 
+  /* Hosting provider names are deployment data, not source code. The landing
+     page never names a provider the deployment does not use. */
+  function hostingPhrase() {
+    const cfg = global.VeilConfig;
+    const providers = (cfg && typeof cfg.hostingProviders === "string") ? cfg.hostingProviders.trim() : "";
+    return providers ? `The hosting provider (${providers})` : "The hosting provider for this site";
+  }
+
   function contactButton(subject) {
     const email = contactEmail();
     if (!email) {
@@ -70,7 +78,7 @@
             </nav>
           </div>
         </header>
-        <main class="site-main" id="site-main">${raw(contentHTML)}</main>
+        <main class="site-main" id="main" tabindex="-1">${raw(contentHTML)}</main>
         ${opts.minimalFooter ? footerMinimalHTML() : footerHTML()}
       </div>`;
   }
@@ -530,7 +538,7 @@
               <ul class="limits-list">
                 <li>Ciphertext for your report, messages, and files.</li>
                 <li>File sizes and types, timestamps, retention dates, and the case ID.</li>
-                <li>Your IP address and request timing. The hosting provider (Cloudflare and Render for this demo) can see them; VeilDrop's request logs keep the route, status and duration, not your IP.</li>
+                <li>Your IP address and request timing. ${hostingPhrase()} can see them; VeilDrop's request logs keep the route, status and duration, not your IP.</li>
               </ul>
             </article>
             <article class="card card-pad limits-card limits-card-cannot" data-reveal data-delay="70">

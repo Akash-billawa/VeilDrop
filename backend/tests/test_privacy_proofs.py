@@ -44,7 +44,7 @@ class TestServerNeverReceivesSecrets:
 
     def test_report_wizard_has_no_code_or_secret_field(self) -> None:
 
-        reporter = (_REPO_ROOT / "frontend/js/reporter.js").read_text(encoding="utf-8")
+        reporter = (_REPO_ROOT / "frontend/js-src/reporter.js").read_text(encoding="utf-8")
         # The browser derives the KEK/DEK locally and sends only ciphertext.
         assert "encryptObject" in reporter
         assert "bytesToHex(blob)" in reporter

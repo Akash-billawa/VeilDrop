@@ -5,7 +5,7 @@
 const assert = require("assert");
 const path = require("path");
 const fs = require("fs");
-const C = require("../js/crypto.js");
+const C = require("../js-src/crypto.js");
 
 const VECTOR = JSON.parse(
   fs.readFileSync(path.join(__dirname, "..", "..", "backend", "tests", "vectors", "reporter_v1.json"), "utf8")

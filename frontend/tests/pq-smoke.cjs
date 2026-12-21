@@ -1,6 +1,6 @@
 /* Smoke test for the bundled PQ module. Run: node tests/pq-smoke.cjs */
 global.window = global;
-require("../js/pq-bundle.js");
+require("../js-src/pq-bundle.js");
 const pq = global.VeilPQ;
 const assert = require("node:assert");
 

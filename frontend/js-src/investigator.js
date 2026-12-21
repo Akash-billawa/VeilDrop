@@ -250,7 +250,7 @@ window.VeilInvestigator = (() => {
             </nav>
           </div>
         </header>
-        <main class="site-main">
+        <main class="site-main" id="main" tabindex="-1">
           <div class="container narrow">
             <div class="auth-card card card-pad">
               <span class="login-icon">${U.icon("shield")}</span>

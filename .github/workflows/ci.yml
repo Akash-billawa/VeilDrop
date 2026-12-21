@@ -132,10 +132,18 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Syntax check all JS
+      - name: Syntax check all JS sources
         run: |
           set -e
-          for f in frontend/js/*.js; do node --check "$f"; done
+          for f in frontend/js-src/*.js; do node --check "$f"; done
+
+      - name: Install frontend build dependency
+        run: npm ci --prefix frontend
+
+      - name: Build frontend assets and verify they are current
+        run: |
+          node scripts/build-frontend.cjs
+          git diff --exit-code -- frontend/js frontend/css frontend/fonts frontend/img frontend/index.html frontend/assets-manifest.json
 
       - name: Regenerate cross-language vectors
         run: node frontend/tests/gen-vectors.cjs

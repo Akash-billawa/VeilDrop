@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+import json
+import pathlib
+
 import httpx
+import pytest
 import pytest_asyncio
 from app.main import app
+
+MANIFEST = pathlib.Path(__file__).resolve().parents[2] / "frontend" / "assets-manifest.json"
 
 
 @pytest_asyncio.fixture(scope="session")
@@ -14,9 +20,19 @@ async def client():
         yield http_client
 
 
+@pytest.fixture(scope="session")
+def assets() -> dict:
+    return json.loads(MANIFEST.read_text(encoding="utf-8"))
+
+
 class TestPublicAssets:
-    async def test_spa_and_assets_are_served(self, client) -> None:
-        for path in ("/", "/index.html", "/css/tokens.css", "/js/ui.js", "/fonts/inter.woff2"):
+    async def test_spa_and_assets_are_served(self, client, assets) -> None:
+        js = assets["entry"]["app"]
+        css = assets["styles"][0]
+        paths = ["/", "/index.html", f"/{css}", f"/{js}", "/fonts/inter.woff2"]
+        for path in paths:
+            if path == "/fonts/inter.woff2":
+                path = "/" + next(p for p in assets["files"] if p.startswith("fonts/inter.") and p.endswith(".woff2"))
             resp = await client.get(path)
             assert resp.status_code == 200, path
         assert "VeilDrop" in (await client.get("/")).text
@@ -26,7 +42,12 @@ class TestPublicAssets:
             "/README.md",
             "/package.json",
             "/package-lock.json",
+            "/assets-manifest.json",
+            "/index.template.html",
             "/js-src/pq-entry.js",
+            "/css-src/tokens.css",
+            "/fonts-src/inter.woff2",
+            "/img-src/logo.png",
             "/tests/crypto.test.cjs",
             "/tests/e2e-investigator.py",
             "/node_modules/.package-lock.json",
@@ -37,7 +58,7 @@ class TestPublicAssets:
             resp = await client.get(path)
             assert resp.status_code == 404, path
 
-    async def test_dot_segments_cannot_escape_an_allowed_prefix(self) -> None:
+    async def test_dot_segments_cannot_escape_an_allowed_prefix(self, client, assets) -> None:
         """A raw ASGI path keeps its dot segments; an HTTP client may not.
 
         "js/../package.json" starts with an allowed prefix but resolves to an
@@ -84,4 +105,4 @@ class TestPublicAssets:
             "/js/../../frontend/package.json",
         ):
             assert await raw_status(path) == 404, path
-        assert await raw_status("/js/ui.js") == 200
+        assert await raw_status("/" + assets["entry"]["app"]) == 200

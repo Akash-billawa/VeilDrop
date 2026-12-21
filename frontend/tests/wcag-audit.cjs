@@ -85,12 +85,13 @@ function checkPairSet(themeName, tokens, pairs) {
 }
 
 function scanCssFiles() {
-  const files = fs.readdirSync(path.join(ROOT, "css")).filter((f) => f.endsWith(".css"));
+  const cssDir = path.join(ROOT, "css-src");
+  const files = fs.readdirSync(cssDir).filter((f) => f.endsWith(".css"));
   const allCss = [];
   let lightTokens = {};
   let darkTokens = {};
   for (const f of files) {
-    const text = fs.readFileSync(path.join(ROOT, "css", f), "utf8");
+    const text = fs.readFileSync(path.join(cssDir, f), "utf8");
     allCss.push(text);
     if (f === "tokens.css") {
       lightTokens = Object.assign(lightTokens, parseTheme(text, ":root"));
@@ -105,7 +106,7 @@ function scanCssFiles() {
 
   // Rules that strip focus indicators without a compensating focus-visible rule.
   for (const f of files) {
-    const text = fs.readFileSync(path.join(ROOT, "css", f), "utf8");
+    const text = fs.readFileSync(path.join(cssDir, f), "utf8");
     for (const m of text.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
       const selector = m[1].trim();
       const body = m[2];
@@ -171,7 +172,7 @@ function scanCssFiles() {
   // Color/background pairs actually used in rules (excluding tokens.css).
   for (const f of files) {
     if (f === "tokens.css") continue;
-    let text = fs.readFileSync(path.join(ROOT, "css", f), "utf8");
+    let text = fs.readFileSync(path.join(cssDir, f), "utf8");
     text = text.replace(/\/\*[\s\S]*?\*\//g, "");
     for (const m of text.matchAll(/([^{}\n]+)\{([^{}]*)\}/g)) {
       const selector = m[1].trim();
@@ -231,9 +232,10 @@ function scanIndexHtml() {
 }
 
 function scanJs() {
-  const files = fs.readdirSync(path.join(ROOT, "js")).filter((f) => f.endsWith(".js"));
+  const jsDir = path.join(ROOT, "js-src");
+  const files = fs.readdirSync(jsDir).filter((f) => f.endsWith(".js"));
   for (const f of files) {
-    const text = fs.readFileSync(path.join(ROOT, "js", f), "utf8");
+    const text = fs.readFileSync(path.join(jsDir, f), "utf8");
     for (const m of text.matchAll(/tabindex\s*=\s*["']([1-9])/g)) {
       FAIL.push(`2.4.3 ${f}: positive tabindex ${m[1]} at offset ${m.index}`);
     }
