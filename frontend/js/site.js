@@ -395,7 +395,7 @@
         <div class="container">
           <div class="cta card card-pad" data-reveal>
             <h2>Ready when you are.</h2>
-            <p>Everything happens in your browser. No sign-up. No trail back to you.</p>
+            <p>Everything happens in your browser. No sign-up. No account required.</p>
             <div class="cta-actions">
               <a class="btn btn-primary btn-lg" href="#/submit">Submit a confidential report</a>
               <a class="btn btn-secondary btn-lg" href="#/access">Access existing case</a>
@@ -423,14 +423,14 @@
       <section class="hero landing-hero" aria-labelledby="landing-hero-title">
         <div class="container hero-inner landing-hero-inner">
           <div class="hero-copy">
-            <span class="badge badge-accent" data-reveal><span class="dot"></span> Anonymous · Client-encrypted</span>
-            <h1 id="landing-hero-title" data-reveal>Report what matters. Protect what you share.</h1>
-            <p class="hero-sub" data-reveal>Share sensitive information and evidence through a channel encrypted in your browser. No reporter account. No identity trail.</p>
+            <span class="badge badge-accent" data-reveal><span class="dot"></span> No account · Client-encrypted</span>
+            <h1 id="landing-hero-title" data-reveal><span class="hero-line">Report what matters.</span> <span class="hero-line">Protect what you share.</span></h1>
+            <p class="hero-sub" data-reveal>Share sensitive information and evidence through a channel encrypted in your browser. No reporter account required.</p>
             <div class="hero-actions" data-reveal>
               <a class="btn btn-primary btn-lg" href="#/submit">Submit a confidential report</a>
               <a class="btn btn-secondary btn-lg" href="#/access">Access existing case</a>
             </div>
-            <p class="hero-reassure" data-reveal>${icon("lock")}<span>No account, email, or phone number. Your report is sealed on your device before upload.</span></p>
+            <p class="hero-reassure" data-reveal>${icon("lock")}<span>No account, email or phone number. Sealed on your device before upload.</span></p>
           </div>
           <div class="hero-art" data-reveal data-delay="120" aria-hidden="true">
             <div class="envelope-card sample-envelope">
@@ -463,7 +463,7 @@
                   <span class="badge badge-warning"><span class="dot"></span> Waiting</span>
                 </div>
               </div>
-              <div class="envelope-foot">${icon("shield")} Only your case code opens this case</div>
+              <div class="envelope-foot">${icon("shield")} Your case code is the only way back in.</div>
             </div>
           </div>
         </div>
@@ -479,7 +479,7 @@
             <span class="trust-text"><strong>Encrypted in your browser</strong><span>Report, messages, and files are sealed before upload.</span></span>
           </div>
           <div class="trust-item" data-reveal data-delay="60">
-            <span class="trust-icon">${icon("fingerprint")}</span>
+            <span class="trust-icon">${icon("userX")}</span>
             <span class="trust-text"><strong>No reporter account</strong><span>No name, email, or password to leak.</span></span>
           </div>
           <div class="trust-item" data-reveal data-delay="120">
@@ -494,7 +494,7 @@
     const steps = [
       { n: "01", icon: "edit", title: "Write your report", text: "Add what happened and attach any files. Nothing leaves this device yet." },
       { n: "02", icon: "lock", title: "Seal it on your device", text: "Your report and files are encrypted in your browser. The vault stores only ciphertext." },
-      { n: "03", icon: "key", title: "Save your case ID and case code", text: "You get a case ID and a 7-part case code. Keep both safe — they are the only way back." },
+      { n: "03", icon: "key", title: "Save your case code", text: "You get a case ID and a 7-part case code. Keep both safe — they are the only way back." },
       { n: "04", icon: "clock", title: "Return when you choose", text: "Answer questions, send messages, or read replies until the retention date you picked." },
     ];
     return html`
@@ -522,7 +522,7 @@
         <div class="container">
           ${landingHead("Plain limits", "What VeilDrop can and cannot protect", "Encryption has clear edges. Here is the honest version.", "landing-limits-title")}
           <div class="limits-grid">
-            <article class="card card-pad limits-card" data-reveal>
+            <article class="card card-pad limits-card limits-card-see" data-reveal>
               <div class="limits-head">
                 <span class="limits-icon limits-see">${icon("eye")}</span>
                 <h3>VeilDrop can see</h3>
@@ -530,27 +530,27 @@
               <ul class="limits-list">
                 <li>Ciphertext for your report, messages, and files.</li>
                 <li>File sizes and types, timestamps, retention dates, and the case ID.</li>
-                <li>Connection metadata such as your IP address and request timing, which the hosting provider can observe.</li>
+                <li>Your IP address and request timing. The hosting provider (Cloudflare and Render for this demo) can see them; VeilDrop's request logs keep the route, status and duration, not your IP.</li>
               </ul>
             </article>
-            <article class="card card-pad limits-card" data-reveal data-delay="70">
+            <article class="card card-pad limits-card limits-card-cannot" data-reveal data-delay="70">
               <div class="limits-head">
                 <span class="limits-icon limits-cannot">${icon("eyeOff")}</span>
                 <h3>VeilDrop cannot see</h3>
               </div>
               <ul class="limits-list">
                 <li>The text of your report, messages, or evidence files.</li>
-                <li>Your name or identity. There is no reporter account to look up.</li>
+                <li>Your name. VeilDrop never asks for one, and there is no reporter account.</li>
                 <li>Your case code. It stays in your browser and is never uploaded.</li>
               </ul>
             </article>
-            <article class="card card-pad limits-card" data-reveal data-delay="140">
+            <article class="card card-pad limits-card limits-card-protect" data-reveal data-delay="140">
               <div class="limits-head">
                 <span class="limits-icon limits-protect">${icon("alert")}</span>
                 <h3>VeilDrop cannot protect</h3>
               </div>
               <ul class="limits-list">
-                <li>Network-level identity. Your IP address and timing are visible unless you use Tor or a trusted VPN.</li>
+                <li>Network-level identity. Use Tor Browser if you need to hide your connection. A VPN only moves trust to its provider.</li>
                 <li>A compromised device, browser extension, or malware that can read your screen or keystrokes.</li>
                 <li>Someone watching your screen, or a recipient who shares what you sent them.</li>
               </ul>
@@ -618,7 +618,7 @@
               <p>I removed testimonials from this page. They cannot be verified. These sources can.</p>
               <ul class="verify-list">
                 <li><strong>Threat model.</strong> Encryption protects your content. If the vault's database or disks are exposed, an attacker gets ciphertext, file sizes, and timestamps — not your words or files. Operators never hold your case code.</li>
-                <li><strong>Network limits.</strong> Your IP address and request timing are visible to the hosting provider. Use Tor or a trusted VPN if network-level identity matters to you.</li>
+                <li><strong>Network limits.</strong> Encryption protects content, not who connected. Use Tor Browser if network-level identity matters to you. A VPN only moves trust to its provider.</li>
                 <li><strong>Audit status.</strong> No independent third-party security audit has been completed yet. The claims rest on the open source code, published test vectors, and automated tests in the repository. That is useful evidence, but it is not a substitute for an independent audit.</li>
               </ul>
               <a class="btn btn-secondary" href="#/security">${icon("shield")} Read the Security page</a>
@@ -668,11 +668,11 @@
     const faqs = [
       {
         q: "Do I need an account to submit a report?",
-        a: "No. VeilDrop does not create reporter accounts or ask for your name, email, or phone number. You get a case ID and a case code when your report is sealed.",
+        a: "No. VeilDrop does not create reporter accounts or ask for your name, email, or phone number. You get a case ID and a 7-part case code when your report is sealed.",
       },
       {
         q: "What is a case code?",
-        a: "A case code is a 7-part code created in your browser. It unlocks your case and is the only way back in. VeilDrop does not store it and cannot reset it. Save your case ID and case code before you close the page.",
+        a: "A 7-part case code is created in your browser. It unlocks your case and is the only way back in. VeilDrop does not store it and cannot reset it. Save your case ID and case code before you close the page.",
       },
       {
         q: "Who can read my report?",
@@ -688,7 +688,7 @@
       },
       {
         q: "What can VeilDrop see?",
-        a: "The vault stores ciphertext, file sizes and types, timestamps, retention dates, and case metadata. The hosting provider can also see connection metadata such as your IP address and request timing. Use Tor or a trusted VPN if network-level identity matters to you.",
+        a: "The vault stores ciphertext, file sizes and types, timestamps, retention dates, and case metadata. Connection metadata is visible to the hosting provider. See Plain limits above for the full list. Use Tor Browser if network-level identity matters to you; a VPN only moves trust to its provider.",
       },
       {
         q: "Is VeilDrop independently audited?",
@@ -724,7 +724,7 @@
         <div class="container">
           <div class="cta card card-pad landing-cta" data-reveal>
             <h2>Ready when you are.</h2>
-            <p>Everything happens in your browser. No sign-up. No trail back to you.</p>
+            <p>Everything happens in your browser. No sign-up. No account required.</p>
             <div class="cta-actions">
               <a class="btn btn-primary btn-lg" href="#/submit">Submit a confidential report</a>
               <a class="btn btn-secondary btn-lg" href="#/access">Access existing case</a>
@@ -908,7 +908,7 @@
               <div class="trust-verify-copy" data-reveal>
                 <ul class="verify-list">
                   <li><strong>Threat model.</strong> Encryption protects your content. If the vault's database or disks are exposed, an attacker gets ciphertext, file sizes, and timestamps — not your words or files. Operators never hold your case code.</li>
-                  <li><strong>Network limits.</strong> Your IP address and request timing are visible to the hosting provider. Use Tor or a trusted VPN if network-level identity matters to you.</li>
+                  <li><strong>Network limits.</strong> Encryption protects content, not who connected. Use Tor Browser if network-level identity matters to you. A VPN only moves trust to its provider.</li>
                   <li><strong>Test vectors.</strong> The repository publishes cross-language test vectors for the cryptographic protocol, so the implementation can be checked independently.</li>
                   <li><strong>Automated checks.</strong> Unit, end-to-end, and accessibility tests run in CI. Passing tests are useful evidence, but they are not a substitute for an independent audit.</li>
                 </ul>
