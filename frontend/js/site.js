@@ -645,7 +645,7 @@
             <div class="trust-verify-copy" data-reveal>
               <span class="kicker">What you can check</span>
               <h2 id="landing-trust-title">Trust from evidence, not quotes.</h2>
-              <p>I removed testimonials from this page. They cannot be verified. These sources can.</p>
+              <p>Testimonials are not shown on this page. They cannot be verified. These sources can.</p>
               <ul class="verify-list">
                 <li><strong>Threat model.</strong> Encryption protects your content. If the vault's database or disks are exposed, an attacker gets ciphertext, file sizes, and timestamps — not your words or files. Operators never hold your case code.</li>
                 <li><strong>Network limits.</strong> Encryption protects content, not who connected. Use Tor Browser if network-level identity matters to you. A VPN only moves trust to its provider.</li>

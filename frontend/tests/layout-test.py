@@ -61,7 +61,7 @@ MEASURE_JS = r"""
 
   checkLeft("hero copy", document.querySelector(".landing-hero .hero-copy"));
   checkRight("hero card", document.querySelector(".landing-hero .envelope-card"));
-  if (width <= 1024) checkLeft("hero card", document.querySelector(".landing-hero .envelope-card"));
+  if (width < 1024) checkLeft("hero card", document.querySelector(".landing-hero .envelope-card"));
 
   const trustItems = [...document.querySelectorAll(".landing-trust .trust-item")];
   checkLeft("trust first item", trustItems[0]);
