@@ -2,6 +2,18 @@
 (function () {
   window.VeilTheme.init();
   document.addEventListener("click", (e) => {
+    /* The skip link moves focus into the page landmark without touching the
+       hash, so the hash router does not treat "#main" as a route. */
+    const skip = e.target.closest("a.skip-link");
+    if (skip) {
+      const target = document.querySelector(skip.getAttribute("href"));
+      if (target) {
+        e.preventDefault();
+        target.focus();
+        target.scrollIntoView({ block: "start" });
+      }
+      return;
+    }
     const go = e.target.closest("[data-go]");
     if (go && !go.closest("a")) {
       e.preventDefault();
