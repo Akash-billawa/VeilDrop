@@ -44,6 +44,7 @@ class TestRuntimeConfig:
         body = resp.json()
         assert set(body) == {
             "contact_email",
+            "hosting_providers",
             "crypto_version",
             "crypto_suite",
             "version",

@@ -21,6 +21,7 @@ async def public_config() -> dict:
     settings = get_settings()
     return {
         "contact_email": settings.contact_email,
+        "hosting_providers": settings.hosting_providers,
         "crypto_version": settings.crypto_active_version,
         "crypto_suite": get_provider().get_suite().metadata(),
         "version": __version__,

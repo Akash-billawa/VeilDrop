@@ -38,6 +38,10 @@ services:
       # Passkey RP ID must match the public host name exactly.
       - key: VEILDROP_WEBAUTHN_RP_ID
         value: veildrop.dpdns.org
+      # Public privacy copy names these providers. Other deployments leave it
+      # empty and show the generic "hosting provider for this site" wording.
+      - key: VEILDROP_HOSTING_PROVIDERS
+        value: Cloudflare and Render
 
 databases:
   - name: veildrop-demo-db

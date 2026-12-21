@@ -83,6 +83,10 @@ class Settings:
     # Public site contact address, rendered by the SPA from GET /api/v1/config.
     # Empty means the site shows no address and no mailto links.
     contact_email: str = field(default_factory=lambda: os.getenv("VEILDROP_CONTACT_EMAIL", ""))
+    # Hosting providers named in public privacy copy (example: "Cloudflare and
+    # Render"). Empty keeps the copy generic ("the hosting provider for this
+    # site"), so a self-hosted instance never names providers it does not use.
+    hosting_providers: str = field(default_factory=lambda: os.getenv("VEILDROP_HOSTING_PROVIDERS", "").strip())
 
     # Interactive API docs are developer tools. Off unless asked for.
     docs_enabled: bool = field(default_factory=lambda: os.getenv("VEILDROP_DOCS_ENABLED", "0") == "1")
