@@ -56,6 +56,35 @@ def test_bad_envelope_is_rejected(raw):
         parse_versioned_envelope(raw, require_wrapped=True)
 
 
+def test_legacy_fields_share_envelope_bounds():
+    from app.services.envelope import parse_legacy_envelope
+
+    good = {
+        "ciphertext": "00" * 8,
+        "nonce": "11" * 12,
+        "tag": "22" * 16,
+        "aad": "",
+        "wrapped_dek": "33" * 48,
+    }
+    parsed = parse_legacy_envelope(**good, require_wrapped=True)
+    assert parsed["wrapped_key"] == bytes.fromhex(good["wrapped_dek"])
+
+    for field, value in (
+        ("nonce", "00" * 300),
+        ("tag", "00" * 100),
+        ("aad", "00" * 70_000),
+        ("wrapped_dek", "00" * 20_000),
+        ("ciphertext", "00" * (1_048_576 + 1)),
+    ):
+        bad = dict(good)
+        bad[field] = value
+        with pytest.raises(ValueError):
+            parse_legacy_envelope(**bad, require_wrapped=True)
+
+    with pytest.raises(ValueError):
+        parse_legacy_envelope("00", "11", "22", "", "", require_wrapped=True)
+
+
 def test_message_envelope_needs_no_wrapped_key():
     raw = _raw(suite_id="veildrop-message-aes256gcm-v1", wrapped_key="")
     parsed = parse_versioned_envelope(raw)

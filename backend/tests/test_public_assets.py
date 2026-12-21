@@ -36,3 +36,46 @@ class TestPublicAssets:
         ):
             resp = await client.get(path)
             assert resp.status_code == 404, path
+
+    async def test_dot_segments_cannot_escape_an_allowed_prefix(self) -> None:
+        """A raw ASGI path keeps its dot segments; an HTTP client may not.
+
+        "js/../package.json" starts with an allowed prefix but resolves to an
+        internal file. The allowlist must check the resolved path.
+        """
+
+        async def raw_status(raw_path: str) -> int:
+            seen: dict[str, int] = {}
+
+            async def receive() -> dict:
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+            async def send(message: dict) -> None:
+                if message["type"] == "http.response.start":
+                    seen["status"] = message["status"]
+
+            scope = {
+                "type": "http",
+                "asgi": {"version": "3.0"},
+                "http_version": "1.1",
+                "method": "GET",
+                "scheme": "http",
+                "path": raw_path,
+                "raw_path": raw_path.encode(),
+                "query_string": b"",
+                "root_path": "",
+                "headers": [],
+                "server": ("test", 80),
+                "client": ("127.0.0.1", 12345),
+            }
+            await app(scope, receive, send)
+            return seen["status"]
+
+        for path in (
+            "/js/../package.json",
+            "/css/../README.md",
+            "/img/../../backend/app/main.py",
+            "/js/../../frontend/package.json",
+        ):
+            assert await raw_status(path) == 404, path
+        assert await raw_status("/js/ui.js") == 200

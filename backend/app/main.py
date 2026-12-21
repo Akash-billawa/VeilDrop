@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import posixpath
 import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -19,7 +20,11 @@ from . import __version__
 from .config import get_settings
 from .database import close_pool, get_pool, init_db
 from .middleware.logging import JsonFormatter, RequestLogMiddleware
-from .middleware.security import CorrelationMiddleware, SecurityHeadersMiddleware
+from .middleware.security import (
+    BodySizeLimitMiddleware,
+    CorrelationMiddleware,
+    SecurityHeadersMiddleware,
+)
 from .routers import admin, investigator, public, reporter
 from .services import metrics
 from .services.case import expire_stale_cases
@@ -116,6 +121,7 @@ else:
     logger.info("CORS disabled (VEILDROP_CORS_ORIGINS empty); same-origin only")
 app.add_middleware(RequestLogMiddleware)
 app.add_middleware(CorrelationMiddleware)
+app.add_middleware(BodySizeLimitMiddleware, upload_max_bytes=s.max_upload_size)
 app.add_middleware(SecurityHeadersMiddleware)
 
 app.include_router(public.router)
@@ -207,7 +213,12 @@ class PublicAssetStaticFiles(StaticFiles):
     """
 
     async def get_response(self, path, scope):
-        normalized = path.replace("\\", "/").lstrip("/")
+        candidate = path.replace("\\", "/")
+        # Resolve . and .. before the allowlist check, so a path such as
+        # "js/../package.json" cannot ride an allowed prefix into an internal
+        # file. normpath clamps ".." at the root, so the result stays inside
+        # the frontend directory.
+        normalized = posixpath.normpath("/" + candidate).lstrip("/")
         if normalized in ("", "."):
             allowed = True
         else:

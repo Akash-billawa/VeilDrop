@@ -175,6 +175,21 @@ class PasskeyCredentialRequest(BaseModel):
     credential: dict[str, Any]
 
 
+# Values the WebAuthn library recognizes. Anything else is dropped before it
+# is stored, and the list stays short so a client cannot grow the table.
+_ALLOWED_TRANSPORTS = frozenset({"usb", "nfc", "ble", "hybrid", "internal"})
+
+
+def _sanitize_transports(raw: object) -> list[str] | None:
+    if not isinstance(raw, list):
+        return None
+    out: list[str] = []
+    for item in raw[:8]:
+        if isinstance(item, str) and item in _ALLOWED_TRANSPORTS and item not in out:
+            out.append(item)
+    return out or None
+
+
 def _expected_origins(request: Request | None = None) -> list[str]:
     """Allowed WebAuthn origins, from configuration only.
 
@@ -391,13 +406,13 @@ async def passkey_register_verify(req: PasskeyCredentialRequest, request: Reques
         )
         raise fail
     ctype = getattr(verified.credential_type, "value", verified.credential_type)
-    transports = credential.get("transports") if isinstance(credential.get("transports"), list) else None
+    transports = _sanitize_transports(credential.get("transports"))
     await auth_svc.store_webauthn_credential(
         investigator_id,
         credential_id,
         bytes(verified.credential_public_key),
         str(ctype),
-        [str(t) for t in transports] if transports else None,
+        transports,
     )
     await _audit_safe(
         "passkey_registered", severity="info", investigator_id=investigator_id, details={"method": "passkey"}
@@ -530,9 +545,11 @@ async def get_case(case_id: str, session: SessionDep):
 
 
 @router.get("/cases/{case_id}/evidence/{evidence_id}")
+@rate_limit("evidence_download")
 async def download_evidence(
     case_id: str,
     evidence_id: str,
+    request: Request,
     session: SessionDep,
 ):
     perm = await case_svc.check_access(case_id, session["investigator_id"])
@@ -599,9 +616,11 @@ async def get_recipient_root_key():
 
 
 @router.post("/cases/{case_id}/messages")
+@rate_limit("investigator_message")
 async def send_message(
     session: SessionDep,
     case_id: str,
+    request: Request,
     ciphertext: str | None = Form(None),
     nonce: str | None = Form(None),
     tag: str | None = Form(None),
@@ -628,12 +647,13 @@ async def send_message(
             ct, n, t, ad = parsed["ciphertext"], parsed["nonce"], parsed["tag"], parsed["aad"]
             crypto_version = parsed["crypto_version"]
         else:
-            if not (ciphertext and nonce and tag):
-                raise ValueError("envelope or legacy cryptographic fields are required")
-            ct = bytes.fromhex(ciphertext)
-            n = bytes.fromhex(nonce)
-            t = bytes.fromhex(tag)
-            ad = bytes.fromhex(aad) if aad else b""
+            legacy = env_svc.parse_legacy_envelope(ciphertext, nonce, tag, aad)
+            ct, n, t, ad = (
+                legacy["ciphertext"],
+                legacy["nonce"],
+                legacy["tag"],
+                legacy["aad"],
+            )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"Invalid envelope: {e}") from None
 
@@ -657,9 +677,11 @@ async def send_message(
 
 
 @router.post("/cases/{case_id}/messages/{message_id}/consume")
+@rate_limit("burn_consume")
 async def consume_burn(
     case_id: str,
     message_id: str,
+    request: Request,
     session: SessionDep,
 ):
     perm = await case_svc.check_access(case_id, session["investigator_id"])
@@ -673,6 +695,14 @@ async def consume_burn(
         raise HTTPException(status_code=404, detail="Case not found")
     if case["status"] in ("closed", "expired"):
         raise HTTPException(status_code=410, detail=f"Case is {case['status']}")
+
+    try:
+        message_id = str(uuid_module.UUID(message_id))
+    except (ValueError, AttributeError):
+        raise HTTPException(
+            status_code=410,
+            detail="Message already consumed or not marked burn-on-read",
+        ) from None
 
     result = await msg_svc.consume_burn(message_id, case_id)
     if not result:

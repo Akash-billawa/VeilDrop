@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import logging
 import os
@@ -56,42 +57,52 @@ async def store(
     content_hash = hashlib.sha256(encrypted_data).hexdigest()
     object_key = f"{content_hash}.enc"
     case_dir = os.path.join(settings.upload_dir, case_id)
-    os.makedirs(case_dir, exist_ok=True)
     filepath = os.path.join(case_dir, object_key)
-
-    async with aiofiles.open(filepath, "wb") as f:
-        await f.write(encrypted_data)
+    file_existed = os.path.exists(filepath)
 
     encrypted_size = len(encrypted_data)
     stored_size = size_bucket(original_size)
+    created_file = False
 
-    async with pool.acquire() as conn, conn.transaction():
-        # Serialize the per-case file count so parallel uploads cannot exceed
-        # max_files_per_case.
-        await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", case_id)
-        count = await conn.fetchval(
-            "SELECT COUNT(*) FROM encrypted_evidence WHERE case_id = $1",
-            case_id,
-        )
-        if count >= settings.max_files_per_case:
-            raise ValueError(f"Case already has maximum of {settings.max_files_per_case} files")
-        row = require_row(
-            await conn.fetchrow(
-                """
-                INSERT INTO encrypted_evidence
-                    (case_id, object_key, crypto_metadata, original_size, encrypted_size, content_type)
-                VALUES ($1, $2, $3::JSONB, $4, $5, $6)
-                RETURNING evidence_id, created_at
-                """,
+    try:
+        async with pool.acquire() as conn, conn.transaction():
+            # Serialize the per-case file count so parallel uploads cannot exceed
+            # max_files_per_case.
+            await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", case_id)
+            count = await conn.fetchval(
+                "SELECT COUNT(*) FROM encrypted_evidence WHERE case_id = $1",
                 case_id,
-                object_key,
-                crypto_metadata,
-                stored_size,
-                encrypted_size,
-                BUCKET_CONTENT_TYPE,
-            ),
-            "insert evidence",
-        )
+            )
+            # Check the limit before touching the disk: an upload over the
+            # limit must not leave an orphan file behind.
+            if count >= settings.max_files_per_case:
+                raise ValueError(f"Case already has maximum of {settings.max_files_per_case} files")
+            row = require_row(
+                await conn.fetchrow(
+                    """
+                    INSERT INTO encrypted_evidence
+                        (case_id, object_key, crypto_metadata, original_size, encrypted_size, content_type)
+                    VALUES ($1, $2, $3::JSONB, $4, $5, $6)
+                    RETURNING evidence_id, created_at
+                    """,
+                    case_id,
+                    object_key,
+                    crypto_metadata,
+                    stored_size,
+                    encrypted_size,
+                    BUCKET_CONTENT_TYPE,
+                ),
+                "insert evidence",
+            )
+            os.makedirs(case_dir, exist_ok=True)
+            created_file = not file_existed
+            async with aiofiles.open(filepath, "wb") as f:
+                await f.write(encrypted_data)
+    except BaseException:
+        if created_file:
+            with contextlib.suppress(OSError):
+                os.remove(filepath)
+        raise
 
     return {
         "evidence_id": str(row["evidence_id"]),

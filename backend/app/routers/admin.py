@@ -1,16 +1,19 @@
 from __future__ import annotations
 
 import logging
+import uuid as uuid_module
 from typing import Annotated
 
+import asyncpg
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from ..services import auth as auth_svc
 from ..services import case as case_svc
 from ..services import envelope as env_svc
 from ..services.audit import record as audit
 from ..services.bootstrap import validate_admin_password
+from ..validation import is_storable_text
 from .investigator import require_role
 
 logger = logging.getLogger(__name__)
@@ -22,6 +25,22 @@ AdminDep = Annotated[dict, Depends(require_admin)]
 
 ROLES = ("investigator", "senior_investigator", "security_admin")
 PERMISSIONS = ("read", "write", "admin")  # matches case_assignments CHECK constraint
+MAX_WRAPPED_DEK_BYTES = 16_384
+MAX_PUBLIC_KEY_BYTES = 16_384
+MAX_ALGORITHM_LENGTH = 128
+
+
+def _require_storable(value: str, name: str) -> str:
+    if not is_storable_text(value):
+        raise ValueError(f"{name} contains invalid characters")
+    return value
+
+
+def _require_uuid(value: str) -> str:
+    try:
+        return str(uuid_module.UUID(value))
+    except (ValueError, AttributeError):
+        raise ValueError("identifier must be a UUID") from None
 
 
 # Request bodies, not query parameters: query strings land in access logs,
@@ -29,26 +48,68 @@ PERMISSIONS = ("read", "write", "admin")  # matches case_assignments CHECK const
 class CreateInvestigatorRequest(BaseModel):
     username: str = Field(min_length=1, max_length=128)
     password: str = Field(min_length=16, max_length=1024)
-    role: str = "investigator"
+    role: str = Field(default="investigator", max_length=32)
     display_name: str | None = Field(default=None, max_length=256)
+
+    @field_validator("username")
+    @classmethod
+    def _username_storable(cls, value: str) -> str:
+        return _require_storable(value, "username")
+
+    @field_validator("display_name")
+    @classmethod
+    def _display_name_storable(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _require_storable(value, "display_name")
 
 
 class AssignCaseRequest(BaseModel):
-    case_id: str
+    case_id: str = Field(min_length=1, max_length=64)
     investigator_id: str
-    permission: str = "read"
+    permission: str = Field(default="read", max_length=16)
+
+    @field_validator("case_id")
+    @classmethod
+    def _case_id_storable(cls, value: str) -> str:
+        return _require_storable(value, "case_id")
+
+    @field_validator("investigator_id")
+    @classmethod
+    def _investigator_id_uuid(cls, value: str) -> str:
+        return _require_uuid(value)
 
 
 class AssignEnvelopeRequest(BaseModel):
-    case_id: str
+    case_id: str = Field(min_length=1, max_length=64)
     investigator_id: str
-    wrapped_dek: str
-    algorithm: str = "hpke-dhkem-x25519-aes256gcm"
+    wrapped_dek: str = Field(min_length=1, max_length=MAX_WRAPPED_DEK_BYTES * 2)
+    algorithm: str = Field(default="hpke-dhkem-x25519-aes256gcm", min_length=1, max_length=MAX_ALGORITHM_LENGTH)
+
+    @field_validator("case_id")
+    @classmethod
+    def _case_id_storable(cls, value: str) -> str:
+        return _require_storable(value, "case_id")
+
+    @field_validator("investigator_id")
+    @classmethod
+    def _investigator_id_uuid(cls, value: str) -> str:
+        return _require_uuid(value)
+
+    @field_validator("algorithm")
+    @classmethod
+    def _algorithm_storable(cls, value: str) -> str:
+        return _require_storable(value, "algorithm")
 
 
 class RegisterKeyRequest(BaseModel):
-    public_key: str
-    algorithm: str
+    public_key: str = Field(min_length=1, max_length=MAX_PUBLIC_KEY_BYTES * 2)
+    algorithm: str = Field(min_length=1, max_length=MAX_ALGORITHM_LENGTH)
+
+    @field_validator("algorithm")
+    @classmethod
+    def _algorithm_storable(cls, value: str) -> str:
+        return _require_storable(value, "algorithm")
 
 
 @router.get("/cases")
@@ -123,8 +184,13 @@ async def assign_envelope(req: AssignEnvelopeRequest, session: AdminDep):
         wd = bytes.fromhex(req.wrapped_dek)
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid hex encoding") from None
+    if not wd or len(wd) > MAX_WRAPPED_DEK_BYTES:
+        raise HTTPException(status_code=400, detail="Invalid wrapped key length")
 
-    result = await env_svc.create_investigator_envelope(req.case_id, req.investigator_id, wd, req.algorithm)
+    try:
+        result = await env_svc.create_investigator_envelope(req.case_id, req.investigator_id, wd, req.algorithm)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
     await audit(
         "envelope_assigned",
         severity="info",
@@ -144,6 +210,10 @@ async def expire_case(case_id: str, session: AdminDep):
 
 @router.post("/investigators/{investigator_id}/revoke-sessions")
 async def revoke_sessions(investigator_id: str, session: AdminDep):
+    try:
+        investigator_id = _require_uuid(investigator_id)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
     await auth_svc.revoke_all_sessions(investigator_id)
     return {"status": "sessions_revoked"}
 
@@ -155,23 +225,34 @@ async def register_investigator_key(
     session: AdminDep,
 ):
     try:
+        investigator_id = _require_uuid(investigator_id)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
+    try:
         pk = bytes.fromhex(req.public_key)
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid hex") from None
+    if not pk or len(pk) > MAX_PUBLIC_KEY_BYTES:
+        raise HTTPException(status_code=400, detail="Invalid key length")
     from ..database import get_pool, require_row
 
     pool = await get_pool()
-    async with pool.acquire() as conn:
-        row = require_row(
-            await conn.fetchrow(
-                """
-                INSERT INTO investigator_keys (investigator_id, public_key, algorithm)
-                VALUES ($1, $2, $3) RETURNING key_id, created_at
-                """,
-                investigator_id,
-                pk,
-                req.algorithm,
-            ),
-            "insert investigator key",
-        )
+    try:
+        async with pool.acquire() as conn:
+            row = require_row(
+                await conn.fetchrow(
+                    """
+                    INSERT INTO investigator_keys (investigator_id, public_key, algorithm)
+                    VALUES ($1, $2, $3) RETURNING key_id, created_at
+                    """,
+                    investigator_id,
+                    pk,
+                    req.algorithm,
+                ),
+                "insert investigator key",
+            )
+    except asyncpg.ForeignKeyViolationError:
+        raise HTTPException(status_code=404, detail="Investigator not found") from None
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(status_code=409, detail="Key already registered") from None
     return {"key_id": str(row["key_id"]), "created_at": row["created_at"].isoformat()}
