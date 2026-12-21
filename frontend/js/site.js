@@ -484,7 +484,7 @@
           </div>
           <div class="trust-item" data-reveal data-delay="120">
             <span class="trust-icon">${icon("clock")}</span>
-            <span class="trust-text"><strong>You choose retention</strong><span>Cases expire when their timer ends.</span></span>
+            <span class="trust-text"><strong>You choose retention</strong><span>Cases stop being served when their timer ends.</span></span>
           </div>
         </div>
       </section>`;
@@ -567,8 +567,8 @@
           <div class="retention-copy" data-reveal>
             <span class="kicker">Time limits</span>
             <h2 id="landing-retention-title">Retention and burn-on-read</h2>
-            <p>You choose how long your case stays available: 24 hours, 7 days, 30 days, or 90 days under the organization policy. When retention ends, the case is marked expired, its envelopes are revoked, and its messages and files stop being served.</p>
-            <p>You can also mark the first message, or any reply, as burn-on-read. It becomes unreadable after the other side opens it once. The vault consumes it on the first read, so it cannot be opened a second time.</p>
+            <p>You choose how long your case stays available: 24 hours, 7 days, 30 days, or 90 days under the organization policy. When retention ends, the case is marked expired, its envelopes are revoked, and its messages and files stop being served. The encrypted data is not deleted automatically; it stays in storage.</p>
+            <p>You can also mark the first message, or any reply, as burn-on-read. It becomes unreadable after the other side opens it once. The vault consumes it on the first read and clears its encrypted payload, so it cannot be opened a second time.</p>
             <a class="text-link" href="#/faq">Read the retention FAQ ${icon("arrow")}</a>
           </div>
           <div class="card card-pad retention-visual" data-reveal data-delay="80" role="group" aria-label="Example retention choices and burn-on-read steps">
@@ -594,9 +594,9 @@
                 <span>Consumed on first read</span>
               </div>
               <div class="burn-step">
-                <span class="burn-node gone" aria-hidden="true"></span>
-                <strong>Gone</strong>
-                <span data-retention-gone>Gone after 30 days</span>
+                <span class="burn-node expired" aria-hidden="true"></span>
+                <strong>Expired</strong>
+                <span data-retention-gone>No longer served after 30 days</span>
               </div>
             </div>
             <p class="retention-visual-foot">${icon("flame")} Burn-on-read message · replies can burn too</p>
@@ -618,7 +618,7 @@
         r.tabIndex = on ? 0 : -1;
         r.classList.toggle("active", on);
       });
-      if (gone) gone.textContent = "Gone after " + radio.dataset.retention;
+      if (gone) gone.textContent = "No longer served after " + radio.dataset.retention;
     };
     radios.forEach((r, i) => {
       r.addEventListener("click", () => select(r));
@@ -659,7 +659,7 @@
               <dl class="audit-list">
                 <div><dt>Open source</dt><dd>Code and test vectors live in the repository.</dd></div>
                 <div><dt>Automated checks</dt><dd>Unit, end-to-end, and accessibility tests run in CI.</dd></div>
-                <div><dt>Independent audit</dt><dd>Not completed yet.</dd></div>
+                <div><dt>Independent audit</dt><dd>Not done. No part of VeilDrop has been independently audited yet.</dd></div>
               </dl>
             </aside>
           </div>
@@ -710,11 +710,11 @@
       },
       {
         q: "How long is my case kept?",
-        a: "You choose 24 hours, 7 days, 30 days, or 90 days under the organization policy. When retention ends, the case is marked expired, its envelopes are revoked, and its messages and files stop being served.",
+        a: "You choose 24 hours, 7 days, 30 days, or 90 days under the organization policy. When retention ends, the case is marked expired, its envelopes are revoked, and its messages and files stop being served. Encrypted data stays in storage; it is not deleted automatically.",
       },
       {
         q: "How does burn-on-read work?",
-        a: "You can mark a message as burn-on-read. The other side can open it once. After that first open, the vault marks it consumed and it can no longer be read by anyone. It cannot be recalled or restored.",
+        a: "You can mark a message as burn-on-read. The other side can open it once. After that first open, the vault marks it consumed and clears its encrypted payload, so it can no longer be read by anyone. The message record stays in the database. It cannot be recalled or restored.",
       },
       {
         q: "What can VeilDrop see?",
@@ -901,14 +901,14 @@
     const threats = [
       { icon: "shield", title: "Server compromise", text: "An attacker who obtains the vault's database and disks gets ciphertext, sizes, and timestamps — nothing readable." },
       { icon: "users", title: "Insider access", text: "Operators never hold decryption keys. Recovery secrets exist only on the reporter's device." },
-      { icon: "flame", title: "Retention after the fact", text: "Burn-on-read messages are removed from listings and consumed in one atomic operation. Expired cases stop being served." },
+      { icon: "flame", title: "Retention after the fact", text: "Burn-on-read messages are removed from listings and their encrypted payload is cleared in one atomic operation. Expired cases stop being served; their encrypted data remains in storage." },
     ];
     const hardening = [
       { icon: "activity", title: "Tamper-evident audit log", text: "Every security event is hashed and signed. Any change to the log is detectable." },
       { icon: "check", title: "Signed receipts", text: "Submissions return a hybrid-signed receipt (Ed25519 + ML-DSA-65) binding you to the exact ciphertext stored." },
       { icon: "file", title: "Content-addressed evidence", text: "Files are stored by SHA-256 hash, so tampering or corruption is detectable." },
       { icon: "lock", title: "Row-level access control", text: "Case records are scoped to assigned investigators. Unassigned access is denied at the database layer." },
-      { icon: "clock", title: "Auto-expiry sweep", text: "A scheduled job marks expired cases and revokes their envelopes, shrinking the attack surface over time." },
+      { icon: "clock", title: "Auto-expiry sweep", text: "A scheduled job marks expired cases and revokes their envelopes so expired cases cannot be opened." },
       { icon: "flame", title: "Atomic burn", text: "Burn-on-read consumes under a row lock — concurrent attempts result in exactly one success." },
     ];
     mount.innerHTML = raw(shellHTML(html`
@@ -1068,8 +1068,8 @@
       { cat: "security", q: "Can I verify my receipt?", a: "Yes. Every submission returns a receipt with a hybrid Ed25519 + ML-DSA-65 signature. The receipt binds the case ID, the ciphertext hash, and a timestamp. Verification recomputes the signed message and checks both signatures, so you can confirm the vault holds exactly what you submitted." },
       { cat: "security", q: "Who decrypts my evidence files?", a: "Only the holder of the case data key — you, and an investigator assigned to the case. Downloads fetch the sealed bytes and decrypt locally in the browser. The server never decrypts anything." },
       { cat: "security", q: "Is VeilDrop open source?", a: "Yes. The source code, test vectors, and automated tests are public in the repository under the MIT license. Anyone can read the protocol and check the claims. Code review is not the same as an independent security audit." },
-      { cat: "retention", q: "What is burn-on-read?", a: "A message marked burn-on-read is delivered at most once. When it is opened, the server atomically marks it consumed and removes it from listings. A second attempt returns an error. It is useful for one-time disclosures you do not want lingering." },
-      { cat: "retention", q: "What happens when my case expires?", a: "You choose the retention period when you submit. When it passes, a sweep marks the case expired, revokes its envelope, and the sealed materials stop being served. Shorter retention limits how long sensitive data exists." },
+      { cat: "retention", q: "What is burn-on-read?", a: "A message marked burn-on-read is delivered at most once. When it is opened, the server atomically marks it consumed and clears its encrypted payload, and removes it from listings. The message record stays in the database. A second attempt returns an error." },
+      { cat: "retention", q: "What happens when my case expires?", a: "You choose the retention period when you submit. When it passes, a sweep marks the case expired, revokes its envelope, and the sealed materials stop being served. The encrypted rows and files still remain in storage; they are not deleted automatically." },
     ];
     mount.innerHTML = raw(shellHTML(html`
       <div class="public-page faq-page">

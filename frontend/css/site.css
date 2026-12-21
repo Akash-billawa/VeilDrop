@@ -336,7 +336,7 @@
   border-radius: var(--r-full); border: 2px solid var(--border-strong); background: var(--surface-2);
 }
 .burn-node.active { border-color: var(--accent); background: var(--accent); }
-.burn-node.gone { border-color: var(--text-muted); background: var(--surface-2); }
+.burn-node.expired { border-color: var(--text-muted); background: var(--surface-2); }
 .burn-step strong { font-size: var(--fs-sm); color: var(--text); overflow-wrap: anywhere; }
 .burn-step > span:last-child { font-size: var(--fs-xs); color: var(--text-muted); line-height: var(--lh-snug); overflow-wrap: anywhere; }
 .retention-visual-foot { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--text-muted); }

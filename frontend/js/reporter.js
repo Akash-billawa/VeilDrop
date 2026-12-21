@@ -1103,7 +1103,7 @@ window.VeilReporter = (() => {
             <section class="empty" role="alert">
               <div class="empty-icon">${icon("alert")}</div>
               <h2>${e.status === 410 ? "This case has expired" : "Case not found"}</h2>
-              <p>${e.status === 410 ? "Retention has ended and the case was purged from the vault." : "No case matches that ID on the vault."}</p>
+              <p>${e.status === 410 ? "Retention has ended. This case has expired and can no longer be opened." : "No case matches that ID on the vault."}</p>
               <a class="btn btn-primary" href="#/access">Try another case</a>
             </section>`;
           return;
@@ -1410,7 +1410,7 @@ window.VeilReporter = (() => {
         if (burn) {
           U.openDialog(raw(html`
             <div class="dialog-header"><h2>Sent as burn-on-read</h2><button class="btn-icon" data-dlg-close aria-label="Close">${icon("x")}</button></div>
-            <div class="dialog-body"><p>Your message is sealed and will burn after a single read. It can no longer be recalled.</p></div>
+            <div class="dialog-body"><p>Your message is sealed. After one read the vault clears its encrypted payload and it cannot be recalled.</p></div>
             <div class="dialog-footer"><button class="btn btn-primary" data-dlg-close>Done</button></div>`));
         }
         U.toast(burn ? "Sent as burn-on-read." : "Message sent.", "success");
@@ -1596,7 +1596,7 @@ window.VeilReporter = (() => {
       title: "Evidence sealed",
       detail: `${contentTypeLabel(e.content_type)} · ${fmtSize(e.original_size)}`,
     }));
-    if (data.expires_at) events.push({ at: data.expires_at, title: "Retention ends", detail: "Sealed materials are purged from the vault." });
+    if (data.expires_at) events.push({ at: data.expires_at, title: "Retention ends", detail: "Case expires and stops being served. Encrypted data stays in storage." });
     events.sort((a, b) => new Date(a.at) - new Date(b.at));
 
     panel.innerHTML = html`

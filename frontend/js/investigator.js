@@ -1233,7 +1233,7 @@ window.VeilInvestigator = (() => {
             if (burn) {
               U.openDialog(`
                 <div class="dialog-header"><h2>Sent as burn-on-read</h2><button class="btn-icon" data-dlg-close aria-label="Close">${U.icon("x")}</button></div>
-                <div class="dialog-body"><p>Your message is sealed and will burn after a single read. It can no longer be recalled.</p></div>
+                <div class="dialog-body"><p>Your message is sealed. After one read the vault clears its encrypted payload and it cannot be recalled.</p></div>
                 <div class="dialog-footer"><button class="btn btn-primary" data-dlg-close>Done</button></div>`);
             }
             U.toast(burn ? "Sent as burn-on-read." : "Message sent.", "success");
