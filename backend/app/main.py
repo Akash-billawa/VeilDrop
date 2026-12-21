@@ -7,6 +7,7 @@ import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import asyncpg
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -132,6 +133,20 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
     """
     detail = [{"type": err.get("type"), "loc": list(err.get("loc", ())), "msg": err.get("msg")} for err in exc.errors()]
     return JSONResponse(status_code=422, content={"detail": detail})
+
+
+async def invalid_database_input_handler(request: Request, exc: Exception):
+    """Turn database text-input errors into a 400 instead of a 500.
+
+    Normal validation rejects NUL bytes and lone surrogates. This handler is
+    the safety net for any text field that still reaches PostgreSQL.
+    """
+    logger.warning("Rejected invalid database input: %s", type(exc).__name__)
+    return JSONResponse(status_code=400, content={"detail": "Invalid input"})
+
+
+app.add_exception_handler(asyncpg.exceptions.CharacterNotInRepertoireError, invalid_database_input_handler)
+app.add_exception_handler(asyncpg.exceptions.DataError, invalid_database_input_handler)
 
 
 @app.exception_handler(Exception)

@@ -8,6 +8,7 @@ import aiofiles
 
 from ..config import get_settings
 from ..database import get_pool, require_row
+from ..validation import json_is_storable
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +46,8 @@ async def store(
 
     if not isinstance(crypto_metadata, dict):
         raise ValueError("crypto_metadata must be a JSON object")
+    if not json_is_storable(crypto_metadata):
+        raise ValueError("crypto_metadata contains invalid text")
     if len(encrypted_data) > settings.max_upload_size:
         raise ValueError(f"Evidence exceeds maximum size of {settings.max_upload_size} bytes")
     if original_size < 0 or original_size > settings.max_upload_size:

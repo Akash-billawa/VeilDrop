@@ -5,6 +5,7 @@ import time
 import uuid
 
 from fastapi import Request, Response
+from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from ..database import clear_db_context
@@ -77,6 +78,15 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
 class CorrelationMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
+        raw_path = request.scope.get("raw_path") or b""
+        raw_query = request.scope.get("query_string") or b""
+        if (
+            "\x00" in request.url.path
+            or "\x00" in request.url.query
+            or b"%00" in raw_path.lower()
+            or b"%00" in raw_query.lower()
+        ):
+            return JSONResponse(status_code=400, content={"detail": "Invalid request"})
         clear_db_context()
         correlation_id = request.headers.get("X-Correlation-ID", str(uuid.uuid4()))
         request.state.correlation_id = correlation_id

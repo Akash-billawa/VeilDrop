@@ -7,7 +7,7 @@ from typing import Annotated, Any
 
 import webauthn
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from webauthn.helpers import base64url_to_bytes, generate_challenge, options_to_json
 from webauthn.helpers.structs import (
     AuthenticatorSelectionCriteria,
@@ -27,6 +27,7 @@ from ..services import envelope as env_svc
 from ..services import evidence as ev_svc
 from ..services import message as msg_svc
 from ..services import recipient_keys as rk_svc
+from ..validation import is_storable_text
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/investigator", tags=["investigator"])
@@ -67,6 +68,15 @@ class LoginRequest(BaseModel):
     # audit log or make Argon2 hash an arbitrarily large password.
     username: str = Field(max_length=128)
     password: str = Field(max_length=1024)
+
+    @field_validator("username", "password")
+    @classmethod
+    def _storable_text(cls, value: str) -> str:
+        # NUL and lone surrogates fail in the UTF8 database query and in the
+        # password hasher. Reject them as a normal validation error.
+        if not is_storable_text(value):
+            raise ValueError("invalid characters")
+        return value
 
 
 async def _audit_safe(event_type: str, **kw) -> None:
@@ -552,10 +562,10 @@ async def download_evidence(
 
 
 class RegisterRecipientKeyRequest(BaseModel):
-    mlkem_public_key: str
-    mldsa_public_key: str
-    x25519_public_key: str
-    wrapped_private_key: str
+    mlkem_public_key: str = Field(max_length=4096)
+    mldsa_public_key: str = Field(max_length=8192)
+    x25519_public_key: str = Field(max_length=256)
+    wrapped_private_key: str = Field(max_length=8192)
 
 
 @router.post("/keys/recipient")

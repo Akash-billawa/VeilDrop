@@ -114,6 +114,8 @@ async def register_recipient_key(
     validate_key_material(mlkem_pub, mldsa_pub, x25519_pub)
     if not wrapped_private_key:
         raise ValueError("wrapped private key blob is required")
+    if len(wrapped_private_key) > 4096:
+        raise ValueError("wrapped private key blob is too large")
     signature = sign_recipient_key(investigator_id, mlkem_pub, mldsa_pub, x25519_pub)
     if len(signature) != MLDSA65_SIG_SIZE:
         raise ValueError("unexpected root signature size")
