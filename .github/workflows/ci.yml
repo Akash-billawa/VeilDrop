@@ -88,6 +88,9 @@ jobs:
       - name: End-to-end reporter flow (real browser)
         run: python frontend/tests/e2e-report.py --url http://127.0.0.1:8000
 
+      - name: Landing layout contract (real browser)
+        run: python frontend/tests/layout-test.py --url http://127.0.0.1:8000
+
   replication:
     name: DB replication (streaming standby)
     runs-on: ubuntu-24.04
