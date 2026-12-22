@@ -13,7 +13,6 @@ client goes back to trusting the response.
 
 from __future__ import annotations
 
-import json
 import pathlib
 import re
 
