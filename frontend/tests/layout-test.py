@@ -458,6 +458,84 @@ def run_case_layout(browser, url: str, theme: str, width: int, failures: list[st
 
 
 
+STAGE3C_MEASURE_JS = r"""
+(width) => {
+  const TOL = 1.01;
+  const issues = [];
+  const rect = (el) => el.getBoundingClientRect();
+  const sw = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth);
+  if (sw > window.innerWidth + 1) issues.push(`horizontal overflow: scrollWidth=${sw} innerWidth=${window.innerWidth}`);
+  const skipTags = new Set(["SVG", "PATH", "CIRCLE", "LINE", "POLYLINE", "RECT", "IMG", "SCRIPT", "STYLE"]);
+  for (const el of document.querySelectorAll(".reporter-site *")) {
+    if (skipTags.has(el.tagName)) continue;
+    const style = getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden") continue;
+    if (el.closest("[hidden]") || el.closest(".hidden") || el.closest(".sr-only")) continue;
+    if (el.clientWidth === 0) continue;
+    const r = rect(el);
+    if (r.width && (r.left < -TOL || r.right > window.innerWidth + TOL)) {
+      const cls = typeof el.className === "string" ? el.className.split(" ")[0] : "";
+      issues.push(`outside viewport: <${el.tagName.toLowerCase()}${cls ? "." + cls : ""}> ${r.left.toFixed(1)}..${r.right.toFixed(1)}`);
+    }
+    if (el.textContent && el.textContent.trim()) {
+      const clips = style.overflowX !== "visible" || style.whiteSpace === "nowrap" || style.textOverflow === "ellipsis";
+      if (clips && el.scrollWidth > el.clientWidth + 1) {
+        const cls = typeof el.className === "string" ? el.className.split(" ")[0] : "";
+        issues.push(`clipped text: <${el.tagName.toLowerCase()}${cls ? "." + cls : ""}> scrollWidth=${el.scrollWidth} clientWidth=${el.clientWidth} text="${el.textContent.trim().slice(0, 40)}"`);
+      }
+    }
+  }
+  for (const el of document.querySelectorAll(".reporter-site main input, .reporter-site main textarea, .reporter-site main button, .reporter-site main a.btn")) {
+    const style = getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden") continue;
+    if (el.closest("[hidden]") || el.closest(".hidden")) continue;
+    const r = rect(el);
+    if (!r.width || !r.height) continue;
+    if (r.height < 43.5) issues.push(`touch target too short: <${el.tagName.toLowerCase()}> h=${r.height.toFixed(1)} text="${(el.textContent || "").trim().slice(0, 20)}"`);
+    if (r.left < -TOL || r.right > window.innerWidth + TOL) issues.push(`control out of viewport: <${el.tagName.toLowerCase()}> ${r.left.toFixed(1)}..${r.right.toFixed(1)}`);
+  }
+  const card = document.querySelector(".access-flow .flow-card");
+  if (card) {
+    const r = rect(card);
+    if (r.left < -TOL || r.right > window.innerWidth + TOL) issues.push("access card out of viewport");
+  }
+  return issues;
+}
+"""
+
+
+def run_stage3c_layout(browser, url: str, theme: str, width: int, failures: list[str]) -> None:
+    context = browser.new_context(
+        viewport={"width": width, "height": HEIGHT},
+        reduced_motion="reduce",
+        color_scheme=theme,
+    )
+    context.add_init_script(f"try{{localStorage.setItem('veildrop-theme','{theme}')}}catch(e){{}}")
+    page = context.new_page()
+    errors: list[str] = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    try:
+        page.goto(f"{url}/#/access", wait_until="networkidle")
+        page.evaluate("document.fonts.ready")
+        page.wait_for_timeout(150)
+        if page.get_attribute("html", "data-theme") != theme:
+            errors.append(f"theme is {page.get_attribute('html', 'data-theme')}, expected {theme}")
+        record_layout(failures, f"access {width}px {theme}", page.evaluate(STAGE3C_MEASURE_JS, width))
+        page.click("#access-form button[type='submit']")
+        page.wait_for_timeout(100)
+        record_layout(failures, f"access {width}px {theme} errors", page.evaluate(STAGE3C_MEASURE_JS, width))
+        page.goto(f"{url}/#/case", wait_until="networkidle")
+        page.evaluate("document.fonts.ready")
+        page.wait_for_timeout(150)
+        record_layout(failures, f"locked case {width}px {theme}", page.evaluate(STAGE3C_MEASURE_JS, width))
+        if errors:
+            record_layout(failures, f"stage 3c {width}px {theme} page errors", errors)
+    except Exception as exc:
+        record_layout(failures, f"stage 3c {width}px {theme}", [f"run aborted: {exc}"])
+    finally:
+        context.close()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", default="http://127.0.0.1:8000")
@@ -504,6 +582,8 @@ def main() -> int:
                 for width in WIDTHS:
                     run_submit_layout(browser, args.url, theme, width, failures)
                 run_case_layout(browser, args.url, theme, 320, failures)
+                for width in [320] + WIDTHS:
+                    run_stage3c_layout(browser, args.url, theme, width, failures)
             browser.close()
     finally:
         if proc is not None and not args.keep_server:
@@ -518,9 +598,9 @@ def main() -> int:
         print("\n".join(failures))
         return 1
     print(
-        "\nLAYOUT TEST PASSED: landing, submit flow and case-created at "
+        "\nLAYOUT TEST PASSED: landing, submit flow, case-created, access and locked case at "
         + ", ".join(str(w) for w in WIDTHS)
-        + " wide, plus the case code at 320, in light and dark themes"
+        + " wide, plus access/locked case/case code at 320, in light and dark themes"
     )
     return 0
 

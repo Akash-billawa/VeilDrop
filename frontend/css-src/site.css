@@ -698,6 +698,7 @@
 .reporter-site .flow-card { padding: var(--sp-8); }
 .reporter-site .flow-card form { display: flex; flex-direction: column; gap: var(--sp-4); }
 .reporter-site .flow-card .divider { margin: var(--sp-6) 0; }
+.reporter-site .flow-card .field-error { margin-top: calc(-1 * var(--sp-2)); }
 .access-flow .alert-top { margin-top: var(--sp-5); }
 
 /* ---- Reporter case workspace ---- */
@@ -714,15 +715,22 @@
 }
 .case-side { display: flex; flex-direction: column; gap: var(--sp-5); }
 .workspace-wrap .tab-panel { padding: var(--sp-6) 0 var(--sp-10); }
+.reporter-site .tabs[hidden] { display: none; }
+.reporter-site .tab-count[hidden] { display: none; }
 .reporter-site .empty h2 { font-size: var(--fs-lg); }
 .case-panel-title { font-size: var(--fs-lg); }
 .reporter-site .kv-value { overflow-wrap: anywhere; }
+.reporter-site .kv-value .btn-icon.sm { width: var(--btn-height); height: var(--btn-height); }
 .reporter-site .msg-bubble { overflow-wrap: anywhere; }
+.reporter-site .case-meta .badge { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.reporter-site .file-name { white-space: normal; overflow-wrap: anywhere; }
+.reporter-site .file-row > .file-actions { flex: none; }
 .reporter-site .composer { border-color: var(--border); }
 .reporter-site .composer:focus-within {
   border-color: var(--accent); box-shadow: var(--focus-ring);
 }
 .reporter-site .composer textarea::placeholder { color: var(--text-muted); }
+.reporter-site .composer-toolbar .row-tight { margin-left: auto; }
 .reporter-site .evidence-grid { align-items: start; }
 
 /* ---- Stage 3c responsive ---- */
@@ -756,6 +764,15 @@
 }
 @media (max-width: 560px) {
   .reporter-site .retention-options { grid-template-columns: 1fr; }
+  .reporter-site .flow-nav .container { padding-inline: var(--sp-4); gap: var(--sp-2); }
+  .reporter-site .flow-nav .brand-name { display: none; }
+  .reporter-site .flow-nav .nav-actions { gap: var(--sp-1); }
+  .reporter-site .file-row { grid-template-columns: 40px minmax(0, 1fr); }
+  .reporter-site .file-row > .file-icon { grid-column: 1; grid-row: 1 / span 2; }
+  .reporter-site .file-row > .file-meta { grid-column: 2; grid-row: 1; }
+  .reporter-site .file-row > .file-actions { grid-column: 2; grid-row: 2; justify-self: start; }
+  .reporter-site .sealed-card { flex-wrap: wrap; }
+  .reporter-site .sealed-card > .btn { width: 100%; }
   .reporter-site .flow-card { padding: var(--sp-5); }
   .case-top h1 { font-size: var(--fs-2xl); }
   .reporter-site .rec-actions, .reporter-site .rec-confirm { padding-inline: var(--sp-5); }
