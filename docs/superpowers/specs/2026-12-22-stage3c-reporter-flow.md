@@ -2,7 +2,7 @@
 
 **Project:** VeilDrop — Post-Quantum Zero-Knowledge Anonymous Reporting & Secure Evidence Exchange Platform  
 **Date:** 2026-12-22  
-**Status:** Approved for implementation  
+**Status:** Implemented  
 **Depends on:** Stage 3a landing redesign, Stage 3b submit flow redesign
 
 ---
@@ -242,7 +242,20 @@ Generated assets are rebuilt with `node scripts/build-frontend.cjs` and checked 
 - No page errors; no console errors from application code.
 - No inline styles or `<style>` blocks; tokens only; CSP unchanged.
 
-## 11. Non-Goals
+## 11. Implementation Status
+
+Completed checks on 2026-12-22:
+
+- Front-end build and SRI check passed.
+- Stage 3c browser verification passed for validation, unlock, wrong-code refusal, storage privacy, messaging, burn-on-read, tabs and keyboard support, evidence download, timeline, details, 404 recovery, and leave-case flow.
+- Axe reported zero violations at 390px and 1440px in light and dark themes for Access, locked workspace, and all four workspace tabs.
+- Layout passed at 320, 390, 768, 1024, 1440, and 1920 wide in both themes, including access errors and locked workspace.
+- Lighthouse on Access and locked workspace scored 97–100 for performance, accessibility, best practices, and SEO on mobile and desktop.
+- Existing reporter/investigator end-to-end flow passed 22 of 22 checks.
+- Static WCAG audit: 0 failures; dynamic WCAG audit: 0 failures.
+- Backend tests: 301 passed, 5 skipped.
+
+## 12. Non-Goals
 
 - No redesign of the submit wizard, landing page, or investigator app.
 - No backend copy changes.
