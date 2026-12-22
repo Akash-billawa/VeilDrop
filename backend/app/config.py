@@ -92,6 +92,12 @@ class Settings:
     # Render"). Empty keeps the copy generic ("the hosting provider for this
     # site"), so a self-hosted instance never names providers it does not use.
     hosting_providers: str = field(default_factory=lambda: os.getenv("VEILDROP_HOSTING_PROVIDERS", "").strip())
+    # Neutral page opened by the reporter flow's Quick exit button. The button
+    # replaces the current history entry with this URL; it does not erase the
+    # browser history that led here, and the UI says so.
+    quick_exit_url: str = field(
+        default_factory=lambda: os.getenv("VEILDROP_QUICK_EXIT_URL", "https://www.wikipedia.org/").strip()
+    )
 
     # Interactive API docs are developer tools. Off unless asked for.
     docs_enabled: bool = field(default_factory=lambda: os.getenv("VEILDROP_DOCS_ENABLED", "0") == "1")

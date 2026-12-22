@@ -45,11 +45,17 @@ class TestRuntimeConfig:
         assert set(body) == {
             "contact_email",
             "hosting_providers",
+            "quick_exit_url",
+            "max_files_per_case",
+            "max_upload_size",
             "crypto_version",
             "crypto_suite",
             "version",
             "case_code_salt",
         }
+        assert body["quick_exit_url"].startswith("http")
+        assert body["max_files_per_case"] >= 1
+        assert body["max_upload_size"] >= 1
         # The suite is published so clients can see the post-quantum algorithms.
         assert body["crypto_version"] == 2
         assert body["crypto_suite"]["signing"] == "Ed25519+ML-DSA-65"
