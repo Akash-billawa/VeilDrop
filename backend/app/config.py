@@ -63,6 +63,13 @@ class Settings:
     # Set VEILDROP_ORG_ROOT_KEY_PATH to a file outside the web root in
     # production; when unset a key is generated next to the receipt key.
     org_root_key_path: str = field(default_factory=lambda: os.getenv("VEILDROP_ORG_ROOT_KEY_PATH", ""))
+    # Public half of the org root, hex. When set, the server refuses to sign
+    # recipient keys with any other root: a server that generated its own root
+    # would be signing keys the browser does not trust (the client pins this
+    # same value in trust-anchor.js). Leave empty only for local development.
+    org_root_public_key: str = field(
+        default_factory=lambda: os.getenv("VEILDROP_ORG_ROOT_PUBLIC_KEY", "").strip().lower()
+    )
 
     upload_dir: str = field(default_factory=lambda: os.getenv("VEILDROP_UPLOAD_DIR", "data/uploads"))
 
@@ -83,6 +90,16 @@ class Settings:
     # Public site contact address, rendered by the SPA from GET /api/v1/config.
     # Empty means the site shows no address and no mailto links.
     contact_email: str = field(default_factory=lambda: os.getenv("VEILDROP_CONTACT_EMAIL", ""))
+    # Hosting providers named in public privacy copy (example: "Cloudflare and
+    # Render"). Empty keeps the copy generic ("the hosting provider for this
+    # site"), so a self-hosted instance never names providers it does not use.
+    hosting_providers: str = field(default_factory=lambda: os.getenv("VEILDROP_HOSTING_PROVIDERS", "").strip())
+    # Neutral page opened by the reporter flow's Quick exit button. The button
+    # replaces the current history entry with this URL; it does not erase the
+    # browser history that led here, and the UI says so.
+    quick_exit_url: str = field(
+        default_factory=lambda: os.getenv("VEILDROP_QUICK_EXIT_URL", "https://www.wikipedia.org/").strip()
+    )
 
     # Interactive API docs are developer tools. Off unless asked for.
     docs_enabled: bool = field(default_factory=lambda: os.getenv("VEILDROP_DOCS_ENABLED", "0") == "1")

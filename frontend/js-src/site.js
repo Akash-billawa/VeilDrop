@@ -24,6 +24,14 @@
     return (cfg && typeof cfg.contactEmail === "string") ? cfg.contactEmail.trim() : "";
   }
 
+  /* Hosting provider names are deployment data, not source code. The landing
+     page never names a provider the deployment does not use. */
+  function hostingPhrase() {
+    const cfg = global.VeilConfig;
+    const providers = (cfg && typeof cfg.hostingProviders === "string") ? cfg.hostingProviders.trim() : "";
+    return providers ? `The hosting provider (${providers})` : "The hosting provider for this site";
+  }
+
   function contactButton(subject) {
     const email = contactEmail();
     if (!email) {
@@ -58,7 +66,7 @@
         <header class="site-nav" role="banner">
           <div class="container nav-inner">
             <a class="brand" href="#/" aria-label="VeilDrop home">
-              <img class="brand-logo" src="img/logo.png" alt="VeilDrop logo" width="44" height="44" />
+              <img class="brand-logo" src="img/logo.png" alt="VeilDrop logo" width="32" height="32" />
               <span class="brand-name">VeilDrop</span>
             </a>
             ${navHTML(active, opts.landing === true)}
@@ -70,7 +78,7 @@
             </nav>
           </div>
         </header>
-        <main class="site-main" id="site-main">${raw(contentHTML)}</main>
+        <main class="site-main" id="main" tabindex="-1">${raw(contentHTML)}</main>
         ${opts.minimalFooter ? footerMinimalHTML() : footerHTML()}
       </div>`;
   }
@@ -83,7 +91,7 @@
           <div class="footer-grid">
             <div class="footer-col footer-brand">
               <a class="brand" href="#/" aria-label="VeilDrop home">
-                <img class="brand-logo" src="img/logo.png" alt="VeilDrop logo" width="44" height="44" />
+                <img class="brand-logo" src="img/logo.png" alt="VeilDrop logo" width="32" height="32" />
                 <span class="brand-name">VeilDrop</span>
               </a>
               <p class="footer-blurb">Client-side encrypted reporting and secure evidence exchange. Your materials are sealed before they ever leave your device.</p>
@@ -395,7 +403,7 @@
         <div class="container">
           <div class="cta card card-pad" data-reveal>
             <h2>Ready when you are.</h2>
-            <p>Everything happens in your browser. No sign-up. No trail back to you.</p>
+            <p>Everything happens in your browser. No sign-up. No account required.</p>
             <div class="cta-actions">
               <a class="btn btn-primary btn-lg" href="#/submit">Submit a confidential report</a>
               <a class="btn btn-secondary btn-lg" href="#/access">Access existing case</a>
@@ -423,14 +431,14 @@
       <section class="hero landing-hero" aria-labelledby="landing-hero-title">
         <div class="container hero-inner landing-hero-inner">
           <div class="hero-copy">
-            <span class="badge badge-accent" data-reveal><span class="dot"></span> Anonymous · Client-encrypted</span>
-            <h1 id="landing-hero-title" data-reveal>Report what matters. Protect what you share.</h1>
-            <p class="hero-sub" data-reveal>Share sensitive information and evidence through a channel encrypted in your browser. No reporter account. No identity trail.</p>
+            <span class="badge badge-accent" data-reveal><span class="dot"></span> No account · Client-encrypted</span>
+            <h1 id="landing-hero-title" data-reveal><span class="hero-line">Report what matters.</span> <span class="hero-line">Protect what you share.</span></h1>
+            <p class="hero-sub" data-reveal>Share sensitive information and evidence through a channel encrypted in your browser. No reporter account required.</p>
             <div class="hero-actions" data-reveal>
               <a class="btn btn-primary btn-lg" href="#/submit">Submit a confidential report</a>
               <a class="btn btn-secondary btn-lg" href="#/access">Access existing case</a>
             </div>
-            <p class="hero-reassure" data-reveal>${icon("lock")}<span>No account, email, or phone number. Your report is sealed on your device before upload.</span></p>
+            <p class="hero-reassure" data-reveal>${icon("lock")}<span>No account, email or phone number. Sealed on your device before upload.</span></p>
           </div>
           <div class="hero-art" data-reveal data-delay="120" aria-hidden="true">
             <div class="envelope-card sample-envelope">
@@ -463,7 +471,7 @@
                   <span class="badge badge-warning"><span class="dot"></span> Waiting</span>
                 </div>
               </div>
-              <div class="envelope-foot">${icon("shield")} Only your case code opens this case</div>
+              <div class="envelope-foot">${icon("shield")} Your case code is the only way back in.</div>
             </div>
           </div>
         </div>
@@ -479,12 +487,12 @@
             <span class="trust-text"><strong>Encrypted in your browser</strong><span>Report, messages, and files are sealed before upload.</span></span>
           </div>
           <div class="trust-item" data-reveal data-delay="60">
-            <span class="trust-icon">${icon("fingerprint")}</span>
+            <span class="trust-icon">${icon("userX")}</span>
             <span class="trust-text"><strong>No reporter account</strong><span>No name, email, or password to leak.</span></span>
           </div>
           <div class="trust-item" data-reveal data-delay="120">
             <span class="trust-icon">${icon("clock")}</span>
-            <span class="trust-text"><strong>You choose retention</strong><span>Cases expire when their timer ends.</span></span>
+            <span class="trust-text"><strong>You choose retention</strong><span>Cases stop being served when their timer ends.</span></span>
           </div>
         </div>
       </section>`;
@@ -494,7 +502,7 @@
     const steps = [
       { n: "01", icon: "edit", title: "Write your report", text: "Add what happened and attach any files. Nothing leaves this device yet." },
       { n: "02", icon: "lock", title: "Seal it on your device", text: "Your report and files are encrypted in your browser. The vault stores only ciphertext." },
-      { n: "03", icon: "key", title: "Save your case ID and case code", text: "You get a case ID and a 7-part case code. Keep both safe — they are the only way back." },
+      { n: "03", icon: "key", title: "Save your case code", text: "You get a case ID and a 7-part case code. Keep both safe — they are the only way back." },
       { n: "04", icon: "clock", title: "Return when you choose", text: "Answer questions, send messages, or read replies until the retention date you picked." },
     ];
     return html`
@@ -522,7 +530,7 @@
         <div class="container">
           ${landingHead("Plain limits", "What VeilDrop can and cannot protect", "Encryption has clear edges. Here is the honest version.", "landing-limits-title")}
           <div class="limits-grid">
-            <article class="card card-pad limits-card" data-reveal>
+            <article class="card card-pad limits-card limits-card-see" data-reveal>
               <div class="limits-head">
                 <span class="limits-icon limits-see">${icon("eye")}</span>
                 <h3>VeilDrop can see</h3>
@@ -530,27 +538,27 @@
               <ul class="limits-list">
                 <li>Ciphertext for your report, messages, and files.</li>
                 <li>File sizes and types, timestamps, retention dates, and the case ID.</li>
-                <li>Connection metadata such as your IP address and request timing, which the hosting provider can observe.</li>
+                <li>Your IP address and request timing. ${hostingPhrase()} can see them; VeilDrop's request logs keep the route, status and duration, not your IP.</li>
               </ul>
             </article>
-            <article class="card card-pad limits-card" data-reveal data-delay="70">
+            <article class="card card-pad limits-card limits-card-cannot" data-reveal data-delay="70">
               <div class="limits-head">
                 <span class="limits-icon limits-cannot">${icon("eyeOff")}</span>
                 <h3>VeilDrop cannot see</h3>
               </div>
               <ul class="limits-list">
                 <li>The text of your report, messages, or evidence files.</li>
-                <li>Your name or identity. There is no reporter account to look up.</li>
+                <li>Your name. VeilDrop never asks for one, and there is no reporter account.</li>
                 <li>Your case code. It stays in your browser and is never uploaded.</li>
               </ul>
             </article>
-            <article class="card card-pad limits-card" data-reveal data-delay="140">
+            <article class="card card-pad limits-card limits-card-protect" data-reveal data-delay="140">
               <div class="limits-head">
                 <span class="limits-icon limits-protect">${icon("alert")}</span>
                 <h3>VeilDrop cannot protect</h3>
               </div>
               <ul class="limits-list">
-                <li>Network-level identity. Your IP address and timing are visible unless you use Tor or a trusted VPN.</li>
+                <li>Network-level identity. Use Tor Browser if you need to hide your connection. A VPN only moves trust to its provider.</li>
                 <li>A compromised device, browser extension, or malware that can read your screen or keystrokes.</li>
                 <li>Someone watching your screen, or a recipient who shares what you sent them.</li>
               </ul>
@@ -567,8 +575,8 @@
           <div class="retention-copy" data-reveal>
             <span class="kicker">Time limits</span>
             <h2 id="landing-retention-title">Retention and burn-on-read</h2>
-            <p>You choose how long your case stays available: 24 hours, 7 days, 30 days, or 90 days under the organization policy. When retention ends, the case, its messages, and its files are purged from the vault.</p>
-            <p>You can also mark the first message, or any reply, as burn-on-read. It becomes unreadable after the other side opens it once. The vault consumes it on the first read, so it cannot be opened a second time.</p>
+            <p>You choose how long your case stays available: 24 hours, 7 days, 30 days, or 90 days under the organization policy. When retention ends, the case is marked expired, its envelopes are revoked, and its messages and files stop being served. The encrypted data is not deleted automatically; it stays in storage.</p>
+            <p>You can also mark the first message, or any reply, as burn-on-read. It becomes unreadable after the other side opens it once. The vault consumes it on the first read and clears its encrypted payload, so it cannot be opened a second time.</p>
             <a class="text-link" href="#/faq">Read the retention FAQ ${icon("arrow")}</a>
           </div>
           <div class="card card-pad retention-visual" data-reveal data-delay="80" role="group" aria-label="Example retention choices and burn-on-read steps">
@@ -576,35 +584,65 @@
               <span class="retention-visual-title">Retention choices</span>
               <span class="badge badge-outline">Example</span>
             </div>
-            <div class="retention-chips">
-              <span class="retention-chip">24 hours</span>
-              <span class="retention-chip">7 days</span>
-              <span class="retention-chip active">30 days</span>
-              <span class="retention-chip">90 days</span>
+            <div class="retention-chips" role="radiogroup" aria-label="Example retention period" data-retention-group>
+              <button type="button" class="retention-chip" role="radio" aria-checked="false" tabindex="-1" data-retention="24 hours">24 hours</button>
+              <button type="button" class="retention-chip" role="radio" aria-checked="false" tabindex="-1" data-retention="7 days">7 days</button>
+              <button type="button" class="retention-chip active" role="radio" aria-checked="true" tabindex="0" data-retention="30 days">30 days</button>
+              <button type="button" class="retention-chip" role="radio" aria-checked="false" tabindex="-1" data-retention="90 days">90 days</button>
             </div>
             <div class="burn-flow">
               <div class="burn-step">
-                <span class="burn-dot"></span>
+                <span class="burn-node" aria-hidden="true"></span>
                 <strong>Sealed</strong>
                 <span>Stored as ciphertext</span>
               </div>
-              <span class="burn-arrow" aria-hidden="true">→</span>
               <div class="burn-step">
-                <span class="burn-dot active"></span>
+                <span class="burn-node active" aria-hidden="true"></span>
                 <strong>Opened once</strong>
                 <span>Consumed on first read</span>
               </div>
-              <span class="burn-arrow" aria-hidden="true">→</span>
               <div class="burn-step">
-                <span class="burn-dot gone"></span>
-                <strong>Gone</strong>
-                <span>No longer readable</span>
+                <span class="burn-node expired" aria-hidden="true"></span>
+                <strong>Expired</strong>
+                <span data-retention-gone>No longer served after 30 days</span>
               </div>
             </div>
             <p class="retention-visual-foot">${icon("flame")} Burn-on-read message · replies can burn too</p>
           </div>
         </div>
       </section>`;
+  }
+
+  function initRetentionDemo(root) {
+    const group = root.querySelector("[data-retention-group]");
+    if (!group) return;
+    const radios = Array.from(group.querySelectorAll('[role="radio"]'));
+    if (!radios.length) return;
+    const gone = root.querySelector("[data-retention-gone]");
+    const select = (radio) => {
+      radios.forEach((r) => {
+        const on = r === radio;
+        r.setAttribute("aria-checked", on ? "true" : "false");
+        r.tabIndex = on ? 0 : -1;
+        r.classList.toggle("active", on);
+      });
+      if (gone) gone.textContent = "No longer served after " + radio.dataset.retention;
+    };
+    radios.forEach((r, i) => {
+      r.addEventListener("click", () => select(r));
+      r.addEventListener("keydown", (e) => {
+        let next = null;
+        if (e.key === "ArrowRight" || e.key === "ArrowDown") next = radios[(i + 1) % radios.length];
+        else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = radios[(i - 1 + radios.length) % radios.length];
+        else if (e.key === "Home") next = radios[0];
+        else if (e.key === "End") next = radios[radios.length - 1];
+        if (next) {
+          e.preventDefault();
+          select(next);
+          next.focus();
+        }
+      });
+    });
   }
 
   function landingVerifiableTrust() {
@@ -615,10 +653,10 @@
             <div class="trust-verify-copy" data-reveal>
               <span class="kicker">What you can check</span>
               <h2 id="landing-trust-title">Trust from evidence, not quotes.</h2>
-              <p>I removed testimonials from this page. They cannot be verified. These sources can.</p>
+              <p>Testimonials are not shown on this page. They cannot be verified. These sources can.</p>
               <ul class="verify-list">
                 <li><strong>Threat model.</strong> Encryption protects your content. If the vault's database or disks are exposed, an attacker gets ciphertext, file sizes, and timestamps — not your words or files. Operators never hold your case code.</li>
-                <li><strong>Network limits.</strong> Your IP address and request timing are visible to the hosting provider. Use Tor or a trusted VPN if network-level identity matters to you.</li>
+                <li><strong>Network limits.</strong> Encryption protects content, not who connected. Use Tor Browser if network-level identity matters to you. A VPN only moves trust to its provider.</li>
                 <li><strong>Audit status.</strong> No independent third-party security audit has been completed yet. The claims rest on the open source code, published test vectors, and automated tests in the repository. That is useful evidence, but it is not a substitute for an independent audit.</li>
               </ul>
               <a class="btn btn-secondary" href="#/security">${icon("shield")} Read the Security page</a>
@@ -629,7 +667,7 @@
               <dl class="audit-list">
                 <div><dt>Open source</dt><dd>Code and test vectors live in the repository.</dd></div>
                 <div><dt>Automated checks</dt><dd>Unit, end-to-end, and accessibility tests run in CI.</dd></div>
-                <div><dt>Independent audit</dt><dd>Not completed yet.</dd></div>
+                <div><dt>Independent audit</dt><dd>Not done. No part of VeilDrop has been independently audited yet.</dd></div>
               </dl>
             </aside>
           </div>
@@ -668,11 +706,11 @@
     const faqs = [
       {
         q: "Do I need an account to submit a report?",
-        a: "No. VeilDrop does not create reporter accounts or ask for your name, email, or phone number. You get a case ID and a case code when your report is sealed.",
+        a: "No. VeilDrop does not create reporter accounts or ask for your name, email, or phone number. You get a case ID and a 7-part case code when your report is sealed.",
       },
       {
         q: "What is a case code?",
-        a: "A case code is a 7-part code created in your browser. It unlocks your case and is the only way back in. VeilDrop does not store it and cannot reset it. Save your case ID and case code before you close the page.",
+        a: "A 7-part case code is created in your browser. It unlocks your case and is the only way back in. VeilDrop does not store it and cannot reset it. Save your case ID and case code before you close the page.",
       },
       {
         q: "Who can read my report?",
@@ -680,15 +718,15 @@
       },
       {
         q: "How long is my case kept?",
-        a: "You choose 24 hours, 7 days, 30 days, or 90 days under the organization policy. When retention ends, the case, its messages, and its files are purged from the vault.",
+        a: "You choose 24 hours, 7 days, 30 days, or 90 days under the organization policy. When retention ends, the case is marked expired, its envelopes are revoked, and its messages and files stop being served. Encrypted data stays in storage; it is not deleted automatically.",
       },
       {
         q: "How does burn-on-read work?",
-        a: "You can mark a message as burn-on-read. The other side can open it once. After that first open, the vault marks it consumed and it can no longer be read by anyone. It cannot be recalled or restored.",
+        a: "You can mark a message as burn-on-read. The other side can open it once. After that first open, the vault marks it consumed and clears its encrypted payload, so it can no longer be read by anyone. The message record stays in the database. It cannot be recalled or restored.",
       },
       {
         q: "What can VeilDrop see?",
-        a: "The vault stores ciphertext, file sizes and types, timestamps, retention dates, and case metadata. The hosting provider can also see connection metadata such as your IP address and request timing. Use Tor or a trusted VPN if network-level identity matters to you.",
+        a: "The vault stores ciphertext, file sizes and types, timestamps, retention dates, and case metadata. Connection metadata is visible to the hosting provider. See Plain limits above for the full list. Use Tor Browser if network-level identity matters to you; a VPN only moves trust to its provider.",
       },
       {
         q: "Is VeilDrop independently audited?",
@@ -697,7 +735,7 @@
     ];
     return html`
       <section class="section landing-faq" id="landing-faq" aria-labelledby="landing-faq-title">
-        <div class="container narrow">
+        <div class="container">
           ${landingHead("Questions", "Common questions", "Short answers. The full FAQ has more detail.", "landing-faq-title")}
           <div class="landing-faq-list" data-landing-faq>
             ${faqs.map((item, i) => html`
@@ -724,7 +762,7 @@
         <div class="container">
           <div class="cta card card-pad landing-cta" data-reveal>
             <h2>Ready when you are.</h2>
-            <p>Everything happens in your browser. No sign-up. No trail back to you.</p>
+            <p>Everything happens in your browser. No sign-up. No account required.</p>
             <div class="cta-actions">
               <a class="btn btn-primary btn-lg" href="#/submit">Submit a confidential report</a>
               <a class="btn btn-secondary btn-lg" href="#/access">Access existing case</a>
@@ -752,8 +790,10 @@
   function renderHome(mount) {
     mount.innerHTML = raw(shellHTML(html`
       <div class="landing-page">
-        ${landingHero()}
-        ${landingTrustStrip()}
+        <div class="landing-first-screen">
+          ${landingHero()}
+          ${landingTrustStrip()}
+        </div>
         ${landingHowItWorks()}
         ${landingPrivacyLimits()}
         ${landingRetention()}
@@ -765,6 +805,7 @@
     `, { active: "#/", landing: true, minimalFooter: true }));
     bindShell(mount);
     initLandingFaq(mount);
+    initRetentionDemo(mount);
   }
 
   function renderAbout(mount) {
@@ -868,14 +909,14 @@
     const threats = [
       { icon: "shield", title: "Server compromise", text: "An attacker who obtains the vault's database and disks gets ciphertext, sizes, and timestamps — nothing readable." },
       { icon: "users", title: "Insider access", text: "Operators never hold decryption keys. Recovery secrets exist only on the reporter's device." },
-      { icon: "flame", title: "Retention after the fact", text: "Burn-on-read messages are removed from listings and consumed in one atomic operation. Expired cases stop being served." },
+      { icon: "flame", title: "Retention after the fact", text: "Burn-on-read messages are removed from listings and their encrypted payload is cleared in one atomic operation. Expired cases stop being served; their encrypted data remains in storage." },
     ];
     const hardening = [
       { icon: "activity", title: "Tamper-evident audit log", text: "Every security event is hashed and signed. Any change to the log is detectable." },
       { icon: "check", title: "Signed receipts", text: "Submissions return a hybrid-signed receipt (Ed25519 + ML-DSA-65) binding you to the exact ciphertext stored." },
       { icon: "file", title: "Content-addressed evidence", text: "Files are stored by SHA-256 hash, so tampering or corruption is detectable." },
       { icon: "lock", title: "Row-level access control", text: "Case records are scoped to assigned investigators. Unassigned access is denied at the database layer." },
-      { icon: "clock", title: "Auto-expiry sweep", text: "A scheduled job marks expired cases and revokes their envelopes, shrinking the attack surface over time." },
+      { icon: "clock", title: "Auto-expiry sweep", text: "A scheduled job marks expired cases and revokes their envelopes so expired cases cannot be opened." },
       { icon: "flame", title: "Atomic burn", text: "Burn-on-read consumes under a row lock — concurrent attempts result in exactly one success." },
     ];
     mount.innerHTML = raw(shellHTML(html`
@@ -908,7 +949,7 @@
               <div class="trust-verify-copy" data-reveal>
                 <ul class="verify-list">
                   <li><strong>Threat model.</strong> Encryption protects your content. If the vault's database or disks are exposed, an attacker gets ciphertext, file sizes, and timestamps — not your words or files. Operators never hold your case code.</li>
-                  <li><strong>Network limits.</strong> Your IP address and request timing are visible to the hosting provider. Use Tor or a trusted VPN if network-level identity matters to you.</li>
+                  <li><strong>Network limits.</strong> Encryption protects content, not who connected. Use Tor Browser if network-level identity matters to you. A VPN only moves trust to its provider.</li>
                   <li><strong>Test vectors.</strong> The repository publishes cross-language test vectors for the cryptographic protocol, so the implementation can be checked independently.</li>
                   <li><strong>Automated checks.</strong> Unit, end-to-end, and accessibility tests run in CI. Passing tests are useful evidence, but they are not a substitute for an independent audit.</li>
                 </ul>
@@ -1032,11 +1073,11 @@
       { cat: "privacy", q: "Can anyone at VeilDrop read my report?", a: "No. Reports are encrypted in your browser before upload. The vault stores only ciphertext and a wrapped key. Your case code — which unwraps that key — exists only on your device. Staff, database administrators, and a fully compromised server still cannot read the content." },
       { cat: "access", q: "How do I get back into my case?", a: "You return with two things: the case ID and your case code. Enter both on the Access page and your browser re-derives the key to decrypt the case. Save them somewhere safe — VeilDrop cannot reset or recover either one." },
       { cat: "access", q: "What if I lose my case code?", a: "The case becomes unrecoverable. There is intentionally no backdoor: the vault cannot unwrap your case key without it. If you lose it, you can submit a new case." },
-      { cat: "security", q: "Can I verify my receipt?", a: "Yes. Every submission returns a receipt with a hybrid Ed25519 + ML-DSA-65 signature. The receipt binds the case ID, the ciphertext hash, and a timestamp. Verification recomputes the signed message and checks both signatures, so you can confirm the vault holds exactly what you submitted." },
+      { cat: "security", q: "Can I verify my receipt?", a: "Yes. Every submission returns a receipt with a hybrid Ed25519 + ML-DSA-65 signature. The receipt binds the case ID, the ciphertext hash, and a timestamp. Your browser recomputes the signed message and checks both signatures against the receipt keys pinned into the app, so you can confirm the vault holds exactly what you submitted. If a signature does not verify, the receipt is shown as failed rather than verified." },
       { cat: "security", q: "Who decrypts my evidence files?", a: "Only the holder of the case data key — you, and an investigator assigned to the case. Downloads fetch the sealed bytes and decrypt locally in the browser. The server never decrypts anything." },
       { cat: "security", q: "Is VeilDrop open source?", a: "Yes. The source code, test vectors, and automated tests are public in the repository under the MIT license. Anyone can read the protocol and check the claims. Code review is not the same as an independent security audit." },
-      { cat: "retention", q: "What is burn-on-read?", a: "A message marked burn-on-read is delivered at most once. When it is opened, the server atomically marks it consumed and removes it from listings. A second attempt returns an error. It is useful for one-time disclosures you do not want lingering." },
-      { cat: "retention", q: "What happens when my case expires?", a: "You choose the retention period when you submit. When it passes, a sweep marks the case expired, revokes its envelope, and the sealed materials stop being served. Shorter retention limits how long sensitive data exists." },
+      { cat: "retention", q: "What is burn-on-read?", a: "A message marked burn-on-read is delivered at most once. When it is opened, the server atomically marks it consumed and clears its encrypted payload, and removes it from listings. The message record stays in the database. A second attempt returns an error." },
+      { cat: "retention", q: "What happens when my case expires?", a: "You choose the retention period when you submit. When it passes, a sweep marks the case expired, revokes its envelope, and the sealed materials stop being served. The encrypted rows and files still remain in storage; they are not deleted automatically." },
     ];
     mount.innerHTML = raw(shellHTML(html`
       <div class="public-page faq-page">

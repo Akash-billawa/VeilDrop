@@ -250,7 +250,7 @@ window.VeilInvestigator = (() => {
             </nav>
           </div>
         </header>
-        <main class="site-main">
+        <main class="site-main" id="main" tabindex="-1">
           <div class="container narrow">
             <div class="auth-card card card-pad">
               <span class="login-icon">${U.icon("shield")}</span>
@@ -1127,13 +1127,19 @@ window.VeilInvestigator = (() => {
               const cfg = await apiFetch("/api/v1/config").catch(() => ({}));
               const kr = await apiFetch("/api/v1/investigator/keys/recipient");
               const key = kr && kr.key;
-              if (key && kr.root_public_key) {
+              if (key) {
                 const kemPub = C.hexToBytes(key.mlkem_public_key);
                 const dsaPub = C.hexToBytes(key.mldsa_public_key);
                 const xPub = C.hexToBytes(key.x25519_public_key);
                 const sig = C.hexToBytes(key.root_signature);
-                const rootPub = C.hexToBytes(kr.root_public_key);
-                if (PQ.verifyRecipientKey(rootPub, sig, key.investigator_id, kemPub, dsaPub, xPub)) {
+                /* Verify against the root PINNED in the client bundle, not the
+                   one the server sent in this response. */
+                const anchor = window.VeilTrustAnchor || {};
+                const pinnedRootHex = anchor.orgRootPublicKeyHex || "";
+                const rootPub = pinnedRootHex ? C.hexToBytes(pinnedRootHex) : null;
+                const rootMatches = !kr.root_public_key ||
+                  String(kr.root_public_key).toLowerCase() === pinnedRootHex.toLowerCase();
+                if (rootPub && rootMatches && PQ.verifyRecipientKey(rootPub, sig, key.investigator_id, kemPub, dsaPub, xPub)) {
                   const wrapKey = await PQ.deriveSecretWrapKey(secret, (cfg && cfg.case_code_salt) || "", key.investigator_id);
                   const wblob = C.hexToBytes(key.wrapped_private_key);
                   const wNonce = wblob.slice(0, 12);
@@ -1233,7 +1239,7 @@ window.VeilInvestigator = (() => {
             if (burn) {
               U.openDialog(`
                 <div class="dialog-header"><h2>Sent as burn-on-read</h2><button class="btn-icon" data-dlg-close aria-label="Close">${U.icon("x")}</button></div>
-                <div class="dialog-body"><p>Your message is sealed and will burn after a single read. It can no longer be recalled.</p></div>
+                <div class="dialog-body"><p>Your message is sealed. After one read the vault clears its encrypted payload and it cannot be recalled.</p></div>
                 <div class="dialog-footer"><button class="btn btn-primary" data-dlg-close>Done</button></div>`);
             }
             U.toast(burn ? "Sent as burn-on-read." : "Message sent.", "success");

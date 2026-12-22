@@ -1,6 +1,6 @@
 /* Unit checks for the auto-escaping html`` helper. Run: node frontend/tests/html-helper.test.cjs */
 const assert = require("node:assert/strict");
-const { html, raw, esc, isRaw } = require("../js/html.js");
+const { html, raw, esc, isRaw } = require("../js-src/html.js");
 
 assert.equal(String(html`<p>${"a & b <script>"}</p>`), "<p>a &amp; b &lt;script&gt;</p>");
 assert.equal(String(html`<span title="${'" onmouseover="x'}">ok</span>`), '<span title="&quot; onmouseover=&quot;x">ok</span>');

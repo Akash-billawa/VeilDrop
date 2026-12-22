@@ -1,0 +1,37 @@
+{
+  "generated_by": "scripts/build-frontend.cjs",
+  "entry": {
+    "app": "js/app-QEMFL4YB.js"
+  },
+  "routes": {
+    "reporter": "js/reporter-W5YWXIR2.js",
+    "investigator": "js/investigator-4RTMEC5T.js"
+  },
+  "styles": [
+    "css/tokens.8f5e3cfc.css",
+    "css/base.9f356810.css",
+    "css/components.85782b83.css",
+    "css/pages.18ea2f51.css",
+    "css/site.fa82da8e.css"
+  ],
+  "fonts": {
+    "inter": "fonts/inter.2c295d99.woff2",
+    "jetbrains-mono": "fonts/jetbrains-mono.83c005d4.woff2"
+  },
+  "files": {
+    "css/base.9f356810.css": "sha384-i5nrOaqwutwyc1Y0hj3lrVXIjjUfJ6WPu40IsGMPDi04nWUx2sSOe0+zpfxyxPht",
+    "css/components.85782b83.css": "sha384-kGN8+BYGDNg1nNg2VdKx+Ksl5fnEruGDj/GTf/+F14s2VwSDQRR422Vr8vGxmiIr",
+    "css/pages.18ea2f51.css": "sha384-OEbY2INSnxbJFqs0wVHcrCdn7WcpTlE2bQH7nsca5/iV224xrym+Pkxi1brhGlCJ",
+    "css/site.fa82da8e.css": "sha384-dkVKWs5OxPaNCRaBLyCDhZC1qmNfRuVfccARKaL4EQyiuKoeWE4WEZEOqPS4Q95Q",
+    "css/tokens.8f5e3cfc.css": "sha384-cN3vsGS2G+EFstFuNolsbGlxzYUXxZAUrLiPPqlu8cz6tC9O8Pee9WtyzmZBokzZ",
+    "fonts/inter-ext.5e6d4fe9.woff2": "sha384-mvguMUPMtxeJOo4P2LC5VcBNPZ2TVmWM/exEgAR5YJePLH99FuhF0hUCq535T3fr",
+    "fonts/inter.2c295d99.woff2": "sha384-J6qsAXAqf6o0318WxA4xhF/vxuL4NhwP9fFcjHZXsSqdyKns1va+jGgjyn5XiIJL",
+    "fonts/jetbrains-mono-ext.db5ff4db.woff2": "sha384-md7lI+WpzcaSgfuu+hCajR6cBH9KQiGR2BEnokGhah1MOLT+PY8Tb5r5PUYGeiuQ",
+    "fonts/jetbrains-mono.83c005d4.woff2": "sha384-9wWypBPwJyfsOnJFplExHD+Wz+6/I6+rtL7ITgA/6wSPgpj+tnQovOLWM9j2rhOF",
+    "img/logo.713d7622.png": "sha384-+tqLjjpRYuPWFzBqHPXrGpNtTuiaqH+227oLqBtAu1MQrp3kafAaP7sYk94vbP+t",
+    "js/app-QEMFL4YB.js": "sha384-bGT/W8DK3D/DrnH6JCWTkDZRrVy8kll1eH09De5ySly+hBR2kEJP1TiPQGG2VNnj",
+    "js/chunk-3N7355UW.js": "sha384-LTxB7MgNWfY1OfGgCyG3pS7igXVzio3tjNVQzbe940B+SJV1SGe9flTdLEA6My5J",
+    "js/investigator-4RTMEC5T.js": "sha384-gHK4UxXws23ZEYkhEA2wd2QZqHel4VEll797LFt8xlj4hlB2o1TxONED4aJI5dFi",
+    "js/reporter-W5YWXIR2.js": "sha384-IPsVA/5mUvZqXnNApcnQdpSvTfNN0llc5RxFLUSNGD0xaISywX8XkC5XLTlABBbb"
+  }
+}

@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import json
+import pathlib
+
 import httpx
 import pytest_asyncio
 from app.main import app
+
+MANIFEST = pathlib.Path(__file__).resolve().parents[2] / "frontend" / "assets-manifest.json"
 
 
 @pytest_asyncio.fixture(scope="session")
@@ -62,11 +67,17 @@ class TestCachePolicy:
             resp = await client.get(path)
             assert resp.headers["cache-control"] == "no-store", path
 
-    async def test_static_assets_are_cacheable_with_etag(self, client) -> None:
-        for path in ("/css/tokens.css", "/js/ui.js", "/fonts/inter.woff2"):
+    async def test_hashed_static_assets_are_immutable_with_etag(self, client) -> None:
+        assets = json.loads(MANIFEST.read_text(encoding="utf-8"))
+        paths = [
+            "/" + assets["styles"][0],
+            "/" + assets["entry"]["app"],
+            "/" + next(p for p in assets["files"] if p.startswith("fonts/inter.") and p.endswith(".woff2")),
+        ]
+        for path in paths:
             resp = await client.get(path)
             assert resp.status_code == 200, path
-            assert resp.headers["cache-control"] == "public, no-cache", path
+            assert resp.headers["cache-control"] == "public, max-age=31536000, immutable", path
             assert resp.headers.get("etag"), path
             again = await client.get(path, headers={"If-None-Match": resp.headers["etag"]})
             assert again.status_code == 304, path

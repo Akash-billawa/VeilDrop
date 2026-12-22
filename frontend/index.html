@@ -7,32 +7,23 @@
   <meta name="description" content="VeilDrop — client-encrypted anonymous reporting and secure evidence exchange." />
   <title>VeilDrop — Secure Confidential Reporting</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='8'%20fill='%233457d5'/%3E%3Cpath%20d='M16%2026s8-4%208-10V7l-8-3-8%203v9c0%206%208%2010%208%2010z'%20fill='none'%20stroke='white'%20stroke-width='2.4'%20stroke-linejoin='round'/%3E%3Cpath%20d='M12.5%2015.5l2.4%202.4%204.6-5'%20fill='none'%20stroke='white'%20stroke-width='2.4'%20stroke-linecap='round'%20stroke-linejoin='round'/%3E%3C/svg%3E" />
-  <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
-  <link rel="preload" href="fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
-  <link rel="stylesheet" href="css/tokens.css?v=14" integrity="sha384-d06wJ2jbE9ro6GB11t+cgwEyfHyz6frVv9lrsqb8SPBu2wZqTmMfE/qEGn4t/T0K" crossorigin="anonymous" />
-  <link rel="stylesheet" href="css/base.css?v=12" integrity="sha384-LkkjOW1dgDenLdD80OkD6eBd53E0E+5z9+WrVFJ9rRZdbaOhbSCou6Wpffh+pP9f" crossorigin="anonymous" />
-  <link rel="stylesheet" href="css/components.css?v=25" integrity="sha384-Za/cj6bmCjnzZTdgRfiypVYI10TKfzwRZL+3cySGuAL//0UOacMMQcl/mVikNFXx" crossorigin="anonymous" />
-  <link rel="stylesheet" href="css/pages.css?v=24" integrity="sha384-YMNsIKVlfZoe4elcUyseZus+MDnwlmo9BRGLoQTwc2+fzVuvNCcBIHVMXXgbBhu7" crossorigin="anonymous" />
-  <link rel="stylesheet" href="css/site.css?v=20" integrity="sha384-A0NJS/3ZXOHKYMy/EaM43EDSCBkYw2R45nqAYZ6uMp3zPKGD3BfUluLvy4DpUY4J" crossorigin="anonymous" />
+  <link rel="preload" href="fonts/inter.2c295d99.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
+  <link rel="preload" href="fonts/jetbrains-mono.83c005d4.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
+  <link rel="stylesheet" href="css/tokens.8f5e3cfc.css?v=1" integrity="sha384-cN3vsGS2G+EFstFuNolsbGlxzYUXxZAUrLiPPqlu8cz6tC9O8Pee9WtyzmZBokzZ" crossorigin="anonymous" />
+  <link rel="stylesheet" href="css/base.9f356810.css?v=1" integrity="sha384-i5nrOaqwutwyc1Y0hj3lrVXIjjUfJ6WPu40IsGMPDi04nWUx2sSOe0+zpfxyxPht" crossorigin="anonymous" />
+  <link rel="stylesheet" href="css/components.85782b83.css?v=1" integrity="sha384-kGN8+BYGDNg1nNg2VdKx+Ksl5fnEruGDj/GTf/+F14s2VwSDQRR422Vr8vGxmiIr" crossorigin="anonymous" />
+  <link rel="stylesheet" href="css/pages.18ea2f51.css?v=1" integrity="sha384-OEbY2INSnxbJFqs0wVHcrCdn7WcpTlE2bQH7nsca5/iV224xrym+Pkxi1brhGlCJ" crossorigin="anonymous" />
+  <link rel="stylesheet" href="css/site.fa82da8e.css?v=1" integrity="sha384-dkVKWs5OxPaNCRaBLyCDhZC1qmNfRuVfccARKaL4EQyiuKoeWE4WEZEOqPS4Q95Q" crossorigin="anonymous" />
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
-  <div class="demo-notice" role="note">
+  <div class="demo-notice" role="region" aria-label="Demo notice">
     <div class="container">
-      <span class="demo-notice-text"><strong>Demo site:</strong> This is a demo, not a permanent archive. It works fully. Cases and files are deleted after a while, so use it with that in mind.</span>
+      <span class="demo-notice-text"><strong>Demo site:</strong> This is a demo, not a permanent archive. It works fully. Cases expire after a while and can no longer be opened. Their encrypted data stays in storage.</span>
     </div>
   </div>
   <div id="app"></div>
   <div id="overlay-root"></div>
-  <script src="js/html.js?v=2" integrity="sha384-KC2iwZoEEGnssOcl55wgiHN7cvfQpZBtY499eHf457IUd8QIE6AbYry3emGZWrtD" crossorigin="anonymous"></script>
-  <script src="js/theme.js?v=13" integrity="sha384-XSwJJ4T6iD7KXGO+0nImQ5TUfXtrDwG6xXkX8EhV3BEvbvw4Y1eGC4jhiZ9QSftr" crossorigin="anonymous"></script>
-  <script src="js/ui.js?v=19" integrity="sha384-9uztKCPUjkY+tLX6jGHbGn4oTPfF5jYNCQIVspwZA4+4rcsIlKewH5juR9NvcJ3U" crossorigin="anonymous"></script>
-  <script src="js/crypto.js?v=12" integrity="sha384-jP3ZVGfYEVY5J6Zx84AlhnmgTrVyzvOeiy6NFmH0WM1IHmWerQOiXTZqGSFc4WSp" crossorigin="anonymous"></script>
-  <script src="js/pq-bundle.js?v=3" integrity="sha384-8ST7lfvfBmHWdhTscwkQf7VVWPUp25oD7xZIgaMVo46ZxRqEL4ClBv0poUfctrUr" crossorigin="anonymous"></script>
-  <script src="js/reporter.js?v=34" integrity="sha384-v0Yul48d0gaRu6u8IzaVutqNScrxrEqcAvbi5WC+AbwKqci9cxayTs1jArwXXMug" crossorigin="anonymous"></script>
-  <script src="js/investigator.js?v=37" integrity="sha384-BTnyRkqizcl1Y/qsQj2HetYv2+BYJeO1aHnlqMN146mQFltDA1hnz3/sTGbVURm1" crossorigin="anonymous"></script>
-  <script src="js/site.js?v=27" integrity="sha384-UPszyRNPr5ZXRlq8UdwSYqhV5Bambdd1oMQS8AMvrVA+Tj24vttId9i5RINdLFIF" crossorigin="anonymous"></script>
-  <script src="js/router.js?v=11" integrity="sha384-VFy2HTFzQO7+8luPR9nOW9ryoGoYV7/nvk9Xj0zU2s9nfhJByL5HxEH+oUCaJ4Am" crossorigin="anonymous"></script>
-  <script src="js/main.js?v=12" integrity="sha384-ICrgeD/OnEd5QcuKAdgy7uJwkJJVSXt+oVbRoKujfs7tG8YRNuM7rSasoSjEAq7c" crossorigin="anonymous"></script>
+  <script src="js/app-QEMFL4YB.js?v=1" integrity="sha384-bGT/W8DK3D/DrnH6JCWTkDZRrVy8kll1eH09De5ySly+hBR2kEJP1TiPQGG2VNnj" crossorigin="anonymous"></script>
 </body>
 </html>

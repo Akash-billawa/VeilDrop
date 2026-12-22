@@ -137,10 +137,9 @@ class BodySizeLimitMiddleware:
         await self.app(scope, replay_receive, send)
 
 
-# Public static assets are cacheable with ETag revalidation. HTML, API
-# responses, and everything else stay no-store.
+# Public static assets use content-hashed filenames, so they can be cached for
+# a year as immutable. HTML, API responses, and everything else stay no-store.
 _STATIC_ASSET_PREFIXES = ("/css/", "/js/", "/fonts/", "/img/")
-_STATIC_ASSET_FILES = {"/favicon.ico", "/robots.txt"}
 
 
 def _is_static_asset(method: str, path: str) -> bool:
@@ -148,7 +147,7 @@ def _is_static_asset(method: str, path: str) -> bool:
         return False
     if path.startswith("/api/"):
         return False
-    return path.startswith(_STATIC_ASSET_PREFIXES) or path in _STATIC_ASSET_FILES
+    return path.startswith(_STATIC_ASSET_PREFIXES)
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -164,7 +163,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         if _is_static_asset(request.method, request.url.path):
-            response.headers["Cache-Control"] = "public, no-cache"
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         else:
             response.headers["Cache-Control"] = "no-store"
         response.headers["Cross-Origin-Opener-Policy"] = "same-origin"

@@ -7,8 +7,9 @@
 
    A changed file gets a new hash and the next ?v=N. A file whose content did
    not change keeps its version, so a deploy only invalidates what it must.
-   Run it after every edit to frontend/js/*.js or frontend/css/*.css; the
-   browser blocks a stale hash and the whole SPA fails to render. */
+   Run this after editing frontend/index.html by hand. The normal workflow is
+   `node scripts/build-frontend.cjs`, which rewrites hashed assets and
+   index.html with matching SRI in one step. */
 
 const crypto = require("node:crypto");
 const fs = require("node:fs");

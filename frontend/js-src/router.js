@@ -49,32 +49,26 @@ window.VeilRouter = (() => {
   function resolve() {
     const path = current();
     const m = match(path);
-    const main = document.getElementById("main");
-    if (!main) return;
+    const mount = document.getElementById("app");
+    if (!mount) return;
     if (!m) {
-      main.innerHTML = `
-        <section class="empty" role="alert">
-          <div class="empty-icon">${window.VeilUI.icon("alert")}</div>
-          <h3>Page not found</h3>
-          <p>That address doesn't match any VeilDrop page.</p>
-          <button class="btn btn-primary" data-go="/">Back to home</button>
-        </section>`;
+      mount.innerHTML = `
+        <main class="site-main" id="main" tabindex="-1">
+          <section class="empty" role="alert">
+            <div class="empty-icon">${window.VeilUI.icon("alert")}</div>
+            <h3>Page not found</h3>
+            <p>That address doesn't match any VeilDrop page.</p>
+            <button class="btn btn-primary" data-go="/">Back to home</button>
+          </section>
+        </main>`;
       return;
     }
     scrollTop();
     if (window.VeilUI && window.VeilUI.closeAllModals) window.VeilUI.closeAllModals();
-    m.handler(main, m.params);
+    m.handler(mount, m.params);
   }
 
   function start() {
-    if (!document.getElementById("main")) {
-      const app = document.getElementById("app");
-      if (app) {
-        app.setAttribute("id", "main");
-        app.setAttribute("role", "main");
-        app.setAttribute("tabindex", "-1");
-      }
-    }
     window.addEventListener("hashchange", resolve);
     if (!window.location.hash) window.location.hash = "#/";
     resolve();
