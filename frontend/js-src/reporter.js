@@ -81,14 +81,27 @@ window.VeilReporter = (() => {
   }
 
   /* Build one hybrid envelope per active investigator recipient key. The
-     server only ever stores these wrapped copies; it cannot open them. */
+     server only ever stores these wrapped copies; it cannot open them.
+
+     The root key that vouches for these investigator keys is PINNED in the
+     client bundle (trust-anchor.js), never taken from the response: a
+     compromised server would otherwise serve its own root, sign its own
+     keys, and every reporter would seal to them. A key whose signature does
+     not verify against the pinned root is skipped, not trusted. */
   async function buildRecipientEnvelopes(dek) {
     try {
       const res = await apiFetch("/api/v1/recipient-keys");
       const keys = res && Array.isArray(res.keys) ? res.keys : [];
       if (!keys.length || !PQ) return [];
-      const rootPub = res.root_public_key ? C.hexToBytes(res.root_public_key) : null;
-      if (!rootPub) return [];
+      const anchor = window.VeilTrustAnchor || {};
+      const pinnedRootHex = anchor.orgRootPublicKeyHex || "";
+      if (!pinnedRootHex) return [];
+      const rootPub = C.hexToBytes(pinnedRootHex);
+      /* If the server publishes a different root, that is a substitution
+         attempt: refuse to seal to anything rather than trust it. */
+      if (res.root_public_key && String(res.root_public_key).toLowerCase() !== pinnedRootHex.toLowerCase()) {
+        return [];
+      }
       const out = [];
       for (const k of keys) {
         try {
@@ -1615,9 +1628,48 @@ window.VeilReporter = (() => {
       </section>`;
   }
 
+  /* Verify the receipt the server returned, on this device, against the
+     receipt keys pinned in trust-anchor.js. Returns one of:
+       "verified"   both halves of the hybrid signature check out
+       "failed"     a signature is present but does not verify
+       "unavailable" no pinned key, or no receipt to check
+     A receipt that fails is never shown as verified. */
+  function verifyReceipt(rc, caseId) {
+    if (!rc || !PQ) return "unavailable";
+    const anchor = window.VeilTrustAnchor || {};
+    const edHex = anchor.receiptEd25519PublicKeyHex || "";
+    const pqHex = anchor.receiptMldsa65PublicKeyHex || "";
+    if (!edHex) return "unavailable";
+    try {
+      const sigBytes = C.hexToBytes(rc.signature || "");
+      const edPk = C.hexToBytes(edHex);
+      const pqPk = pqHex ? C.hexToBytes(pqHex) : null;
+      const cid = rc.case_id || caseId || "";
+      const hash = rc.ciphertext_hash || "";
+      const cv = rc.crypto_version || 1;
+      const ts = rc.timestamp || rc.created_at || "";
+      if (!sigBytes.length || !hash || !ts) return "failed";
+      /* Hybrid signature (MAGIC||Ed25519||ML-DSA-65): both halves must verify. */
+      if (sigBytes.length === PQ.RECEIPT_HYBRID_SIG_SIZE) {
+        if (!pqPk) return "unavailable";
+        return PQ.verifyHybridReceipt(cid, hash, cv, ts, sigBytes, edPk, pqPk) ? "verified" : "failed";
+      }
+      /* Legacy pre-upgrade receipt: Ed25519 only. */
+      return PQ.verifyEd25519Receipt(cid, hash, cv, ts, sigBytes, edPk) ? "verified" : "failed";
+    } catch (_) {
+      return "failed";
+    }
+  }
+
   function paintReporterDetails(panel, data) {
     const en = data.envelope;
     const rc = data.receipt;
+    const receiptState = verifyReceipt(rc, data.case_id);
+    const receiptBadge = receiptState === "verified"
+      ? html`<span class="sec-badge verified">${icon("check")} Verified</span>`
+      : receiptState === "failed"
+        ? html`<span class="badge badge-danger">${icon("alert")} Signature check failed</span>`
+        : html`<span class="badge badge-outline">Unverified</span>`;
     panel.innerHTML = html`
       <div class="grid g2">
         <section class="card" aria-labelledby="env-status-title">
@@ -1656,7 +1708,7 @@ window.VeilReporter = (() => {
         <section class="card" aria-labelledby="receipt-title">
           <div class="card-header">
             <h2 id="receipt-title">Receipt</h2>
-            ${rc ? html`<span class="sec-badge verified">${icon("check")} Verified</span>` : html`<span class="badge badge-outline">Preview</span>`}
+            ${rc ? receiptBadge : html`<span class="badge badge-outline">Preview</span>`}
           </div>
           <div class="card-body">
             ${rc ? html`
@@ -1666,7 +1718,11 @@ window.VeilReporter = (() => {
                 <div class="kv-row"><span class="kv-label">Verification key</span><span class="kv-value mono" data-copy="${rc.verification_key}" title="Copy">${String(rc.verification_key || "").slice(0, 30)}… <button class="btn-icon sm" aria-label="Copy verification key">${icon("copy")}</button></span></div>
                 <div class="kv-row"><span class="kv-label">Signed</span><span class="kv-value">${U.formatDateTime(rc.created_at)}</span></div>
               </div>
-              <p class="field-hint mt-4">Hybrid (Ed25519 + ML-DSA-65) receipt proving the vault received exactly this report.</p>` : html`
+              ${receiptState === "verified"
+                ? html`<p class="field-hint mt-4">Hybrid (Ed25519 + ML-DSA-65) signature checked on this device against the pinned receipt keys. The vault holds exactly this ciphertext.</p>`
+                : receiptState === "failed"
+                  ? html`<p class="field-hint mt-4"><strong>This receipt's signature did not verify.</strong> The vault may have altered the record, or the receipt keys changed since it was signed. Treat this case as untrusted.</p>`
+                  : html`<p class="field-hint mt-4">This receipt could not be checked on this device (no pinned receipt key). Do not treat it as proof.</p>`}` : html`
               <p class="field-hint">This preview case has no signed receipt on the vault. Live cases include one you can verify anytime.</p>`}
           </div>
         </section>

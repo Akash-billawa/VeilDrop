@@ -15,7 +15,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
-import { x25519 } from "@noble/curves/ed25519.js";
+import { ed25519, x25519 } from "@noble/curves/ed25519.js";
 
 var CASECODE_LABEL = "veildrop-casecode|v1";
 var ARGON = { m: 65536, t: 3, p: 1, dkLen: 32 };
@@ -206,6 +206,52 @@ function hybridDecapsulate(kemCipherText, xCipherText, kemSecretKey, xSeed) {
   return hkdf(sha256, concat(kemShared, xShared), new Uint8Array(32), utf8(RECIPIENT_DOMAIN + "|hybrid"), 32);
 }
 
+/* ---- receipt verification -------------------------------------------------
+ * The server signs this exact canonical string (see
+ * backend/app/services/receipt.py:canonical_receipt):
+ *   case_id=<id>&ciphertext_hash=<hash>&crypto_ver=<n>&ts=<iso>
+ * A hybrid signature is MAGIC "VDHS1" || Ed25519(64) || ML-DSA-65(3309);
+ * a legacy pre-upgrade signature is a bare 64-byte Ed25519 signature.
+ * Both halves of a hybrid signature must verify. */
+var RECEIPT_SIG_MAGIC = "VDHS1";
+var RECEIPT_ED_SIG_SIZE = 64;
+var RECEIPT_PQ_SIG_SIZE = 3309;
+var RECEIPT_HYBRID_SIG_SIZE = 5 + RECEIPT_ED_SIG_SIZE + RECEIPT_PQ_SIG_SIZE;
+
+function canonicalReceipt(caseId, ciphertextHash, cryptoVersion, timestamp) {
+  return "case_id=" + String(caseId) + "&ciphertext_hash=" + String(ciphertextHash) +
+    "&crypto_ver=" + String(cryptoVersion) + "&ts=" + String(timestamp);
+}
+
+function verifyEd25519Receipt(caseId, ciphertextHash, cryptoVersion, timestamp, signatureBytes, edPk) {
+  try {
+    if (!signatureBytes || signatureBytes.length !== RECEIPT_ED_SIG_SIZE) return false;
+    if (!edPk || edPk.length !== 32) return false;
+    var msg = utf8(canonicalReceipt(caseId, ciphertextHash, cryptoVersion, timestamp));
+    return ed25519.verify(signatureBytes, msg, edPk);
+  } catch (_) {
+    return false;
+  }
+}
+
+function verifyHybridReceipt(caseId, ciphertextHash, cryptoVersion, timestamp, signatureBytes, edPk, pqPk) {
+  try {
+    if (!signatureBytes || signatureBytes.length !== RECEIPT_HYBRID_SIG_SIZE) return false;
+    var magic = bytesToHex(signatureBytes.slice(0, 5));
+    if (magic !== "5644485331") return false; /* "VDHS1" */
+    if (!edPk || edPk.length !== 32) return false;
+    if (!pqPk || pqPk.length !== 1952) return false;
+    var edSig = signatureBytes.slice(5, 5 + RECEIPT_ED_SIG_SIZE);
+    var pqSig = signatureBytes.slice(5 + RECEIPT_ED_SIG_SIZE);
+    var msg = utf8(canonicalReceipt(caseId, ciphertextHash, cryptoVersion, timestamp));
+    var edOk = ed25519.verify(edSig, msg, edPk);
+    var pqOk = ml_dsa65.verify(pqSig, msg, pqPk);
+    return edOk && pqOk;
+  } catch (_) {
+    return false;
+  }
+}
+
 var ROOT = typeof window !== "undefined" ? window : globalThis;
 
 ROOT.VeilPQ = {
@@ -234,6 +280,10 @@ ROOT.VeilPQ = {
   verifyRecipientKey: verifyRecipientKey,
   hybridEncapsulate: hybridEncapsulate,
   hybridDecapsulate: hybridDecapsulate,
+  canonicalReceipt: canonicalReceipt,
+  verifyEd25519Receipt: verifyEd25519Receipt,
+  verifyHybridReceipt: verifyHybridReceipt,
+  RECEIPT_HYBRID_SIG_SIZE: RECEIPT_HYBRID_SIG_SIZE,
   _argon2idAsync: argon2idAsync,
   _sha256: sha256,
   _hkdf: hkdf,

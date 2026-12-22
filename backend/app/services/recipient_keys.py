@@ -49,6 +49,12 @@ def load_root_key() -> tuple[bytes, bytes]:
     Generated once next to the receipt keys when no file exists. In
     production point VEILDROP_ORG_ROOT_KEY_PATH at an offline root and
     publish only its public key; the server code path is identical.
+
+    When VEILDROP_ORG_ROOT_PUBLIC_KEY is set, the loaded key must match it.
+    That pins the server to the same root the browser pins in
+    trust-anchor.js: a server that generated or swapped in its own root would
+    otherwise sign recipient keys the client silently refuses, and the failure
+    would show up as an unexplained "no envelopes" rather than an error here.
     """
     global _root_key
     if _root_key is not None:
@@ -58,7 +64,10 @@ def load_root_key() -> tuple[bytes, bytes]:
         obj = load_pem_private_key(path.read_bytes(), password=None)
         if not isinstance(obj, MLDSA65PrivateKey):
             raise ValueError("org root key is not ML-DSA-65")
-        _root_key = (obj.private_bytes_raw(), obj.public_key().public_bytes_raw())
+        seed = obj.private_bytes_raw()
+        pub = obj.public_key().public_bytes_raw()
+        _check_pinned_root(pub)
+        _root_key = (seed, pub)
         return _root_key
     path.parent.mkdir(parents=True, exist_ok=True)
     private_key = MLDSA65PrivateKey.generate()
@@ -68,8 +77,22 @@ def load_root_key() -> tuple[bytes, bytes]:
         return load_root_key()
     with os.fdopen(fd, "wb") as handle:
         handle.write(private_key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()))
-    _root_key = (private_key.private_bytes_raw(), private_key.public_key().public_bytes_raw())
+    pub = private_key.public_key().public_bytes_raw()
+    _check_pinned_root(pub)
+    _root_key = (private_key.private_bytes_raw(), pub)
     return _root_key
+
+
+def _check_pinned_root(public_key: bytes) -> None:
+    """Refuse to use a root that does not match the configured public half."""
+    pinned = get_settings().org_root_public_key
+    if pinned and public_key.hex() != pinned:
+        raise RuntimeError(
+            "Org root key does not match VEILDROP_ORG_ROOT_PUBLIC_KEY. The server "
+            "must sign recipient keys with the same root the browser pins in "
+            "frontend/js-src/trust-anchor.js. Point VEILDROP_ORG_ROOT_KEY_PATH at "
+            "the offline root, or clear VEILDROP_ORG_ROOT_PUBLIC_KEY for local dev."
+        )
 
 
 def canonical_key_bytes(investigator_id: str, mlkem_pub: bytes, mldsa_pub: bytes, x25519_pub: bytes) -> bytes:

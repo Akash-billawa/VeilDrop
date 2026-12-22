@@ -151,6 +151,9 @@ jobs:
       - name: Run client crypto tests
         run: node frontend/tests/crypto.test.cjs
 
+      - name: Run receipt verification tests
+        run: node frontend/tests/receipt-verify.test.cjs
+
       - name: WCAG 2.2 AA static audit
         run: node frontend/tests/wcag-audit.cjs
 

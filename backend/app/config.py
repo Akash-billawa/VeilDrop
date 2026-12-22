@@ -63,6 +63,11 @@ class Settings:
     # Set VEILDROP_ORG_ROOT_KEY_PATH to a file outside the web root in
     # production; when unset a key is generated next to the receipt key.
     org_root_key_path: str = field(default_factory=lambda: os.getenv("VEILDROP_ORG_ROOT_KEY_PATH", ""))
+    # Public half of the org root, hex. When set, the server refuses to sign
+    # recipient keys with any other root: a server that generated its own root
+    # would be signing keys the browser does not trust (the client pins this
+    # same value in trust-anchor.js). Leave empty only for local development.
+    org_root_public_key: str = field(default_factory=lambda: os.getenv("VEILDROP_ORG_ROOT_PUBLIC_KEY", "").strip().lower())
 
     upload_dir: str = field(default_factory=lambda: os.getenv("VEILDROP_UPLOAD_DIR", "data/uploads"))
 

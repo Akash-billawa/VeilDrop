@@ -1127,13 +1127,19 @@ window.VeilInvestigator = (() => {
               const cfg = await apiFetch("/api/v1/config").catch(() => ({}));
               const kr = await apiFetch("/api/v1/investigator/keys/recipient");
               const key = kr && kr.key;
-              if (key && kr.root_public_key) {
+              if (key) {
                 const kemPub = C.hexToBytes(key.mlkem_public_key);
                 const dsaPub = C.hexToBytes(key.mldsa_public_key);
                 const xPub = C.hexToBytes(key.x25519_public_key);
                 const sig = C.hexToBytes(key.root_signature);
-                const rootPub = C.hexToBytes(kr.root_public_key);
-                if (PQ.verifyRecipientKey(rootPub, sig, key.investigator_id, kemPub, dsaPub, xPub)) {
+                /* Verify against the root PINNED in the client bundle, not the
+                   one the server sent in this response. */
+                const anchor = window.VeilTrustAnchor || {};
+                const pinnedRootHex = anchor.orgRootPublicKeyHex || "";
+                const rootPub = pinnedRootHex ? C.hexToBytes(pinnedRootHex) : null;
+                const rootMatches = !kr.root_public_key ||
+                  String(kr.root_public_key).toLowerCase() === pinnedRootHex.toLowerCase();
+                if (rootPub && rootMatches && PQ.verifyRecipientKey(rootPub, sig, key.investigator_id, kemPub, dsaPub, xPub)) {
                   const wrapKey = await PQ.deriveSecretWrapKey(secret, (cfg && cfg.case_code_salt) || "", key.investigator_id);
                   const wblob = C.hexToBytes(key.wrapped_private_key);
                   const wNonce = wblob.slice(0, 12);

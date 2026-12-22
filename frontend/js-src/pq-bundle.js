@@ -360,7 +360,7 @@
       throw new Error("invalid SHA2 constants");
     return out;
   }
-  var HashMD, SHA256_IV;
+  var HashMD, SHA256_IV, SHA512_IV;
   var init_md = __esm({
     "node_modules/@noble/hashes/_md.js"() {
       init_u64();
@@ -488,6 +488,24 @@
         Math.sqrt,
         -1516613119
       );
+      SHA512_IV = /* @__PURE__ */ Uint32Array.from([
+        1779033703,
+        4089235720,
+        3144134277,
+        2227873595,
+        1013904242,
+        4271175723,
+        2773480762,
+        1595750129,
+        1359893119,
+        2917565137,
+        2600822924,
+        725511199,
+        528734635,
+        4215389547,
+        1541459225,
+        327033209
+      ]);
     }
   });
 
@@ -1670,7 +1688,135 @@
     const outputLen = stateful.outputLen;
     return _wrapShortHash(stateful, 119, (input, len) => sha256HashOneShot(input, len, IV, outputLen));
   }
-  var SHA256_K, SHA256_W, sha256OneShotBusy, SHA256_S, SHA2_32B, _SHA256, sha256;
+  function sha512Compress(S, Wh, Wl) {
+    let Ah = S[0] | 0;
+    let Al = S[1] | 0;
+    let Bh = S[2] | 0;
+    let Bl = S[3] | 0;
+    let Ch = S[4] | 0;
+    let Cl = S[5] | 0;
+    let Dh = S[6] | 0;
+    let Dl = S[7] | 0;
+    let Eh = S[8] | 0;
+    let El = S[9] | 0;
+    let Fh = S[10] | 0;
+    let Fl = S[11] | 0;
+    let Gh = S[12] | 0;
+    let Gl = S[13] | 0;
+    let Hh = S[14] | 0;
+    let Hl = S[15] | 0;
+    for (let i = 0; i < 80; i++) {
+      const j = i & 15;
+      if (i >= 16) {
+        const xh = Wh[j + 1 & 15];
+        const xl = Wl[j + 1 & 15];
+        const yh = Wh[j + 14 & 15];
+        const yl = Wl[j + 14 & 15];
+        const s0h = xh >>> 1 ^ xl << 31 ^ xh >>> 8 ^ xl << 24 ^ xh >>> 7;
+        const s0l = xh << 31 ^ xl >>> 1 ^ xh << 24 ^ xl >>> 8 ^ xh << 25 ^ xl >>> 7;
+        const s1h = yh >>> 19 ^ yl << 13 ^ yh << 3 ^ yl >>> 29 ^ yh >>> 6;
+        const s1l = yh << 13 ^ yl >>> 19 ^ yh >>> 29 ^ yl << 3 ^ yh << 26 ^ yl >>> 6;
+        const lo = Wl[j + 9 & 15] + Wl[j] + (s0l >>> 0) + (s1l >>> 0);
+        Wh[j] = Wh[j + 9 & 15] + Wh[j] + s0h + s1h + (lo / 2 ** 32 | 0);
+        Wl[j] = lo;
+      }
+      const S1h = Eh >>> 14 ^ El << 18 ^ Eh >>> 18 ^ El << 14 ^ Eh << 23 ^ El >>> 9;
+      const S1l = Eh << 18 ^ El >>> 14 ^ Eh << 14 ^ El >>> 18 ^ Eh >>> 9 ^ El << 23;
+      const t1l = (Hl >>> 0) + SHA512_K[2 * i + 1] + Wl[j] + ((Gl ^ El & (Fl ^ Gl)) >>> 0) + (S1l >>> 0);
+      const T1h = Hh + SHA512_K[2 * i] + Wh[j] + (Gh ^ Eh & (Fh ^ Gh)) + S1h;
+      const S0h = Ah >>> 28 ^ Al << 4 ^ Ah << 30 ^ Al >>> 2 ^ Ah << 25 ^ Al >>> 7;
+      const S0l = Ah << 4 ^ Al >>> 28 ^ Ah >>> 2 ^ Al << 30 ^ Ah >>> 7 ^ Al << 25;
+      const MAJh = Ah & Bh ^ Ch & (Ah ^ Bh);
+      const MAJl = Al & Bl ^ Cl & (Al ^ Bl);
+      Hh = Gh;
+      Hl = Gl;
+      Gh = Fh;
+      Gl = Fl;
+      Fh = Eh;
+      Fl = El;
+      const el = (Dl >>> 0) + t1l;
+      Eh = Dh + T1h + (el / 2 ** 32 | 0) | 0;
+      El = el | 0;
+      Dh = Ch;
+      Dl = Cl;
+      Ch = Bh;
+      Cl = Bl;
+      Bh = Ah;
+      Bl = Al;
+      const al = t1l + (S0l >>> 0) + (MAJl >>> 0);
+      Ah = T1h + S0h + MAJh + (al / 2 ** 32 | 0) | 0;
+      Al = al | 0;
+    }
+    let l = (S[1] >>> 0) + (Al >>> 0);
+    S[0] += Ah + (l / 2 ** 32 | 0);
+    S[1] = l;
+    l = (S[3] >>> 0) + (Bl >>> 0);
+    S[2] += Bh + (l / 2 ** 32 | 0);
+    S[3] = l;
+    l = (S[5] >>> 0) + (Cl >>> 0);
+    S[4] += Ch + (l / 2 ** 32 | 0);
+    S[5] = l;
+    l = (S[7] >>> 0) + (Dl >>> 0);
+    S[6] += Dh + (l / 2 ** 32 | 0);
+    S[7] = l;
+    l = (S[9] >>> 0) + (El >>> 0);
+    S[8] += Eh + (l / 2 ** 32 | 0);
+    S[9] = l;
+    l = (S[11] >>> 0) + (Fl >>> 0);
+    S[10] += Fh + (l / 2 ** 32 | 0);
+    S[11] = l;
+    l = (S[13] >>> 0) + (Gl >>> 0);
+    S[12] += Gh + (l / 2 ** 32 | 0);
+    S[13] = l;
+    l = (S[15] >>> 0) + (Hl >>> 0);
+    S[14] += Hh + (l / 2 ** 32 | 0);
+    S[15] = l;
+  }
+  function sha512PaddedWord(input, len, pos) {
+    if (pos + 4 <= len)
+      return input[pos] << 24 | input[pos + 1] << 16 | input[pos + 2] << 8 | input[pos + 3];
+    let word = 0;
+    for (let k = 0; k < 4 && pos + k <= len; k++)
+      word |= (pos + k < len ? input[pos + k] : 128) << 24 - 8 * k;
+    return word;
+  }
+  function sha512OneShotCore(input, len, IV, outputLen, S, Wh, Wl) {
+    S.set(IV);
+    const end = len < 112 ? 128 : 256;
+    for (let block2 = 0; block2 < end; block2 += 128) {
+      for (let i = 0; i < 16; i++) {
+        Wh[i] = sha512PaddedWord(input, len, block2 + i * 8);
+        Wl[i] = sha512PaddedWord(input, len, block2 + i * 8 + 4);
+      }
+      if (block2 + 128 === end)
+        Wl[15] = len * 8;
+      sha512Compress(S, Wh, Wl);
+    }
+    const out = new Uint8Array(outputLen);
+    for (let pos = 0; pos < outputLen; pos += 4)
+      setBig32(out, pos, S[pos >>> 2]);
+    return out;
+  }
+  function sha512HashOneShot(input, len, IV, outputLen) {
+    const shared = !sha512OneShotBusy;
+    const S = shared ? SHA512_S : new Int32Array(16);
+    const Wh = shared ? SHA512_W_H : new Uint32Array(16);
+    const Wl = shared ? SHA512_W_L : new Uint32Array(16);
+    if (shared)
+      sha512OneShotBusy = true;
+    try {
+      return sha512OneShotCore(input, len, IV, outputLen, S, Wh, Wl);
+    } finally {
+      clean(S, Wh, Wl);
+      if (shared)
+        sha512OneShotBusy = false;
+    }
+  }
+  function sha512Wrap(stateful, IV) {
+    const outputLen = stateful.outputLen;
+    return _wrapShortHash(stateful, 239, (input, len) => sha512HashOneShot(input, len, IV, outputLen));
+  }
+  var SHA256_K, SHA256_W, sha256OneShotBusy, SHA256_S, SHA2_32B, _SHA256, SHA512_K, SHA512_W_H, SHA512_W_L, SHA512_S, sha512OneShotBusy, SHA2_64B, _SHA512, sha256, sha512;
   var init_sha2 = __esm({
     "node_modules/@noble/hashes/sha2.js"() {
       init_md();
@@ -1720,9 +1866,77 @@
           super(32, SHA256_IV);
         }
       };
+      SHA512_K = /* @__PURE__ */ (() => {
+        const K = new Uint32Array(160);
+        const big = BigInt;
+        const _2n5 = big(2);
+        const _3n3 = big(3);
+        const _2_32n = big(2 ** 32);
+        for (let p = 2, i = 0; i < 160; p++) {
+          let d = 2;
+          while (p % d)
+            d++;
+          if (d < p)
+            continue;
+          const n = big(p) << big(192);
+          let y = big(Math.ceil(Math.cbrt(p) * 2 ** 40)) << big(24);
+          let x;
+          do {
+            x = y;
+            y = (_2n5 * x + n / (x * x)) / _3n3;
+          } while (y < x);
+          K[i++] = Number(x / _2_32n);
+          K[i++] = Number(x % _2_32n);
+        }
+        return K;
+      })();
+      SHA512_W_H = /* @__PURE__ */ new Uint32Array(16);
+      SHA512_W_L = /* @__PURE__ */ new Uint32Array(16);
+      SHA512_S = /* @__PURE__ */ new Int32Array(16);
+      sha512OneShotBusy = false;
+      SHA2_64B = class extends HashMD {
+        constructor(outputLen, IV) {
+          super(128, outputLen, 16, false);
+          // Chaining value as sixteen high/low u32 halves: Ah, Al, Bh, Bl, ..., Hh, Hl. The shared
+          // compressor updates it in place, so `process()` copies no state in or out. Int32Array matches
+          // the compressor's other callers (one element type at every call site).
+          __publicField(this, "S");
+          this.S = new Int32Array(IV);
+        }
+        get() {
+          return this.S;
+        }
+        _cloneInto(to) {
+          (to || (to = new this.constructor())).S.set(this.S);
+          return this._cloneIntoMeta(to);
+        }
+        process(view, offset) {
+          for (let i = 0; i < 16; i++, offset += 8) {
+            SHA512_W_H[i] = view.getUint32(offset);
+            SHA512_W_L[i] = view.getUint32(offset + 4);
+          }
+          sha512Compress(this.S, SHA512_W_H, SHA512_W_L);
+        }
+        roundClean() {
+          clean(SHA512_W_H, SHA512_W_L);
+        }
+        destroy() {
+          this.destroyed = true;
+          clean(this.buffer, this.S);
+        }
+      };
+      _SHA512 = class extends SHA2_64B {
+        constructor() {
+          super(64, SHA512_IV);
+        }
+      };
       sha256 = /* @__PURE__ */ sha256Wrap(
         /* @__PURE__ */ _createHasher(() => new _SHA256(), /* @__PURE__ */ oidNist(1)),
         SHA256_IV
+      );
+      sha512 = /* @__PURE__ */ sha512Wrap(
+        /* @__PURE__ */ _createHasher(() => new _SHA512(), /* @__PURE__ */ oidNist(3)),
+        SHA512_IV
       );
     }
   });
@@ -4853,7 +5067,7 @@
     iter(fields, false);
     iter(optFields, true);
   }
-  var abytes2, anumber2, hasOwn3, bytesToHex2, hexToBytes2, isBytes2, randomBytes3, _0n, _1n, atitle2, bitMask;
+  var abytes2, anumber2, hasOwn3, bytesToHex2, concatBytes2, hexToBytes2, isBytes2, randomBytes3, _0n, _1n, atitle2, bitMask;
   var init_utils3 = __esm({
     "node_modules/@noble/curves/utils.js"() {
       init_utils();
@@ -4861,6 +5075,7 @@
       anumber2 = anumber;
       hasOwn3 = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
       bytesToHex2 = bytesToHex;
+      concatBytes2 = (...arrays) => concatBytes(...arrays);
       hexToBytes2 = (hex) => hexToBytes(hex);
       isBytes2 = isBytes;
       randomBytes3 = (bytesLength) => randomBytes(bytesLength);
@@ -4958,8 +5173,8 @@
       throw new Error("invert: does not exist");
     return mod(x, modulo);
   }
-  function assertIsSquare(Fp, root, n) {
-    const F3 = Fp;
+  function assertIsSquare(Fp2, root, n) {
+    const F3 = Fp2;
     if (!F3.eql(F3.sqr(root), n))
       throw new Error("Cannot find square root");
   }
@@ -4967,15 +5182,15 @@
     if ((order & _1n2) === _0n2)
       throw new Error(fnName + ": expected odd modulus, got " + order);
   }
-  function sqrt3mod4(Fp, n) {
-    const F3 = Fp;
+  function sqrt3mod4(Fp2, n) {
+    const F3 = Fp2;
     const p1div4 = (F3.ORDER + _1n2) / _4n;
     const root = F3.pow(n, p1div4);
     assertIsSquare(F3, root, n);
     return root;
   }
-  function sqrt5mod8(Fp, n) {
-    const F3 = Fp;
+  function sqrt5mod8(Fp2, n) {
+    const F3 = Fp2;
     const p5div8 = (F3.ORDER - _5n) / _8n;
     const n2 = F3.mul(n, _2n);
     const v = F3.pow(n2, p5div8);
@@ -4992,8 +5207,8 @@
     const c2 = tn(Fp_, c1);
     const c3 = tn(Fp_, Fp_.neg(c1));
     const c4 = (P2 + _7n) / _16n;
-    return ((Fp, n) => {
-      const F3 = Fp;
+    return ((Fp2, n) => {
+      const F3 = Fp2;
       let tv1 = F3.pow(n, c4);
       let tv2 = F3.mul(tv1, c1);
       const tv3 = F3.mul(tv1, c2);
@@ -5028,8 +5243,8 @@
       return sqrt3mod4;
     let cc = _Fp.pow(Z, Q3);
     const Q1div2 = (Q3 + _1n2) / _2n;
-    return function tonelliSlow(Fp, n) {
-      const F3 = Fp;
+    return function tonelliSlow(Fp2, n) {
+      const F3 = Fp2;
       if (F3.is0(n))
         return n;
       if (FpLegendre(F3, n) !== 1)
@@ -5083,11 +5298,11 @@
       throw new Error("invalid field: expected ORDER > 1, got " + field.ORDER);
     return field;
   }
-  function FpInvertBatch(Fp, nums, passZero = false) {
-    validateField(Fp);
+  function FpInvertBatch(Fp2, nums, passZero = false) {
+    validateField(Fp2);
     aarray(nums, "nums");
     abool2(passZero, "passZero");
-    const F3 = Fp;
+    const F3 = Fp2;
     const inverted = new Array(nums.length).fill(passZero ? F3.ZERO : void 0);
     const multipliedAcc = nums.reduce((acc, num, i) => {
       if (F3.is0(num))
@@ -5104,9 +5319,9 @@
     }, invertedAcc);
     return inverted;
   }
-  function FpLegendre(Fp, n) {
-    validateField(Fp);
-    const F3 = Fp;
+  function FpLegendre(Fp2, n) {
+    validateField(Fp2);
+    const F3 = Fp2;
     aoddModulus(F3.ORDER, "FpLegendre");
     const p1mod2 = (F3.ORDER - _1n2) / _2n;
     const powered = F3.pow(n, p1mod2);
@@ -5484,14 +5699,14 @@
       if (!(isPosBig(val) && val !== _0n3))
         throw new Error(`CURVE.${p} must be positive bigint`);
     }
-    const Fp = createField(own.p, _getOwnOption(curveOpts, "Fp"), FpFnLE);
+    const Fp2 = createField(own.p, _getOwnOption(curveOpts, "Fp"), FpFnLE);
     const Fn = createField(own.n, _getOwnOption(curveOpts, "Fn"), FpFnLE);
     for (const p of ["Gx", "Gy", "a", _b]) {
-      if (!Fp.isValid(own[p]))
+      if (!Fp2.isValid(own[p]))
         throw new Error(`CURVE.${p} must be valid field element of CURVE.Fp`);
     }
     CURVE = Object.freeze({ ...CURVE, ...own });
-    return { CURVE, Fp, Fn };
+    return { CURVE, Fp: Fp2, Fn };
   }
   function createKeygen(randomSecretKey, getPublicKey) {
     return function keygen(seed) {
@@ -5721,50 +5936,50 @@
   });
 
   // node_modules/@noble/curves/abstract/edwards.js
-  function isEdValidXY(Fp, CURVE, x, y) {
-    const x2 = Fp.sqr(x);
-    const y2 = Fp.sqr(y);
-    const left = Fp.add(Fp.mul(CURVE.a, x2), y2);
-    const right = Fp.add(Fp.ONE, Fp.mul(CURVE.d, Fp.mul(x2, y2)));
-    return Fp.eql(left, right);
+  function isEdValidXY(Fp2, CURVE, x, y) {
+    const x2 = Fp2.sqr(x);
+    const y2 = Fp2.sqr(y);
+    const left = Fp2.add(Fp2.mul(CURVE.a, x2), y2);
+    const right = Fp2.add(Fp2.ONE, Fp2.mul(CURVE.d, Fp2.mul(x2, y2)));
+    return Fp2.eql(left, right);
   }
   function edwards(params, extraOpts = {}) {
     validateObject(extraOpts, {}, { FpFnLE: "boolean" }, "extraOpts");
     const opts = extraOpts;
     const validated = createCurveFields("edwards", params, opts, _getOwnOption(opts, "FpFnLE"));
-    const { Fp, Fn } = validated;
+    const { Fp: Fp2, Fn } = validated;
     let CURVE = validated.CURVE;
     const { h: cofactor } = CURVE;
-    if (FpLegendre(Fp, CURVE.a) !== 1)
+    if (FpLegendre(Fp2, CURVE.a) !== 1)
       throw new Error("edwards: CURVE.a must be a square in Fp for complete addition formulas");
-    if (FpLegendre(Fp, CURVE.d) !== -1)
+    if (FpLegendre(Fp2, CURVE.d) !== -1)
       throw new Error("edwards: CURVE.d must be a non-square in Fp for complete addition formulas");
     validateObject(opts, {}, { uvRatio: "function", randomBytes: "function" });
     const randomBytes4 = _getOwnOption(opts, "randomBytes") ?? randomBytes3;
     const uvRatioOpt = _getOwnOption(opts, "uvRatio");
-    const MASK = _2n2 << BigInt(Fp.BYTES * 8) - _1n4;
-    if (!Fp.isLE)
+    const MASK = _2n2 << BigInt(Fp2.BYTES * 8) - _1n4;
+    if (!Fp2.isLE)
       throw new RangeError("edwards: Fp must be little-endian");
-    if (Fp.ORDER >= MASK >> _1n4)
+    if (Fp2.ORDER >= MASK >> _1n4)
       throw new RangeError("edwards: Fp needs a spare top bit for the sign of x, use wider Fp");
     function isOdd(n) {
-      if (!Fp.isOdd)
+      if (!Fp2.isOdd)
         throw new Error("Field does not have .isOdd()");
-      return Fp.isOdd(n);
+      return Fp2.isOdd(n);
     }
     const uvRatio2 = uvRatioOpt === void 0 ? (u, v) => {
       try {
-        return { isValid: true, value: Fp.sqrt(Fp.div(u, v)) };
+        return { isValid: true, value: Fp2.sqrt(Fp2.div(u, v)) };
       } catch (e) {
         return { isValid: false, value: _0n4 };
       }
     } : uvRatioOpt;
-    if (!isEdValidXY(Fp, CURVE, CURVE.Gx, CURVE.Gy))
+    if (!isEdValidXY(Fp2, CURVE, CURVE.Gx, CURVE.Gy))
       throw new Error("bad curve params: generator point");
-    const mulA = Fp.eql(CURVE.a, Fp.neg(Fp.ONE)) ? (x) => Fp.neg(x) : Fp.eql(CURVE.a, Fp.ONE) ? (x) => x : (x) => Fp.mul(CURVE.a, x);
+    const mulA = Fp2.eql(CURVE.a, Fp2.neg(Fp2.ONE)) ? (x) => Fp2.neg(x) : Fp2.eql(CURVE.a, Fp2.ONE) ? (x) => x : (x) => Fp2.mul(CURVE.a, x);
     function acoord(title, n, banZero = false) {
       const min = banZero ? _1n4 : _0n4;
-      aInRange("coordinate " + title, n, min, Fp.ORDER);
+      aInRange("coordinate " + title, n, min, Fp2.ORDER);
       return n;
     }
     function aedpoint(other) {
@@ -5797,11 +6012,11 @@
         const { x, y } = p || {};
         acoord("x", x);
         acoord("y", y);
-        return new _Point(x, y, Fp.ONE, Fp.mul(x, y));
+        return new _Point(x, y, Fp2.ONE, Fp2.mul(x, y));
       }
       // Uses algo from RFC8032 5.1.3.
       static fromBytes(bytes, zip215 = false) {
-        const len = Fp.BYTES;
+        const len = Fp2.BYTES;
         const { a, d } = CURVE;
         bytes = copyBytes3(abytes2(bytes, len, "point"));
         abool2(zip215, "zip215");
@@ -5809,21 +6024,21 @@
         const lastByte = bytes[len - 1];
         normed[len - 1] = lastByte & ~128;
         const y = bytesToNumberLE(normed);
-        const max = zip215 ? MASK : Fp.ORDER;
+        const max = zip215 ? MASK : Fp2.ORDER;
         aInRange("point.y", y, _0n4, max);
-        const y2 = Fp.sqr(y);
-        const u = Fp.sub(y2, Fp.ONE);
-        const v = Fp.sub(Fp.mulN(d, y2), a);
+        const y2 = Fp2.sqr(y);
+        const u = Fp2.sub(y2, Fp2.ONE);
+        const v = Fp2.sub(Fp2.mulN(d, y2), a);
         let { isValid, value: x } = uvRatio2(u, v);
         if (!isValid)
           throw new RangeError("bad point: invalid y coordinate");
         const isXOdd = isOdd(x);
         const isLastByteOdd = (lastByte & 128) !== 0;
-        if (!zip215 && Fp.is0(x) && isLastByteOdd)
+        if (!zip215 && Fp2.is0(x) && isLastByteOdd)
           throw new RangeError("bad point: x=0 and x_0=1");
         if (isLastByteOdd !== isXOdd)
-          x = Fp.neg(x);
-        return _Point.fromAffine({ x, y: zip215 ? Fp.create(y) : y });
+          x = Fp2.neg(x);
+        return _Point.fromAffine({ x, y: zip215 ? Fp2.create(y) : y });
       }
       static fromHex(hex, zip215 = false) {
         return _Point.fromBytes(hexToBytes2(hex), zip215);
@@ -5848,18 +6063,18 @@
         if (p.is0())
           throw new RangeError("bad point: ZERO");
         const { X, Y, Z, T } = p;
-        const X2 = Fp.sqr(X);
-        const Y2 = Fp.sqr(Y);
-        const Z2 = Fp.sqr(Z);
-        const Z4 = Fp.sqr(Z2);
-        const aX2 = Fp.mul(X2, a);
-        const left = Fp.mul(Fp.add(aX2, Y2), Z2);
-        const right = Fp.add(Z4, Fp.mul(d, Fp.mul(X2, Y2)));
-        if (!Fp.eql(left, right))
+        const X2 = Fp2.sqr(X);
+        const Y2 = Fp2.sqr(Y);
+        const Z2 = Fp2.sqr(Z);
+        const Z4 = Fp2.sqr(Z2);
+        const aX2 = Fp2.mul(X2, a);
+        const left = Fp2.mul(Fp2.add(aX2, Y2), Z2);
+        const right = Fp2.add(Z4, Fp2.mul(d, Fp2.mul(X2, Y2)));
+        if (!Fp2.eql(left, right))
           throw new RangeError("bad point: equation left != right (1)");
-        const XY = Fp.mul(X, Y);
-        const ZT = Fp.mul(Z, T);
-        if (!Fp.eql(XY, ZT))
+        const XY = Fp2.mul(X, Y);
+        const ZT = Fp2.mul(Z, T);
+        if (!Fp2.eql(XY, ZT))
           throw new RangeError("bad point: equation left != right (2)");
       }
       // Compare one point to another.
@@ -5867,36 +6082,36 @@
         aedpoint(other);
         const { X: X1, Y: Y1, Z: Z1 } = this;
         const { X: X2, Y: Y2, Z: Z2 } = other;
-        const X1Z2 = Fp.mul(X1, Z2);
-        const X2Z1 = Fp.mul(X2, Z1);
-        const Y1Z2 = Fp.mul(Y1, Z2);
-        const Y2Z1 = Fp.mul(Y2, Z1);
-        return Fp.eql(X1Z2, X2Z1) && Fp.eql(Y1Z2, Y2Z1);
+        const X1Z2 = Fp2.mul(X1, Z2);
+        const X2Z1 = Fp2.mul(X2, Z1);
+        const Y1Z2 = Fp2.mul(Y1, Z2);
+        const Y2Z1 = Fp2.mul(Y2, Z1);
+        return Fp2.eql(X1Z2, X2Z1) && Fp2.eql(Y1Z2, Y2Z1);
       }
       is0() {
         return this.equals(_Point.ZERO);
       }
       negate() {
-        return new _Point(Fp.neg(this.X), this.Y, this.Z, Fp.neg(this.T));
+        return new _Point(Fp2.neg(this.X), this.Y, this.Z, Fp2.neg(this.T));
       }
       // Fast algo for doubling Extended Point.
       // https://hyperelliptic.org/EFD/g1p/auto-twisted-extended.html#doubling-dbl-2008-hwcd
       // Cost: 4M + 4S + 1*a + 6add + 1*2.
       double() {
         const { X: X1, Y: Y1, Z: Z1 } = this;
-        const A = Fp.sqr(X1);
-        const B = Fp.sqr(Y1);
-        const C = Fp.mul(Fp.sqr(Z1), _2n2);
+        const A = Fp2.sqr(X1);
+        const B = Fp2.sqr(Y1);
+        const C = Fp2.mul(Fp2.sqr(Z1), _2n2);
         const D2 = mulA(A);
-        const x1y1 = Fp.addN(X1, Y1);
-        const E = Fp.sub(Fp.subN(Fp.sqr(x1y1), A), B);
-        const G = Fp.addN(D2, B);
-        const F3 = Fp.subN(G, C);
-        const H = Fp.subN(D2, B);
-        const X3 = Fp.mul(E, F3);
-        const Y3 = Fp.mul(G, H);
-        const T3 = Fp.mul(E, H);
-        const Z3 = Fp.mul(F3, G);
+        const x1y1 = Fp2.addN(X1, Y1);
+        const E = Fp2.sub(Fp2.subN(Fp2.sqr(x1y1), A), B);
+        const G = Fp2.addN(D2, B);
+        const F3 = Fp2.subN(G, C);
+        const H = Fp2.subN(D2, B);
+        const X3 = Fp2.mul(E, F3);
+        const Y3 = Fp2.mul(G, H);
+        const T3 = Fp2.mul(E, H);
+        const Z3 = Fp2.mul(F3, G);
         return new _Point(X3, Y3, Z3, T3);
       }
       // Fast algo for adding 2 Extended Points.
@@ -5907,18 +6122,18 @@
         const { d } = CURVE;
         const { X: X1, Y: Y1, Z: Z1, T: T1 } = this;
         const { X: X2, Y: Y2, Z: Z2, T: T2 } = other;
-        const A = Fp.mul(X1, X2);
-        const B = Fp.mul(Y1, Y2);
-        const C = Fp.mul(Fp.mulN(T1, d), T2);
-        const D2 = Fp.mul(Z1, Z2);
-        const E = Fp.sub(Fp.subN(Fp.mulN(Fp.addN(X1, Y1), Fp.addN(X2, Y2)), A), B);
-        const F3 = Fp.subN(D2, C);
-        const G = Fp.addN(D2, C);
-        const H = Fp.sub(B, mulA(A));
-        const X3 = Fp.mul(E, F3);
-        const Y3 = Fp.mul(G, H);
-        const T3 = Fp.mul(E, H);
-        const Z3 = Fp.mul(F3, G);
+        const A = Fp2.mul(X1, X2);
+        const B = Fp2.mul(Y1, Y2);
+        const C = Fp2.mul(Fp2.mulN(T1, d), T2);
+        const D2 = Fp2.mul(Z1, Z2);
+        const E = Fp2.sub(Fp2.subN(Fp2.mulN(Fp2.addN(X1, Y1), Fp2.addN(X2, Y2)), A), B);
+        const F3 = Fp2.subN(D2, C);
+        const G = Fp2.addN(D2, C);
+        const H = Fp2.sub(B, mulA(A));
+        const X3 = Fp2.mul(E, F3);
+        const Y3 = Fp2.mul(G, H);
+        const T3 = Fp2.mul(E, H);
+        const Z3 = Fp2.mul(F3, G);
         return new _Point(X3, Y3, Z3, T3);
       }
       subtract(other) {
@@ -5968,13 +6183,13 @@
         const { X, Y, Z } = p;
         const is0 = p.is0();
         if (iz == null)
-          iz = is0 ? Fp.create(_8n2) : Fp.inv(Z);
-        const x = Fp.mul(X, iz);
-        const y = Fp.mul(Y, iz);
-        const zz = Fp.mul(Z, iz);
+          iz = is0 ? Fp2.create(_8n2) : Fp2.inv(Z);
+        const x = Fp2.mul(X, iz);
+        const y = Fp2.mul(Y, iz);
+        const zz = Fp2.mul(Z, iz);
         if (is0)
-          return { x: Fp.ZERO, y: Fp.ONE };
-        if (!Fp.eql(zz, Fp.ONE))
+          return { x: Fp2.ZERO, y: Fp2.ONE };
+        if (!Fp2.eql(zz, Fp2.ONE))
           throw new Error("invZ was invalid");
         return { x, y };
       }
@@ -5991,7 +6206,7 @@
       }
       toBytes() {
         const { x, y } = this.toAffine();
-        const bytes = Fp.toBytes(y);
+        const bytes = Fp2.toBytes(y);
         bytes[bytes.length - 1] |= isOdd(x) ? 128 : 0;
         return bytes;
       }
@@ -6002,9 +6217,9 @@
         return `<Point ${this.is0() ? "ZERO" : this.toHex()}>`;
       }
     };
-    __publicField(_Point, "BASE", new _Point(CURVE.Gx, CURVE.Gy, Fp.ONE, Fp.mul(CURVE.Gx, CURVE.Gy)));
-    __publicField(_Point, "ZERO", new _Point(Fp.ZERO, Fp.ONE, Fp.ONE, Fp.ZERO));
-    __publicField(_Point, "Fp", Fp);
+    __publicField(_Point, "BASE", new _Point(CURVE.Gx, CURVE.Gy, Fp2.ONE, Fp2.mul(CURVE.Gx, CURVE.Gy)));
+    __publicField(_Point, "ZERO", new _Point(Fp2.ZERO, Fp2.ONE, Fp2.ONE, Fp2.ZERO));
+    __publicField(_Point, "Fp", Fp2);
     __publicField(_Point, "Fn", Fn);
     let Point = _Point;
     const normalize = (points) => normalizeZ(Point, points);
@@ -6014,6 +6229,174 @@
     Object.freeze(Point.prototype);
     Object.freeze(Point);
     return Point;
+  }
+  function eddsa(Point, cHash, eddsaOpts = {}) {
+    validatePointCons(Point);
+    if (typeof cHash !== "function")
+      throw new Error('"hash" function param is required');
+    const hash = cHash;
+    const opts = eddsaOpts;
+    validateObject(opts, {}, {
+      adjustScalarBytes: "function",
+      randomBytes: "function",
+      domain: "function",
+      prehash: "function",
+      zip215: "boolean",
+      mapToCurve: "function",
+      toMontgomery: "function",
+      toMontgomerySecret: "function"
+    });
+    const prehash = _getOwnOption(opts, "prehash");
+    const { BASE, Fp: Fp2, Fn } = Point;
+    if (!Fn.isLE)
+      throw new RangeError("eddsa: Fn must be little-endian");
+    const outputLen = hash.outputLen;
+    const expectedLen = 2 * Fp2.BYTES;
+    if (outputLen !== void 0) {
+      asafenumber(outputLen, "hash.outputLen");
+      if (outputLen !== expectedLen)
+        throw new Error(`hash.outputLen must be ${expectedLen}, got ${outputLen}`);
+    }
+    const randomBytes4 = _getOwnOption(opts, "randomBytes") ?? randomBytes3;
+    const toMontgomery2 = _getOwnOption(opts, "toMontgomery");
+    const toMontgomerySecret2 = _getOwnOption(opts, "toMontgomerySecret");
+    const adjustScalarBytesOpt = _getOwnOption(opts, "adjustScalarBytes");
+    const adjustScalarBytes2 = adjustScalarBytesOpt === void 0 ? (bytes) => bytes : adjustScalarBytesOpt;
+    const domainOpt = _getOwnOption(opts, "domain");
+    const domain = domainOpt === void 0 ? (data, ctx, phflag) => {
+      abool2(phflag, "phflag");
+      if (ctx.length || phflag)
+        throw new Error("Contexts/pre-hash are not supported");
+      return data;
+    } : domainOpt;
+    function modN_LE(hash2) {
+      return Fn.create(bytesToNumberLE(hash2));
+    }
+    function getPrivateScalar(key) {
+      const len = lengths.secretKey;
+      abytes2(key, lengths.secretKey, "secretKey");
+      const hashed = abytes2(hash(key), 2 * len, "hashedSecretKey");
+      const head = adjustScalarBytes2(hashed.slice(0, len));
+      const prefix = hashed.slice(len, 2 * len);
+      const scalar = modN_LE(head);
+      return { head, prefix, scalar };
+    }
+    function getExtendedPublicKey(secretKey) {
+      const { head, prefix, scalar } = getPrivateScalar(secretKey);
+      const point = BASE.multiply(scalar);
+      const pointBytes = point.toBytes();
+      return { head, prefix, scalar, point, pointBytes };
+    }
+    function getPublicKey(secretKey) {
+      return getExtendedPublicKey(secretKey).pointBytes;
+    }
+    function hashDomainToScalar(context = Uint8Array.of(), ...msgs) {
+      const msg = concatBytes2(...msgs);
+      return modN_LE(hash(domain(msg, abytes2(context, void 0, "context"), !!prehash)));
+    }
+    function sign(msg, secretKey, options = {}) {
+      validateObject(options, {}, {}, "options");
+      msg = copyBytes3(abytes2(msg, void 0, "message"));
+      let context = _getOwnOption(options, "context");
+      if (context !== void 0)
+        context = copyBytes3(abytes2(context, void 0, "context"));
+      if (prehash)
+        msg = prehash(msg);
+      const { prefix, scalar, pointBytes } = getExtendedPublicKey(secretKey);
+      const r = hashDomainToScalar(context, prefix, msg);
+      const R = BASE.multiply(r).toBytes();
+      const k = hashDomainToScalar(context, R, pointBytes, msg);
+      const s = Fn.create(r + k * scalar);
+      if (!Fn.isValid(s))
+        throw new Error("sign failed: invalid s");
+      const rs = concatBytes2(R, Fn.toBytes(s));
+      return abytes2(rs, lengths.signature, "result");
+    }
+    const verifyOpts = {
+      zip215: _getOwnOption(opts, "zip215")
+    };
+    function verify(sig, msg, publicKey, options = verifyOpts) {
+      validateObject(options);
+      const context = _getOwnOption(options, "context");
+      const zip215Option = _getOwnOption(options, "zip215");
+      const zip215 = zip215Option === void 0 ? !!verifyOpts.zip215 : zip215Option;
+      const len = lengths.signature;
+      sig = copyBytes3(abytes2(sig, len, "signature"));
+      msg = abytes2(msg, void 0, "message");
+      publicKey = copyBytes3(abytes2(publicKey, lengths.publicKey, "publicKey"));
+      if (zip215 !== void 0)
+        abool2(zip215, "zip215");
+      domain(Uint8Array.of(), context === void 0 ? Uint8Array.of() : abytes2(context, void 0, "context"), !!prehash);
+      if (prehash)
+        msg = prehash(msg);
+      const mid = len / 2;
+      const r = sig.subarray(0, mid);
+      const s = bytesToNumberLE(sig.subarray(mid, len));
+      let A, R, SB;
+      try {
+        A = Point.fromBytes(publicKey, zip215);
+        R = Point.fromBytes(r, zip215);
+        SB = BASE.multiplyUnsafe(s);
+      } catch (error) {
+        return false;
+      }
+      if (!zip215 && A.isSmallOrder())
+        return false;
+      const k = hashDomainToScalar(context, r, publicKey, msg);
+      const RkA = R.add(A.multiplyUnsafe(k));
+      return RkA.subtract(SB).clearCofactor().is0();
+    }
+    const _size = Fp2.BYTES;
+    const lengths = {
+      secretKey: _size,
+      publicKey: _size,
+      signature: 2 * _size,
+      seed: _size
+    };
+    function randomSecretKey(seed) {
+      seed = seed === void 0 ? randomBytes4(lengths.seed) : seed;
+      return abytes2(seed, lengths.seed, "seed");
+    }
+    function isValidSecretKey(key) {
+      return isBytes2(key) && key.length === lengths.secretKey;
+    }
+    function isValidPublicKey(key, zip215) {
+      if (zip215 !== void 0)
+        abool2(zip215, "zip215");
+      try {
+        return !!Point.fromBytes(key, zip215 === void 0 ? verifyOpts.zip215 : zip215);
+      } catch (error) {
+        return false;
+      }
+    }
+    const utils = {
+      getExtendedPublicKey,
+      randomSecretKey,
+      isValidSecretKey,
+      isValidPublicKey,
+      /** Converts an Edwards public key to a companion Montgomery public key. */
+      toMontgomery(publicKey) {
+        if (toMontgomery2 === void 0)
+          throw new Error("Montgomery conversion is not supported for this curve");
+        return toMontgomery2(Point.fromBytes(publicKey));
+      },
+      toMontgomerySecret(secretKey) {
+        if (toMontgomerySecret2 === void 0)
+          throw new Error("Montgomery conversion is not supported for this curve");
+        return toMontgomerySecret2(secretKey);
+      }
+    };
+    Object.freeze(lengths);
+    Object.freeze(utils);
+    return Object.freeze({
+      keygen: createKeygen(randomSecretKey, getPublicKey),
+      getPublicKey,
+      sign,
+      verify,
+      utils,
+      Point,
+      lengths
+    });
   }
   var _0n4, _1n4, _2n2, _4n3, _8n2;
   var init_edwards = __esm({
@@ -6237,9 +6620,23 @@
       x = mod(-x, P2);
     return { isValid: useRoot1 || useRoot2, value: x };
   }
-  var _0n6, _1n6, _2n4, _3n2, _5n2, _8n3, ed25519_CURVE_p, ed25519_CURVE, ED25519_SQRT_M1, ed25519_Point, x25519;
+  function toMontgomery(point) {
+    const { y } = point;
+    return Fp.toBytes(Fp.div(_1n6 + y, _1n6 - y));
+  }
+  function toMontgomerySecret(secretKey) {
+    const size = ed25519_Point.Fp.BYTES;
+    abytes(secretKey, size);
+    return adjustScalarBytes(sha512(secretKey.subarray(0, size))).slice(0, size);
+  }
+  function ed(opts) {
+    return eddsa(ed25519_Point, sha512, Object.assign({ adjustScalarBytes, toMontgomery, toMontgomerySecret, zip215: true }, opts));
+  }
+  var _0n6, _1n6, _2n4, _3n2, _5n2, _8n3, ed25519_CURVE_p, ed25519_CURVE, ED25519_SQRT_M1, ed25519_Point, Fp, ed25519, x25519;
   var init_ed25519 = __esm({
     "node_modules/@noble/curves/ed25519.js"() {
+      init_sha2();
+      init_utils();
       init_edwards();
       init_modular();
       init_montgomery();
@@ -6261,6 +6658,8 @@
       }))();
       ED25519_SQRT_M1 = /* @__PURE__ */ BigInt("19681161376707505956807079304988542015446066515923890162744021073123829784752");
       ed25519_Point = /* @__PURE__ */ edwards(ed25519_CURVE, { uvRatio });
+      Fp = /* @__PURE__ */ (() => ed25519_Point.Fp)();
+      ed25519 = /* @__PURE__ */ ed({});
       x25519 = /* @__PURE__ */ (() => {
         const P2 = ed25519_CURVE_p;
         const powPminus2 = (x) => {
@@ -6476,6 +6875,39 @@
         var xShared = x25519.getSharedSecret(xSeed, xCipherText);
         return hkdf(sha256, concat(kemShared, xShared), new Uint8Array(32), utf8(RECIPIENT_DOMAIN + "|hybrid"), 32);
       }
+      var RECEIPT_ED_SIG_SIZE = 64;
+      var RECEIPT_PQ_SIG_SIZE = 3309;
+      var RECEIPT_HYBRID_SIG_SIZE = 5 + RECEIPT_ED_SIG_SIZE + RECEIPT_PQ_SIG_SIZE;
+      function canonicalReceipt(caseId, ciphertextHash, cryptoVersion, timestamp) {
+        return "case_id=" + String(caseId) + "&ciphertext_hash=" + String(ciphertextHash) + "&crypto_ver=" + String(cryptoVersion) + "&ts=" + String(timestamp);
+      }
+      function verifyEd25519Receipt(caseId, ciphertextHash, cryptoVersion, timestamp, signatureBytes, edPk) {
+        try {
+          if (!signatureBytes || signatureBytes.length !== RECEIPT_ED_SIG_SIZE) return false;
+          if (!edPk || edPk.length !== 32) return false;
+          var msg = utf8(canonicalReceipt(caseId, ciphertextHash, cryptoVersion, timestamp));
+          return ed25519.verify(signatureBytes, msg, edPk);
+        } catch (_) {
+          return false;
+        }
+      }
+      function verifyHybridReceipt(caseId, ciphertextHash, cryptoVersion, timestamp, signatureBytes, edPk, pqPk) {
+        try {
+          if (!signatureBytes || signatureBytes.length !== RECEIPT_HYBRID_SIG_SIZE) return false;
+          var magic = bytesToHex3(signatureBytes.slice(0, 5));
+          if (magic !== "5644485331") return false;
+          if (!edPk || edPk.length !== 32) return false;
+          if (!pqPk || pqPk.length !== 1952) return false;
+          var edSig = signatureBytes.slice(5, 5 + RECEIPT_ED_SIG_SIZE);
+          var pqSig = signatureBytes.slice(5 + RECEIPT_ED_SIG_SIZE);
+          var msg = utf8(canonicalReceipt(caseId, ciphertextHash, cryptoVersion, timestamp));
+          var edOk = ed25519.verify(edSig, msg, edPk);
+          var pqOk = ml_dsa65.verify(pqSig, msg, pqPk);
+          return edOk && pqOk;
+        } catch (_) {
+          return false;
+        }
+      }
       var ROOT = typeof window !== "undefined" ? window : globalThis;
       ROOT.VeilPQ = {
         pickWords,
@@ -6503,6 +6935,10 @@
         verifyRecipientKey,
         hybridEncapsulate,
         hybridDecapsulate,
+        canonicalReceipt,
+        verifyEd25519Receipt,
+        verifyHybridReceipt,
+        RECEIPT_HYBRID_SIG_SIZE,
         _argon2idAsync: argon2idAsync,
         _sha256: sha256,
         _hkdf: hkdf
