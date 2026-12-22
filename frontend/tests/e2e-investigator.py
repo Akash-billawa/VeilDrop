@@ -210,11 +210,11 @@ def submit_report(page, url: str) -> tuple[str, str]:
         page.click("[data-wz='next']")
         if "submit" in label.lower():
             break
-    page.wait_for_timeout(5000)
+    page.wait_for_selector("#reveal-recovery", timeout=60_000)
+    page.click("#reveal-recovery")
+    page.wait_for_timeout(300)
     case_id = re.search(r"VEIL-[0-9A-F]{8,}", page.inner_text("body")).group(0)
-    secret = page.get_attribute(
-        "button[aria-label='Copy case code']", "data-copy"
-    )
+    secret = " ".join(page.inner_text("#recovery-value").split())
     return case_id, secret
 
 

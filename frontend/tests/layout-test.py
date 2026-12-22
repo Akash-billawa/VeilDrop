@@ -197,6 +197,137 @@ MEASURE_JS = r"""
 """
 
 
+FLOW_MEASURE_JS = r"""
+(width) => {
+  const TOL = 1.01;
+  const issues = [];
+  const rect = (el) => el.getBoundingClientRect();
+  const sw = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth);
+  if (sw > window.innerWidth + 1) issues.push(`horizontal overflow: scrollWidth=${sw} innerWidth=${window.innerWidth}`);
+
+  const steps = document.querySelector(".wizard-steps");
+  const compact = document.querySelector(".wizard-steps-compact");
+  if (width <= 768) {
+    if (steps && getComputedStyle(steps).display !== "none") issues.push("full progress list is visible on mobile");
+    if (!compact || getComputedStyle(compact).display === "none") issues.push("compact progress label missing on mobile");
+    else if (!/^Step \d of 5: /.test(compact.textContent.trim())) issues.push(`compact progress text: ${compact.textContent.trim()}`);
+    const nav = [...document.querySelectorAll(".wizard-nav")].find((el) => !el.classList.contains("hidden") && getComputedStyle(el).display !== "none");
+    if (nav) {
+      const r = rect(nav);
+      const cs = getComputedStyle(nav);
+      if (cs.position !== "fixed") issues.push("mobile action bar is not fixed");
+      if (r.bottom > window.innerHeight + TOL) issues.push(`action bar below viewport: bottom=${r.bottom.toFixed(1)}`);
+      if (r.left > TOL || r.right < window.innerWidth - TOL) issues.push("action bar does not span viewport width");
+      if ((parseFloat(cs.paddingBottom) || 0) < 12) issues.push("action bar has no bottom padding");
+      nav.querySelectorAll(".btn").forEach((b) => {
+        const br = rect(b);
+        if (br.left < -TOL || br.right > window.innerWidth + TOL) issues.push("action bar button out of viewport");
+      });
+    }
+  } else if (steps && getComputedStyle(steps).display === "none") {
+    issues.push("progress list is hidden on desktop");
+  }
+  const heading = document.querySelector("#wizard-step-heading");
+  if (!heading || rect(heading).width === 0) issues.push("step heading missing or hidden");
+  if (steps) {
+    const sr = rect(steps);
+    steps.querySelectorAll(".wstep").forEach((s) => {
+      const r = rect(s);
+      if (r.left < sr.left - TOL || r.right > sr.right + TOL) issues.push("progress step overflows its list");
+    });
+  }
+
+  const skipTags = new Set(["SVG", "PATH", "CIRCLE", "LINE", "POLYLINE", "RECT", "IMG", "SCRIPT", "STYLE"]);
+  for (const el of document.querySelectorAll(".site *")) {
+    if (skipTags.has(el.tagName)) continue;
+    if (!el.textContent || !el.textContent.trim()) continue;
+    const style = getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden") continue;
+    if (el.closest("[hidden]") || el.closest(".hidden") || el.closest(".sr-only")) continue;
+    if (el.clientWidth === 0) continue;
+    const clips = style.overflowX !== "visible" || style.whiteSpace === "nowrap" || style.textOverflow === "ellipsis";
+    if (clips && el.scrollWidth > el.clientWidth + 1) {
+      const cls = typeof el.className === "string" ? el.className.split(" ")[0] : "";
+      issues.push(`clipped text: <${el.tagName.toLowerCase()}${cls ? "." + cls : ""}> scrollWidth=${el.scrollWidth} clientWidth=${el.clientWidth} text="${el.textContent.trim().slice(0, 40)}"`);
+    }
+  }
+  for (const el of document.querySelectorAll(".reporter-site main input, .reporter-site main textarea, .reporter-site main button, .reporter-site main .cat-card, .reporter-site main .retention-card")) {
+    const style = getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden") continue;
+    const r = rect(el);
+    if (r.width === 0 || r.height === 0) continue;
+    if (r.left < -TOL || r.right > window.innerWidth + TOL) {
+      const cls = typeof el.className === "string" ? el.className.split(" ")[0] : "";
+      issues.push(`control out of viewport: <${el.tagName.toLowerCase()}${cls ? "." + cls : ""}> ${r.left.toFixed(1)}..${r.right.toFixed(1)}`);
+    }
+  }
+  return issues;
+}
+"""
+
+CASE_MEASURE_JS = r"""
+(width) => {
+  const TOL = 1.01;
+  const issues = [];
+  const rect = (el) => el.getBoundingClientRect();
+  const sw = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth);
+  if (sw > window.innerWidth + 1) issues.push(`horizontal overflow: scrollWidth=${sw} innerWidth=${window.innerWidth}`);
+  const recovery = document.querySelector("#recovery-value");
+  if (!recovery) { issues.push("case code grid missing"); return issues; }
+  const chips = [...recovery.querySelectorAll(".code-chip")];
+  if (chips.length !== 7) issues.push(`expected 7 code chips, found ${chips.length}`);
+  if (recovery.scrollWidth > recovery.clientWidth + 1) issues.push(`case code grid scrolls horizontally: ${recovery.scrollWidth} > ${recovery.clientWidth}`);
+  const rr = rect(recovery);
+  const rows = new Set(chips.map((c) => Math.round(rect(c).top)));
+  if (rows.size < 2) issues.push("case code chips are on a single line");
+  chips.forEach((chip, i) => {
+    const r = rect(chip);
+    const cs = getComputedStyle(chip);
+    if (r.left < rr.left - TOL || r.right > rr.right + TOL) issues.push(`chip ${i + 1} outside code grid`);
+    if (r.left < -TOL || r.right > window.innerWidth + TOL) issues.push(`chip ${i + 1} outside viewport`);
+    if (chip.scrollWidth > chip.clientWidth + 1) issues.push(`chip ${i + 1} clipped: ${chip.scrollWidth} > ${chip.clientWidth}`);
+    if (parseFloat(cs.fontSize) < 16) issues.push(`chip ${i + 1} font size too small: ${cs.fontSize}`);
+    if (cs.userSelect === "none" || cs.webkitUserSelect === "none") issues.push(`chip ${i + 1} is not selectable`);
+    if (chip.textContent.trim().length !== 6) issues.push(`chip ${i + 1} text unexpected: ${chip.textContent.trim()}`);
+  });
+  const card = document.querySelector(".credential-card");
+  if (card) {
+    const cr = rect(card);
+    if (cr.left < -TOL || cr.right > window.innerWidth + TOL) issues.push("credential card out of viewport");
+  }
+  const caseId = document.querySelector("#case-id-value");
+  if (caseId && caseId.scrollWidth > caseId.clientWidth + 1) issues.push("case ID clipped");
+  if (document.querySelectorAll(".toast-root .toast").length) issues.push("toast visible on case-created screen");
+  const alertEl = document.querySelector("#failed-attachments-alert");
+  if (!alertEl) issues.push("failed-attachment warning missing");
+  const skipTags = new Set(["SVG", "PATH", "CIRCLE", "LINE", "POLYLINE", "RECT", "IMG", "SCRIPT", "STYLE"]);
+  for (const el of document.querySelectorAll(".site *")) {
+    if (skipTags.has(el.tagName)) continue;
+    if (!el.textContent || !el.textContent.trim()) continue;
+    const style = getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden") continue;
+    if (el.closest("[hidden]") || el.closest(".hidden") || el.closest(".sr-only")) continue;
+    if (el.clientWidth === 0) continue;
+    const clips = style.overflowX !== "visible" || style.whiteSpace === "nowrap" || style.textOverflow === "ellipsis";
+    if (clips && el.scrollWidth > el.clientWidth + 1) {
+      const cls = typeof el.className === "string" ? el.className.split(" ")[0] : "";
+      issues.push(`clipped text: <${el.tagName.toLowerCase()}${cls ? "." + cls : ""}> scrollWidth=${el.scrollWidth} clientWidth=${el.clientWidth} text="${el.textContent.trim().slice(0, 40)}"`);
+    }
+  }
+  return issues;
+}
+"""
+
+SHOW_CASE_CREATED_JS = """
+({failed}) => {
+  window.VeilReporter.renderCaseCreated(document.getElementById('app'),
+    { case_id: 'VEIL-7F3A9C2B1D4E' },
+    { recovery: 'k7m#q2 p3x!v9 t8r@b4 w2n%y6 h5c&z8 j9s+f3 m4q?d7',
+      failedFiles: failed ? ['archive.zip'] : [] });
+}
+"""
+
+
 def server_running(url: str) -> bool:
     try:
         with urllib.request.urlopen(f"{url}/health", timeout=2) as resp:
@@ -222,6 +353,109 @@ def boot_server(url: str) -> subprocess.Popen | None:
         time.sleep(0.5)
     proc.terminate()
     raise RuntimeError(f"app did not become ready on {url}")
+
+
+def record_layout(failures: list[str], label: str, issues: list[str]) -> None:
+    if issues:
+        failures.append(f"{label}:")
+        failures.extend(f"  - {issue}" for issue in issues)
+        print(f"[layout] {label}: FAIL ({len(issues)} issues)")
+    else:
+        print(f"[layout] {label}: ok")
+
+
+def run_submit_layout(browser, url: str, theme: str, width: int, failures: list[str]) -> None:
+    context = browser.new_context(
+        viewport={"width": width, "height": HEIGHT},
+        reduced_motion="reduce",
+        color_scheme=theme,
+    )
+    context.add_init_script(f"try{{localStorage.setItem('veildrop-theme','{theme}')}}catch(e){{}}")
+    page = context.new_page()
+    errors: list[str] = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    page.route(
+        "**/api/v1/reporter/cases",
+        lambda route: route.fulfill(status=503, content_type="application/json", body='{"detail":"layout probe"}'),
+    )
+    try:
+        page.goto(f"{url}/#/submit", wait_until="networkidle")
+        page.evaluate("document.fonts.ready")
+        page.wait_for_timeout(200)
+        actual_theme = page.get_attribute("html", "data-theme")
+        if actual_theme != theme:
+            errors.append(f"theme is {actual_theme}, expected {theme}")
+
+        record_layout(failures, f"submit {width}px {theme} details", page.evaluate(FLOW_MEASURE_JS, width))
+        page.click(".cat-card")
+        page.fill("#f-title", "Layout probe report")
+        page.fill("#f-summary", "Summary for the layout probe.")
+        page.fill("#f-details", "Details for the layout probe.")
+        page.click("[data-wz='next']")
+        page.wait_for_timeout(100)
+        record_layout(failures, f"submit {width}px {theme} evidence", page.evaluate(FLOW_MEASURE_JS, width))
+
+        with page.expect_file_chooser() as chooser:
+            page.click("#dropzone")
+        chooser.value.set_files({"name": "probe.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4 probe"})
+        page.wait_for_selector(".file-row", timeout=10_000)
+        page.check("#f-ev-confirm")
+        page.click("[data-wz='next']")
+        page.wait_for_timeout(100)
+        record_layout(failures, f"submit {width}px {theme} retention", page.evaluate(FLOW_MEASURE_JS, width))
+
+        page.click("[data-wz='next']")
+        page.wait_for_timeout(100)
+        record_layout(failures, f"submit {width}px {theme} review", page.evaluate(FLOW_MEASURE_JS, width))
+
+        page.click("[data-wz='next']")
+        page.wait_for_selector("#protect-result .alert", timeout=60_000)
+        page.wait_for_timeout(100)
+        record_layout(failures, f"submit {width}px {theme} protect", page.evaluate(FLOW_MEASURE_JS, width))
+
+        page.evaluate(SHOW_CASE_CREATED_JS, {"failed": True})
+        page.wait_for_timeout(100)
+        if "k7m#q2" in page.content():
+            errors.append("case code exposed before Reveal")
+        page.click("#reveal-recovery")
+        page.wait_for_timeout(100)
+        record_layout(failures, f"case-created {width}px {theme}", page.evaluate(CASE_MEASURE_JS, width))
+        if errors:
+            record_layout(failures, f"submit {width}px {theme} page errors", errors)
+    except Exception as exc:
+        record_layout(failures, f"submit {width}px {theme}", [f"run aborted: {exc}"])
+    finally:
+        context.close()
+
+
+def run_case_layout(browser, url: str, theme: str, width: int, failures: list[str]) -> None:
+    context = browser.new_context(
+        viewport={"width": width, "height": HEIGHT},
+        reduced_motion="reduce",
+        color_scheme=theme,
+    )
+    context.add_init_script(f"try{{localStorage.setItem('veildrop-theme','{theme}')}}catch(e){{}}")
+    page = context.new_page()
+    errors: list[str] = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    try:
+        page.goto(f"{url}/#/submit", wait_until="networkidle")
+        page.evaluate("document.fonts.ready")
+        page.wait_for_timeout(200)
+        page.evaluate(SHOW_CASE_CREATED_JS, {"failed": True})
+        page.wait_for_timeout(100)
+        if "k7m#q2" in page.content():
+            errors.append("case code exposed before Reveal")
+        page.click("#reveal-recovery")
+        page.wait_for_timeout(100)
+        record_layout(failures, f"case-created {width}px {theme}", page.evaluate(CASE_MEASURE_JS, width))
+        if errors:
+            record_layout(failures, f"case-created {width}px {theme} page errors", errors)
+    except Exception as exc:
+        record_layout(failures, f"case-created {width}px {theme}", [f"run aborted: {exc}"])
+    finally:
+        context.close()
+
 
 
 def main() -> int:
@@ -266,6 +500,10 @@ def main() -> int:
                             f"[layout] {width}px {theme}: ok (container {result['left']:.0f}..{result['right']:.0f})"
                         )
                     context.close()
+            for theme in ("light", "dark"):
+                for width in WIDTHS:
+                    run_submit_layout(browser, args.url, theme, width, failures)
+                run_case_layout(browser, args.url, theme, 320, failures)
             browser.close()
     finally:
         if proc is not None and not args.keep_server:
@@ -280,11 +518,9 @@ def main() -> int:
         print("\n".join(failures))
         return 1
     print(
-        "\nLAYOUT TEST PASSED at "
+        "\nLAYOUT TEST PASSED: landing, submit flow and case-created at "
         + ", ".join(str(w) for w in WIDTHS)
-        + " in light and dark themes ("
-        + str(len(WIDTHS) * 2)
-        + " runs)"
+        + " wide, plus the case code at 320, in light and dark themes"
     )
     return 0
 
