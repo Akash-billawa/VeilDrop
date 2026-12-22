@@ -105,6 +105,9 @@
       window.VeilConfig = {
         contactEmail: cfg.contact_email || "",
         hostingProviders: cfg.hosting_providers || "",
+        quickExitUrl: cfg.quick_exit_url || "",
+        maxFilesPerCase: Number(cfg.max_files_per_case) || 0,
+        maxUploadSize: Number(cfg.max_upload_size) || 0,
       };
     })
     .finally(() => router.start());

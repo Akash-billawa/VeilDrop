@@ -11,10 +11,71 @@ window.VeilReporter = (() => {
     summary: "",
     details: "",
     files: [],
-    retention: "org",
+    retention: "30d",
     burnOnRead: false,
+    evidenceConfirm: false,
   };
   let wizardMount = null;
+  const STEP_NAMES = ["Details", "Evidence", "Retention", "Review", "Protect"];
+  const RETENTION_OPTIONS = [
+    { v: "24h", ttl: 1, title: "24 hours", desc: "Open for 24 hours. At expiry, the case can no longer be opened." },
+    { v: "7d", ttl: 7, title: "7 days", desc: "Open for 7 days. At expiry, the case can no longer be opened." },
+    { v: "30d", ttl: 30, title: "30 days", desc: "Open for 30 days. At expiry, the case can no longer be opened." },
+    { v: "90d", ttl: 90, title: "90 days", desc: "Open for 90 days. At expiry, the case can no longer be opened." },
+  ];
+  const MAX_FILES_FALLBACK = 20;
+  const MAX_UPLOAD_FALLBACK = 100 * 1024 * 1024;
+  const QUICK_EXIT_FALLBACK = "https://www.wikipedia.org/";
+  const DEFAULT_WIZARD = {
+    stage: 1, type: "", title: "", summary: "", details: "", files: [],
+    retention: "30d", burnOnRead: false, evidenceConfirm: false,
+  };
+  function resetWizardState() {
+    Object.assign(wizardState, { ...DEFAULT_WIZARD, files: [] });
+  }
+  function reporterConfig() {
+    const c = window.VeilConfig || {};
+    return {
+      quickExitUrl: c.quickExitUrl || QUICK_EXIT_FALLBACK,
+      maxFiles: Number(c.maxFilesPerCase) > 0 ? Number(c.maxFilesPerCase) : MAX_FILES_FALLBACK,
+      maxUploadSize: Number(c.maxUploadSize) > 0 ? Number(c.maxUploadSize) : MAX_UPLOAD_FALLBACK,
+    };
+  }
+  let quickExiting = false;
+  function wizardHasContent() {
+    return Boolean(
+      wizardState.type || wizardState.title || wizardState.summary || wizardState.details ||
+      wizardState.files.length || wizardState.burnOnRead || wizardState.evidenceConfirm ||
+      wizardState.retention !== "30d" || wizardState.stage > 1
+    );
+  }
+  function hasUnsavedWork() {
+    if (document.getElementById("wizard-body")) return wizardHasContent();
+    const created = document.getElementById("case-created-root");
+    if (created) return created.dataset.saved !== "true";
+    return false;
+  }
+  window.addEventListener("beforeunload", (e) => {
+    if (quickExiting || !hasUnsavedWork()) return;
+    e.preventDefault();
+    e.returnValue = "";
+  });
+  function quickExit() {
+    quickExiting = true;
+    resetWizardState();
+    memoryReporter = null;
+    try { sessionStorage.removeItem("veildrop-case-id"); } catch (_) {}
+    window.location.replace(reporterConfig().quickExitUrl);
+  }
+  function wireQuickExit(mount) {
+    const btn = mount.querySelector("[data-quick-exit]");
+    if (btn) btn.addEventListener("click", (e) => { e.preventDefault(); quickExit(); });
+  }
+  function announce(live, message) {
+    if (!live) return;
+    live.textContent = "";
+    window.setTimeout(() => { if (live.isConnected) live.textContent = message; }, 30);
+  }
 
   /* ---------- Live vault API + local reporter state ---------- */
   const API = "";
@@ -185,6 +246,22 @@ window.VeilReporter = (() => {
     return n + " B";
   }
 
+  function friendlyFileType(file) {
+    const type = String((file && file.type) || "").toLowerCase();
+    const name = String((file && file.name) || "").toLowerCase();
+    const ext = name.includes(".") ? name.split(".").pop() : "";
+    if (type.startsWith("image/")) return "Image";
+    if (type === "application/pdf" || ext === "pdf") return "PDF";
+    if (type.includes("spreadsheet") || type.includes("excel") || ["xls", "xlsx", "csv", "ods"].includes(ext)) return "Spreadsheet";
+    if (type.includes("word") || type.includes("document") || ["doc", "docx", "odt", "rtf"].includes(ext)) return "Document";
+    if (type.includes("zip") || type.includes("archive") || type.includes("compressed") || ["zip", "rar", "7z", "tar", "gz"].includes(ext)) return "Archive";
+    if (type.startsWith("audio/") || ["mp3", "wav", "ogg", "m4a"].includes(ext)) return "Audio";
+    if (type.startsWith("video/") || ["mp4", "mov", "webm", "avi", "mkv"].includes(ext)) return "Video";
+    if (type.startsWith("text/") || ["txt", "md", "log"].includes(ext)) return "Text";
+    if (type.includes("json") || ext === "json") return "Data";
+    return "File";
+  }
+
   function statusLabel(s) {
     const map = { open: "Open", under_review: "Under review", waiting: "Awaiting action", closed: "Closed", expired: "Expired" };
     return map[s] || s;
@@ -208,7 +285,7 @@ window.VeilReporter = (() => {
   function flowShell(content, opts = {}) {
     return html`
       <div class="site reporter-site">
-        <header class="site-nav flow-nav" role="banner">
+        <header class="site-nav flow-nav${opts.quickExit ? " quick-flow" : ""}" role="banner">
           <div class="container nav-inner">
             <a class="brand" href="#/" aria-label="VeilDrop home">
               <img class="brand-logo" src="img/logo.png" alt="VeilDrop logo" width="44" height="44" />
@@ -216,8 +293,9 @@ window.VeilReporter = (() => {
             </a>
             <span class="flow-nav-note">${icon("lock")} Sealed in your browser</span>
             <nav class="nav-actions" aria-label="Primary">
+              ${opts.quickExit ? html`<button type="button" class="btn btn-ghost quick-exit-btn" data-quick-exit aria-describedby="quick-exit-note">Quick exit</button>` : ""}
               <button class="btn-icon" data-theme-toggle aria-label="Switch theme">${raw(U.themeIcon(window.VeilTheme ? window.VeilTheme.current() : "light"))}</button>
-              <a class="btn btn-ghost" href="${opts.actionHref || "#/"}">${opts.actionLabel || "Back to home"}</a>
+              <a class="btn btn-ghost flow-nav-back" href="${opts.actionHref || "#/"}">${opts.actionLabel || "Back to home"}</a>
             </nav>
           </div>
         </header>
@@ -238,55 +316,99 @@ window.VeilReporter = (() => {
   /* ---------- Submit wizard ---------- */
   function submitShell(mount) {
     wizardMount = mount;
-    wizardState.stage = 1;
+    resetWizardState();
     mount.innerHTML = raw(flowShell(html`
-      <section class="flow-section">
+      <section class="flow-section submit-flow">
         <div class="container flow-narrow">
-          ${flowHead("Confidential report", "Submit a confidential report", "Encrypted in your browser before upload. You can leave at any time without a trace.")}
-          <ol class="wizard-steps" aria-label="Report progress">
-            <li class="wstep active" data-step="1" aria-current="step"><span class="ws-dot">1</span><span>Details</span></li>
-            <li class="wstep" data-step="2"><span class="ws-dot">2</span><span>Evidence</span></li>
-            <li class="wstep" data-step="3"><span class="ws-dot">3</span><span>Retention</span></li>
-            <li class="wstep" data-step="4"><span class="ws-dot">4</span><span>Review</span></li>
-            <li class="wstep" data-step="5"><span class="ws-dot">5</span><span>Seal</span></li>
-          </ol>
+          ${flowHead("Confidential report", "Submit a confidential report", "Encrypted in your browser before upload. Take your time. Nothing leaves this page until you seal and submit.")}
+          <p class="quick-exit-note" id="quick-exit-note">Quick exit opens a neutral page in this tab. It does not erase your browser history. Use a private window if you need more privacy.</p>
+          <div class="wizard-progress">
+            <ol class="wizard-steps" aria-label="Report progress">
+              ${STEP_NAMES.map((name, i) => html`
+                <li class="wstep" data-step="${i + 1}">
+                  <span class="ws-dot" aria-hidden="true">${i + 1}</span>
+                  <span class="ws-label">${name}</span>
+                  <span class="ws-state sr-only" data-state-label></span>
+                </li>`)}
+            </ol>
+            <p class="wizard-steps-compact" aria-hidden="true">Step 1 of 5: Details</p>
+          </div>
+          <div id="wizard-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
           <div id="wizard-body"></div>
         </div>
-      </section>`, { actionHref: "#/", actionLabel: "Cancel" }));
-    renderStage(mount);
+      </section>`, { actionHref: "#/", actionLabel: "Cancel", quickExit: true }));
+    wireQuickExit(mount);
+    renderStage(mount, { focus: false });
   }
 
-  function renderStage(mount) {
+  function renderStage(mount, { focus = true } = {}) {
     const body = mount.querySelector("#wizard-body");
+    const stage = wizardState.stage;
     mount.querySelectorAll(".wstep").forEach((s) => {
       const n = Number(s.dataset.step);
-      const done = n < wizardState.stage;
-      const active = n === wizardState.stage;
+      const done = n < stage;
+      const active = n === stage;
+      const upcoming = n > stage;
       s.classList.toggle("active", active);
       s.classList.toggle("done", done);
+      s.dataset.state = done ? "done" : active ? "current" : "upcoming";
+      const dot = s.querySelector(".ws-dot");
+      if (dot) dot.textContent = done ? "\u2713" : String(n);
+      const label = s.querySelector("[data-state-label]");
+      if (label) label.textContent = done ? "Completed" : active ? "Current step" : "Upcoming";
       if (active) s.setAttribute("aria-current", "step"); else s.removeAttribute("aria-current");
+      if (upcoming) s.setAttribute("data-upcoming", "true"); else s.removeAttribute("data-upcoming");
     });
-    const stage = wizardState.stage;
+    const compact = mount.querySelector(".wizard-steps-compact");
+    if (compact) compact.textContent = `Step ${stage} of 5: ${STEP_NAMES[stage - 1]}`;
     if (stage === 1) stageDetails(body);
     else if (stage === 2) stageEvidence(body);
     else if (stage === 3) stageRetention(body);
     else if (stage === 4) stageReview(body);
     else if (stage === 5) stageProtect(body, mount);
+    if (focus) {
+      const live = mount.querySelector("#wizard-live");
+      announce(live, `Step ${stage} of 5: ${STEP_NAMES[stage - 1]}`);
+      const heading = body.querySelector("#wizard-step-heading");
+      if (heading) heading.focus();
+    }
   }
 
   function stageNav(body, { back = true, nextLabel = "Continue", nextDisabled = false, nextAction, backAction } = {}) {
     const wrap = document.createElement("div");
     wrap.className = "wizard-nav";
     wrap.innerHTML = html`
-      ${back ? html`<button class="btn btn-ghost" data-wz="back">Back</button>` : html`<span></span>`}
-      <button class="btn btn-primary" data-wz="next" ${nextDisabled ? raw("disabled") : ""}>${nextLabel}</button>`;
-    wrap.querySelector("[data-wz='back']")?.addEventListener("click", () => { wizardState.stage--; renderStage(wizardMount); });
+      ${back ? html`<button type="button" class="btn btn-ghost" data-wz="back">Back</button>` : html`<span class="wizard-nav-spacer"></span>`}
+      <button type="button" class="btn btn-primary" data-wz="next" ${nextDisabled ? raw("disabled") : ""}>${nextLabel}</button>`;
+    wrap.querySelector("[data-wz='back']")?.addEventListener("click", () => {
+      if (backAction) { backAction(); return; }
+      wizardState.stage--;
+      renderStage(wizardMount);
+    });
     wrap.querySelector("[data-wz='next']")?.addEventListener("click", (e) => {
       const btn = e.currentTarget;
       if (btn.disabled) return;
       if (nextAction) nextAction();
     });
     body.appendChild(wrap);
+  }
+
+  function showErrorSummary(body, errors) {
+    const sum = body.querySelector("#error-summary");
+    if (!sum) return;
+    sum.innerHTML = html`
+      <h3>There is a problem</h3>
+      <ul>${errors.map((e) => html`<li><a href="#${e.id}" data-error-link="${e.id}">${e.message}</a></li>`)}</ul>`;
+    sum.classList.remove("hidden");
+    sum.querySelectorAll("[data-error-link]").forEach((a) => a.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      const field = body.querySelector(`#${a.dataset.errorLink}`);
+      if (field) field.focus();
+    }));
+  }
+  function clearErrorSummary(body) {
+    const sum = body.querySelector("#error-summary");
+    if (sum) { sum.classList.add("hidden"); sum.innerHTML = ""; }
   }
 
   function stageDetails(body) {
@@ -301,6 +423,8 @@ window.VeilReporter = (() => {
     const activeCat = wizardState.type || CATS[0].id;
     body.innerHTML = html`
       <div class="wizard-body">
+        <h2 class="step-heading" id="wizard-step-heading" tabindex="-1">Details</h2>
+        <p class="wizard-sub">Tell the receiving team what this is about. Nothing here is required.</p>
         <div class="alert alert-info">
           <span class="icon">${icon("lock")}</span>
           <div class="alert-body">
@@ -310,7 +434,8 @@ window.VeilReporter = (() => {
         </div>
         <div class="field cat-field">
           <span class="field-label" id="cat-label">What are you reporting?</span>
-          <div class="cat-grid" role="radiogroup" aria-labelledby="cat-label" aria-describedby="cat-error">
+          <span class="field-hint" id="cat-hint">Optional. Choose the closest category so the right team can review it.</span>
+          <div class="cat-grid" role="radiogroup" aria-labelledby="cat-label" aria-describedby="cat-hint">
             ${CATS.map((c) => html`
               <button type="button" class="cat-card ${wizardState.type === c.id ? "selected" : ""}" data-cat="${c.id}" role="radio" aria-checked="${wizardState.type === c.id ? "true" : "false"}" tabindex="${c.id === activeCat ? 0 : -1}">
                 <span class="cat-icon">${icon(c.icon)}</span>
@@ -318,27 +443,24 @@ window.VeilReporter = (() => {
                 <span>${c.desc}</span>
               </button>`)}
           </div>
-          <p class="field-error" id="cat-error">Choose a category to continue.</p>
         </div>
         <div class="field">
-          <label for="f-title">Title <span class="field-hint">— keep it factual</span></label>
-          <input class="input" id="f-title" type="text" maxlength="120" value="${wizardState.title}" placeholder="e.g. Undisclosed vendor payments in procurement" autocomplete="off" aria-describedby="f-title-error" />
-          <p class="field-error" id="f-title-error">Please give the report a short title.</p>
+          <label for="f-title">Title <span class="field-hint">— optional, keep it factual</span></label>
+          <input class="input" id="f-title" type="text" maxlength="120" value="${wizardState.title}" placeholder="e.g. Undisclosed vendor payments in procurement" autocomplete="off" aria-describedby="f-title-hint" />
+          <p class="field-hint" id="f-title-hint">A short line helps the receiving team find your report. Do not include your name.</p>
         </div>
         <div class="field">
-          <label for="f-summary">Summary <span class="field-hint">— one or two lines for the receiving team</span></label>
-          <textarea class="textarea" id="f-summary" rows="3" maxlength="400" placeholder="A short overview for the receiving team.">${wizardState.summary}</textarea>
-          <div class="char-count" data-count="f-summary">${wizardState.summary.length}/400</div>
+          <label for="f-summary">Summary <span class="field-hint">— optional, one or two lines</span></label>
+          <textarea class="textarea" id="f-summary" rows="3" maxlength="400" placeholder="A short overview for the receiving team." aria-describedby="f-summary-count">${wizardState.summary}</textarea>
+          <div class="char-count" id="f-summary-count" data-count="f-summary">${wizardState.summary.length}/400</div>
         </div>
         <div class="field">
           <label for="f-details">What happened? <span class="field-hint">— optional, add as much as you're comfortable sharing</span></label>
-          <textarea class="textarea" id="f-details" rows="6" placeholder="Who, what, when, where — and anything you think matters. Avoid identifying yourself.">${wizardState.details}</textarea>
-          <div class="char-count" data-count="f-details">${wizardState.details.length} characters</div>
+          <textarea class="textarea" id="f-details" rows="6" placeholder="Who, what, when, where — and anything you think matters. Avoid identifying yourself." aria-describedby="f-details-count">${wizardState.details}</textarea>
+          <div class="char-count" id="f-details-count" data-count="f-details">${wizardState.details.length} characters</div>
         </div>
       </div>`;
     const cards = [...body.querySelectorAll(".cat-card")];
-    const catField = body.querySelector(".cat-field");
-    const catGrid = body.querySelector(".cat-grid");
     const selectCat = (card, focus = false) => {
       cards.forEach((c) => {
         const on = c === card;
@@ -346,8 +468,7 @@ window.VeilReporter = (() => {
         c.setAttribute("aria-checked", String(on));
         c.tabIndex = on ? 0 : -1;
       });
-      catField.classList.remove("invalid");
-      catGrid.setAttribute("aria-invalid", "false");
+      wizardState.type = card.dataset.cat || "";
       if (focus) card.focus();
     };
     cards.forEach((card, i) => {
@@ -369,24 +490,15 @@ window.VeilReporter = (() => {
       wizardState.title = body.querySelector("#f-title").value.trim();
       wizardState.summary = body.querySelector("#f-summary").value.trim();
       wizardState.details = body.querySelector("#f-details").value.trim();
-      const titleInput = body.querySelector("#f-title");
-      const titleField = titleInput.closest(".field");
-      if (!wizardState.type) {
-        catField.classList.add("invalid");
-        catGrid.setAttribute("aria-invalid", "true");
-        U.toast("Choose a category to continue.", "error");
-        (body.querySelector(".cat-card.selected") || cards[0]).focus();
-        return;
-      }
-      if (!wizardState.title) {
-        titleField.classList.add("invalid");
-        titleInput.setAttribute("aria-invalid", "true");
-        titleInput.focus();
-        return;
-      }
       wizardState.stage = 2;
       renderStage(wizardMount);
     };
+    const syncDetails = () => {
+      wizardState.title = body.querySelector("#f-title").value;
+      wizardState.summary = body.querySelector("#f-summary").value;
+      wizardState.details = body.querySelector("#f-details").value;
+    };
+    ["#f-title", "#f-summary", "#f-details"].forEach((sel) => body.querySelector(sel).addEventListener("input", syncDetails));
     body.querySelector("#f-details").addEventListener("input", (e) => {
       body.querySelector('[data-count="f-details"]').textContent = e.target.value.length + " characters";
     });
@@ -395,54 +507,80 @@ window.VeilReporter = (() => {
       el.textContent = e.target.value.length + "/400";
       el.classList.toggle("near", e.target.value.length > 350);
     });
-    // Clear the error state as soon as the reporter starts fixing it.
-    body.querySelector("#f-title").addEventListener("input", (e) => {
-      if (e.target.value.trim()) {
-        e.target.closest(".field").classList.remove("invalid");
-        e.target.setAttribute("aria-invalid", "false");
-      }
-    });
     stageNav(body, { back: false, nextLabel: "Continue", nextAction: next });
   }
 
   function stageEvidence(body) {
+    const cfg = reporterConfig();
+    const maxFiles = cfg.maxFiles;
+    const maxSize = cfg.maxUploadSize;
     body.innerHTML = html`
       <div class="wizard-body">
-        <div class="dropzone" id="dropzone" tabindex="0" role="button">
-          <span class="dropzone-icon">${icon("file")}</span>
-          <span class="dropzone-title">Drop files here or click to browse</span>
-          <span class="dropzone-hint">PDF, spreadsheets, images, archives. Files are encrypted locally before upload.</span>
+        <h2 class="step-heading" id="wizard-step-heading" tabindex="-1">Evidence</h2>
+        <p class="wizard-sub">Attach files that support your report. You can continue with no files.</p>
+        <div id="error-summary" class="error-summary hidden" role="alert" tabindex="-1"></div>
+        <p class="field-hint" id="evidence-limits">Limits: up to ${maxFiles} files, ${fmtSize(maxSize)} per file.</p>
+        <div class="field" id="drop-field">
+          <span class="field-label" id="evidence-files-label">Files</span>
+          <div class="dropzone-wrap" id="dropzone-wrap">
+            <button type="button" class="dropzone" id="dropzone" aria-labelledby="evidence-files-label evidence-drop-title evidence-drop-hint" aria-describedby="evidence-limits evidence-meta evidence-file-error">
+              <span class="dropzone-icon">${icon("file")}</span>
+              <span class="dropzone-title" id="evidence-drop-title">Add files</span>
+              <span class="dropzone-hint" id="evidence-drop-hint">Select files or drop them here.</span>
+            </button>
+          </div>
+          <p class="field-hint" id="evidence-meta">Images are re-encoded on this device, which strips metadata. Other files may still contain metadata such as author and location — remove it first if that matters to you.</p>
+          <p class="field-error" id="evidence-file-error"></p>
         </div>
-        <div class="file-list" id="file-list"></div>
-        <div class="field">
+        <ul class="file-list" id="file-list"></ul>
+        <div class="field" id="ev-confirm-field">
           <label class="check">
-            <input type="checkbox" id="f-ev-confirm" aria-describedby="f-ev-confirm-error" />
-            <span class="check-text">I confirm these files don't contain my personal identity details<span class="hint">Images are re-encoded on this device to strip metadata. File sizes are padded to buckets before upload.</span></span>
+            <input type="checkbox" id="f-ev-confirm" aria-describedby="f-ev-confirm-hint f-ev-confirm-error" ${wizardState.evidenceConfirm ? raw("checked") : ""} />
+            <span class="check-text">I understand my files may contain personal details or metadata, and I have removed what I do not want to share.<span class="hint" id="f-ev-confirm-hint">Images are re-encoded on this device. Other files are sent as they are.</span></span>
           </label>
           <p class="field-error" id="f-ev-confirm-error">Confirm this before you continue.</p>
         </div>
       </div>`;
     const listEl = body.querySelector("#file-list");
     const confirmEl = body.querySelector("#f-ev-confirm");
+    const dropField = body.querySelector("#drop-field");
+    const dropzone = body.querySelector("#dropzone");
+    const dropWrap = body.querySelector("#dropzone-wrap");
+    const fileError = body.querySelector("#evidence-file-error");
+
+    const clearFileError = () => {
+      fileError.textContent = "";
+      dropField.classList.remove("invalid");
+      dropzone.setAttribute("aria-invalid", "false");
+    };
+    const showFileError = (message) => {
+      fileError.textContent = message;
+      dropField.classList.add("invalid");
+      dropzone.setAttribute("aria-invalid", "true");
+    };
 
     const paint = () => {
       listEl.innerHTML = html`${wizardState.files.map((f, i) => html`
-        <div class="file-row">
+        <li class="file-row">
           <span class="file-icon">${icon("file")}</span>
           <div class="file-meta">
             <div class="file-name">${f.name}</div>
-            <div class="file-info"><span>${fmtSize(f.raw ? f.raw.size : 0)}</span>·<span>Fingerprinted on this device</span>·<span>Encrypted when you seal</span>·<span>${f.fp === null ? "hashing…" : f.fp ? "sha256:" + f.fp : "hash unavailable"}</span></div>
+            <div class="file-info"><span class="file-type">${friendlyFileType(f.raw)}</span><span class="file-size">${fmtSize(f.raw ? f.raw.size : 0)}</span></div>
+            <div class="file-states">
+              <span class="file-status">${icon("check")} <span>${f.fp === null ? "Fingerprinting on this device…" : f.fp ? "Fingerprinted on this device" : "Fingerprint unavailable"}</span></span>
+              <span class="file-next">${icon("lock")} <span>Encrypted when you seal</span></span>
+            </div>
           </div>
-          <button class="btn-icon sm" data-remove="${i}" aria-label="Remove ${f.name}">${icon("trash")}</button>
-        </div>`)}`;
+          <button type="button" class="btn-icon sm" data-remove="${i}" aria-label="Remove ${f.name}">${icon("trash")}</button>
+        </li>`)}`;
       listEl.querySelectorAll("[data-remove]").forEach((b) => b.addEventListener("click", () => {
         wizardState.files.splice(Number(b.dataset.remove), 1);
         paint();
+        dropzone.focus();
       }));
     };
     paint();
 
-    const dz = body.querySelector("#dropzone");
     /* Show the file's real SHA-256, not a random string dressed up as one. */
     const hashFile = async (entry) => {
       try {
@@ -454,8 +592,20 @@ window.VeilReporter = (() => {
       }
     };
     const addFiles = async (files) => {
+      const incoming = [...files];
+      if (!incoming.length) return;
+      clearFileError();
       const added = [];
-      for (const f of files) {
+      const rejected = [];
+      for (const f of incoming) {
+        if (wizardState.files.length + added.length >= maxFiles) {
+          rejected.push(`${f.name} is over the ${maxFiles} file limit`);
+          continue;
+        }
+        if (f.size > maxSize) {
+          rejected.push(`${f.name} is larger than ${fmtSize(maxSize)}`);
+          continue;
+        }
         let cleaned = f;
         /* Re-encode images to strip EXIF/GPS/device metadata. The output is a
            PNG with no metadata segments. Non-images pass through unchanged. */
@@ -473,27 +623,29 @@ window.VeilReporter = (() => {
         }
         added.push({ name: cleaned.name, raw: cleaned, fp: null });
       }
+      if (rejected.length) showFileError(`Some files were not added. ${rejected.join("; ")}.`);
       if (!added.length) return;
       wizardState.files.push(...added);
       paint();
       await Promise.all(added.map(hashFile));
       paint();
     };
-    dz.addEventListener("click", () => {
+    dropzone.addEventListener("click", () => {
       const input = document.createElement("input");
       input.type = "file";
       input.multiple = true;
       input.addEventListener("change", () => addFiles(input.files));
       input.click();
     });
-    dz.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); dz.click(); } });
-    ["dragover", "dragenter"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("dragover"); }));
-    ["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("dragover"); }));
-    dz.addEventListener("drop", (e) => { if (e.dataTransfer) addFiles(e.dataTransfer.files); });
+    ["dragover", "dragenter"].forEach((ev) => dropWrap.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.add("dragover"); }));
+    ["dragleave", "drop"].forEach((ev) => dropWrap.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.remove("dragover"); }));
+    dropWrap.addEventListener("drop", (e) => { if (e.dataTransfer) addFiles(e.dataTransfer.files); });
     confirmEl.addEventListener("change", () => {
+      wizardState.evidenceConfirm = confirmEl.checked;
       if (confirmEl.checked) {
         confirmEl.closest(".field").classList.remove("invalid");
         confirmEl.setAttribute("aria-invalid", "false");
+        clearErrorSummary(body);
       }
     });
 
@@ -501,38 +653,40 @@ window.VeilReporter = (() => {
       if (!confirmEl.checked) {
         confirmEl.closest(".field").classList.add("invalid");
         confirmEl.setAttribute("aria-invalid", "true");
+        showErrorSummary(body, [{ id: "f-ev-confirm", message: "Confirm you have removed what you do not want to share." }]);
         confirmEl.focus();
         return;
       }
+      wizardState.evidenceConfirm = true;
       wizardState.stage = 3;
       renderStage(wizardMount);
     }});
   }
 
   function stageRetention(body) {
-    const OPTIONS = [
-      { v: "24h", title: "24 hours", desc: "Quick triage only." },
-      { v: "7d", title: "7 days", desc: "Short investigations." },
-      { v: "30d", title: "30 days", desc: "Typical investigations." },
-      { v: "org", title: "Organization policy", desc: "90 days, standard default." },
-    ];
     body.innerHTML = html`
       <div class="wizard-body">
-        <p class="wizard-sub">Choose how long your report and evidence remain available. Retention is fixed once you seal the report.</p>
-        <div class="retention-options" role="radiogroup" aria-label="Retention policy">
-          ${OPTIONS.map((o) => html`
-            <label class="retention-card ${wizardState.retention === o.v ? "selected" : ""}" data-ret="${o.v}">
-              <input type="radio" name="retention" value="${o.v}" ${wizardState.retention === o.v ? raw("checked") : ""} />
-              <strong>${o.title}</strong>
-              <span class="retention-desc">${o.desc}</span>
-              <span class="retention-pick">${icon("check")} Selected</span>
-            </label>`)}
+        <h2 class="step-heading" id="wizard-step-heading" tabindex="-1">Retention</h2>
+        <p class="wizard-sub">Choose how long your report and evidence stay open. Retention is fixed once you seal the report.</p>
+        <div class="field">
+          <span class="field-label" id="retention-label">How long should this case stay open?</span>
+          <p class="field-hint" id="retention-help">When retention ends, the case is marked expired and can no longer be opened. Encrypted data stays in storage; it is not deleted automatically.</p>
+          <div class="retention-options" role="radiogroup" aria-labelledby="retention-label" aria-describedby="retention-help">
+            ${RETENTION_OPTIONS.map((o) => html`
+              <label class="retention-card ${wizardState.retention === o.v ? "selected" : ""}" data-ret="${o.v}">
+                <input type="radio" name="retention" value="${o.v}" ${wizardState.retention === o.v ? raw("checked") : ""} />
+                <strong>${o.title}</strong>
+                <span class="retention-desc">${o.desc}</span>
+                <span class="retention-pick">${icon("check")} Selected</span>
+              </label>`)}
+          </div>
         </div>
         <div class="field">
           <label class="check">
-            <input type="checkbox" id="f-burn" ${wizardState.burnOnRead ? raw("checked") : ""} />
-            <span class="check-text">Mark my first message as burn-on-read<span class="hint">It becomes unreadable after the receiving team opens it once.</span></span>
+            <input type="checkbox" id="f-burn" aria-describedby="burn-help" ${wizardState.burnOnRead ? raw("checked") : ""} />
+            <span class="check-text">Mark my first message as burn-on-read<span class="hint">Optional</span></span>
           </label>
+          <p class="field-hint" id="burn-help">The receiving team can open this message once. After the first open, the vault clears its encrypted payload so it cannot be opened again. The message record stays in the database.</p>
         </div>
       </div>`;
     body.querySelectorAll(".retention-card").forEach((card) => {
@@ -540,58 +694,77 @@ window.VeilReporter = (() => {
         body.querySelectorAll(".retention-card").forEach((c) => {
           c.classList.toggle("selected", c === card);
         });
+        wizardState.retention = card.dataset.ret || "30d";
       });
     });
+    const burnEl = body.querySelector("#f-burn");
+    burnEl.addEventListener("change", () => { wizardState.burnOnRead = burnEl.checked; });
     stageNav(body, { back: true, nextLabel: "Continue", nextAction: () => {
       const picked = body.querySelector('input[name="retention"]:checked');
-      wizardState.retention = picked ? picked.value : "org";
-      wizardState.burnOnRead = body.querySelector("#f-burn").checked;
+      wizardState.retention = picked ? picked.value : "30d";
+      wizardState.burnOnRead = burnEl.checked;
       wizardState.stage = 4;
       renderStage(wizardMount);
     }});
   }
 
   function retentionTitle(v) {
-    const map = { "24h": "24 hours", "7d": "7 days", "30d": "30 days", org: "Organization policy (90 days)" };
+    const map = { "24h": "24 hours", "7d": "7 days", "30d": "30 days", "90d": "90 days", org: "Organization policy (90 days)" };
     return map[v] || v;
   }
   function retentionDays(v) {
-    const map = { "24h": 1, "7d": 7, "30d": 30, org: 90 };
-    return map[v] || 90;
+    const map = { "24h": 1, "7d": 7, "30d": 30, "90d": 90, org: 90 };
+    return map[v] || 30;
   }
 
   function stageReview(body) {
-    const fileList = wizardState.files.length
-      ? wizardState.files.map((f) => f.name).join(", ")
-      : "No files attached";
     const goTo = (n) => () => { wizardState.stage = n; renderStage(wizardMount); };
+    const files = wizardState.files;
     body.innerHTML = html`
       <div class="wizard-body">
+        <h2 class="step-heading" id="wizard-step-heading" tabindex="-1">Review</h2>
+        <p class="wizard-sub">Check what will be sealed. Use Edit to change any section.</p>
         <div class="review-grid">
           <section class="card review-card" aria-labelledby="review-details-title">
             <div class="card-header">
               <h2 id="review-details-title">Report details</h2>
-              <button type="button" class="btn btn-ghost btn-sm" data-edit="1">${icon("edit")} Edit</button>
+              <button type="button" class="btn btn-ghost btn-sm edit-link" data-edit="1" aria-label="Edit report details">${icon("edit")} Edit</button>
             </div>
             <div class="card-body review-details">
               <div class="kv">
-                <div class="kv-row"><span class="kv-label">Category</span><span class="kv-value">${wizardState.type}</span></div>
-                <div class="kv-row"><span class="kv-label">Title</span><span class="kv-value">${wizardState.title}</span></div>
+                <div class="kv-row"><span class="kv-label">Category</span><span class="kv-value">${wizardState.type || "Not selected"}</span></div>
+                <div class="kv-row"><span class="kv-label">Title</span><span class="kv-value">${wizardState.title || "Not included"}</span></div>
                 <div class="kv-row"><span class="kv-label">Summary</span><span class="kv-value">${wizardState.summary || "—"}</span></div>
               </div>
               ${wizardState.details ? html`<p>${wizardState.details}</p>` : ""}
             </div>
           </section>
+          <section class="card review-card" aria-labelledby="review-files-title">
+            <div class="card-header">
+              <h2 id="review-files-title">Evidence files</h2>
+              <button type="button" class="btn btn-ghost btn-sm edit-link" data-edit="2" aria-label="Edit evidence files">${icon("edit")} Edit</button>
+            </div>
+            <div class="card-body review-details">
+              ${files.length ? html`
+                <ul class="review-file-list">
+                  ${files.map((f) => html`
+                    <li class="review-file">
+                      <span class="review-file-name">${f.name}</span>
+                      <span class="review-file-meta">${friendlyFileType(f.raw)} · ${fmtSize(f.raw ? f.raw.size : 0)}</span>
+                    </li>`)}
+                </ul>` : html`<p class="field-hint">No files attached.</p>`}
+            </div>
+          </section>
           <section class="card review-card" aria-labelledby="review-handling-title">
             <div class="card-header">
-              <h2 id="review-handling-title">Evidence &amp; handling</h2>
-              <button type="button" class="btn btn-ghost btn-sm" data-edit="2">${icon("edit")} Edit</button>
+              <h2 id="review-handling-title">Retention &amp; handling</h2>
+              <button type="button" class="btn btn-ghost btn-sm edit-link" data-edit="3" aria-label="Edit retention and handling">${icon("edit")} Edit</button>
             </div>
             <div class="card-body review-details">
               <div class="kv">
-                <div class="kv-row"><span class="kv-label">Files</span><span class="kv-value">${fileList}</span></div>
                 <div class="kv-row"><span class="kv-label">Retention</span><span class="kv-value">${retentionTitle(wizardState.retention)}</span></div>
                 <div class="kv-row"><span class="kv-label">First message</span><span class="kv-value">${wizardState.burnOnRead ? "Burn-on-read" : "Standard"}</span></div>
+                <div class="kv-row"><span class="kv-label">At expiry</span><span class="kv-value">The case can no longer be opened. Encrypted data stays in storage.</span></div>
               </div>
             </div>
           </section>
@@ -600,12 +773,12 @@ window.VeilReporter = (() => {
           <span class="icon">${icon("lock")}</span>
           <div class="alert-body">
             <span class="alert-title">Ready to seal</span>
-            <span>Submitting will encrypt your report and evidence in this browser before anything is sent. You'll receive a case ID and a 7-part case code to return.</span>
+            <span>Sealing encrypts your report and files in this browser before anything is sent. You will get a case ID and a 7-part case code. Save both: no one, including VeilDrop, can recover or reset the case code.</span>
           </div>
         </div>
       </div>`;
     body.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", goTo(Number(b.dataset.edit))));
-    stageNav(body, { back: true, nextLabel: "Encrypt & submit", nextAction: () => {
+    stageNav(body, { back: true, nextLabel: "Seal and submit", nextAction: () => {
       wizardState.stage = 5;
       renderStage(wizardMount);
     }});
@@ -618,22 +791,45 @@ window.VeilReporter = (() => {
   function stageProtect(body, mount) {
     body.innerHTML = html`
       <div class="wizard-body protect">
-        <div class="progress-list" role="status" aria-live="polite" aria-label="Securing your report">
-          <div class="progress-item" data-p="1"><span class="progress-marker">1</span><span><span class="progress-label">Preparing report</span><div class="progress-sub">Collecting your details</div></span></div>
-          <div class="progress-item" data-p="2"><span class="progress-marker">2</span><span><span class="progress-label">Protecting content</span><div class="progress-sub">Encrypting on this device</div></span></div>
-          <div class="progress-item" data-p="3"><span class="progress-marker">3</span><span><span class="progress-label">Uploading sealed data</span><div class="progress-sub">Ciphertext only</div></span></div>
-          <div class="progress-item" data-p="4"><span class="progress-marker">4</span><span><span class="progress-label">Creating your case</span><div class="progress-sub">Signing receipt</div></span></div>
+        <h2 class="step-heading" id="wizard-step-heading" tabindex="-1">Protect</h2>
+        <p class="wizard-sub">Sealing your report on this device. Keep this tab open until it finishes.</p>
+        <div id="protect-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+        <div class="progress-list" id="protect-progress" aria-label="Sealing progress">
+          <div class="progress-item" data-phase="prepare"><span class="progress-marker">1</span><span><span class="progress-label">Preparing</span><div class="progress-sub" data-phase-sub>Collecting your report</div></span></div>
+          <div class="progress-item" data-phase="encrypt"><span class="progress-marker">2</span><span><span class="progress-label">Encrypting</span><div class="progress-sub" data-phase-sub>Waiting</div></span></div>
+          <div class="progress-item" data-phase="upload"><span class="progress-marker">3</span><span><span class="progress-label">Uploading</span><div class="progress-sub" data-phase-sub>Waiting</div></span></div>
         </div>
-        <div id="protect-error"></div>
+        <ul class="protect-files hidden" id="protect-files" aria-label="File progress"></ul>
+        <div class="wizard-nav protect-actions" id="protect-cancel-row">
+          <button type="button" class="btn btn-ghost" id="protect-cancel">Cancel</button>
+        </div>
+        <div id="protect-result"></div>
       </div>`;
 
-    const at = (n) => {
-      for (let i = 1; i <= 4; i++) {
-        const el = body.querySelector(`[data-p="${i}"]`);
-        if (!el) continue;
-        el.classList.toggle("done", i < n);
-        el.classList.toggle("active", i === n);
-      }
+    const live = body.querySelector("#protect-live");
+    const phases = ["prepare", "encrypt", "upload"];
+    const phaseEls = {};
+    phases.forEach((p) => { phaseEls[p] = body.querySelector(`[data-phase="${p}"]`); });
+    const fileListEl = body.querySelector("#protect-files");
+    const resultEl = body.querySelector("#protect-result");
+    const cancelRow = body.querySelector("#protect-cancel-row");
+    const cancelBtn = body.querySelector("#protect-cancel");
+    let cancelled = false;
+
+    const setSub = (phase, text) => {
+      const sub = phaseEls[phase] && phaseEls[phase].querySelector("[data-phase-sub]");
+      if (sub) sub.textContent = text;
+    };
+    const at = (name) => {
+      const idx = phases.indexOf(name);
+      phases.forEach((p, i) => {
+        const el = phaseEls[p];
+        if (!el) return;
+        el.classList.toggle("done", i < idx);
+        el.classList.toggle("active", i === idx);
+      });
+      const labels = { prepare: "Preparing your report.", encrypt: "Encrypting on this device.", upload: "Uploading sealed data." };
+      announce(live, labels[name] || "");
     };
     const allDone = () => {
       body.querySelectorAll(".progress-item").forEach((el) => {
@@ -641,12 +837,39 @@ window.VeilReporter = (() => {
         el.classList.add("done");
       });
     };
-
-    const failed = (message) => {
+    const filesWithRaw = () => wizardState.files.filter((f) => f.raw);
+    const paintFiles = () => {
+      const files = filesWithRaw();
+      if (!files.length) { fileListEl.classList.add("hidden"); return; }
+      fileListEl.classList.remove("hidden");
+      fileListEl.innerHTML = html`${files.map((f, i) => html`
+        <li class="protect-file" data-pfile="${i}">
+          <span class="protect-file-name">${f.name}</span>
+          <span class="protect-file-state" data-pfile-state="${i}" data-state="waiting">Waiting</span>
+        </li>`)}`;
+    };
+    const setFileState = (i, text, state) => {
+      const el = body.querySelector(`[data-pfile-state="${i}"]`);
+      if (!el) return;
+      el.textContent = text;
+      el.dataset.state = state || "";
+    };
+    paintFiles();
+    cancelBtn.addEventListener("click", () => {
+      if (cancelled) return;
+      cancelled = true;
+      cancelBtn.disabled = true;
+      cancelBtn.textContent = "Cancelling…";
+      announce(live, "Cancelling after the current step.");
+    });
+    const clearActive = () => {
       body.querySelectorAll(".progress-item.active").forEach((el) => el.classList.remove("active"));
-      const host = body.querySelector("#protect-error");
-      host.innerHTML = html`
-        <div class="alert alert-danger alert-spaced" role="alert">
+    };
+    const failed = (message) => {
+      clearActive();
+      cancelRow.classList.add("hidden");
+      resultEl.innerHTML = html`
+        <div class="alert alert-danger alert-spaced protect-result-alert" role="alert" tabindex="-1">
           <span class="icon">${icon("alert")}</span>
           <div class="alert-body">
             <span class="alert-title">Your report was not submitted</span>
@@ -654,16 +877,48 @@ window.VeilReporter = (() => {
           </div>
         </div>
         <div class="wizard-nav">
-          <button class="btn btn-ghost" id="protect-back">Back to review</button>
-          <button class="btn btn-primary" id="protect-retry">Try again</button>
+          <button type="button" class="btn btn-ghost" id="protect-back">Back to review</button>
+          <button type="button" class="btn btn-primary" id="protect-retry">Try again</button>
         </div>`;
-      host.querySelector("#protect-back").addEventListener("click", () => { wizardState.stage = 4; renderStage(wizardMount); });
-      host.querySelector("#protect-retry").addEventListener("click", () => { wizardState.stage = 5; renderStage(wizardMount); });
+      resultEl.querySelector("#protect-back").addEventListener("click", () => { wizardState.stage = 4; renderStage(wizardMount); });
+      resultEl.querySelector("#protect-retry").addEventListener("click", () => { wizardState.stage = 5; renderStage(wizardMount); });
+      const alertEl = resultEl.querySelector(".protect-result-alert");
+      if (alertEl) { alertEl.focus({ preventScroll: true }); alertEl.scrollIntoView({ block: "center" }); }
+    };
+    const cancelledScreen = () => {
+      clearActive();
+      cancelRow.classList.add("hidden");
+      resultEl.innerHTML = html`
+        <div class="alert alert-info alert-spaced protect-result-alert" role="status" tabindex="-1">
+          <span class="icon">${icon("info")}</span>
+          <div class="alert-body">
+            <span class="alert-title">Sealing cancelled</span>
+            <span>Nothing was sent to the vault, and no case was created. Your report and files are still here.</span>
+          </div>
+        </div>
+        <div class="wizard-nav">
+          <button type="button" class="btn btn-ghost" id="protect-back">Back to review</button>
+          <button type="button" class="btn btn-primary" id="protect-retry">Try again</button>
+        </div>`;
+      resultEl.querySelector("#protect-back").addEventListener("click", () => { wizardState.stage = 4; renderStage(wizardMount); });
+      resultEl.querySelector("#protect-retry").addEventListener("click", () => { wizardState.stage = 5; renderStage(wizardMount); });
+      const alertEl = resultEl.querySelector(".protect-result-alert");
+      if (alertEl) { alertEl.focus({ preventScroll: true }); alertEl.scrollIntoView({ block: "center" }); }
+    };
+    const sealErrorText = (err) => {
+      const status = err && err.status;
+      if (!status) return "The vault could not be reached. Check your connection.";
+      if (status === 413) return "One of your files is larger than the vault accepts.";
+      if (status === 429) return "Too many attempts from this connection. Wait a moment.";
+      if (status === 400 || status === 422) return "The vault could not accept this report. Check your details.";
+      if (status >= 500) return "The vault had a problem.";
+      return "The vault could not accept the report.";
     };
 
     (async () => {
       try {
-        at(1);
+        at("prepare");
+        setSub("prepare", "Collecting your report");
         const ttl = retentionDays(wizardState.retention);
         const reportObjectId = "msg-" + C.uuid();
         const reportPlain = JSON.stringify({
@@ -672,8 +927,11 @@ window.VeilReporter = (() => {
           summary: wizardState.summary || "",
           details: wizardState.details || "",
         });
+        if (cancelled) { cancelledScreen(); return; }
 
-        at(2);
+        at("encrypt");
+        setSub("prepare", "Report collected");
+        setSub("encrypt", "Deriving your case keys");
         const dek = C.randomBytes(32);
         const codeWords = PQ.pickWords(7);
         const recovery = PQ.wordsToCode(codeWords);
@@ -682,9 +940,13 @@ window.VeilReporter = (() => {
         const proof = await C.deriveReporterProof(kek);
         const recipientEnvelopes = await buildRecipientEnvelopes(dek);
         const wrappedDek = await C.wrapDek(kek, dek);
+        setSub("encrypt", "Encrypting the report on this device");
         const rep = await C.encryptObject(dek, "report", reportObjectId, C.toBytes(reportPlain));
+        setSub("encrypt", "Report encrypted");
+        if (cancelled) { cancelledScreen(); return; }
 
-        at(3);
+        at("upload");
+        setSub("upload", "Creating your case");
         const fd = new FormData();
         // One versioned envelope object. AAD binds the report object id.
         fd.append("envelope", JSON.stringify({
@@ -706,39 +968,60 @@ window.VeilReporter = (() => {
 
         const res = await apiFetch("/api/v1/reporter/cases", { method: "POST", body: fd });
         memoryReporter = { case_id: res.case_id, recovery, proof };
+        setSub("upload", "Uploading sealed data");
 
         /* The case now exists on the vault. From here a failure must not discard it —
            report which attachments didn't make it and let the reporter retry those. */
-        at(4);
+        const files = filesWithRaw();
         const failedFiles = [];
-        for (const f of wizardState.files) {
-          if (!f.raw) continue;
-          try {
-            const objectId = "file-" + C.uuid();
-            const bytes = new Uint8Array(await f.raw.arrayBuffer());
-            const blob = await C.encryptFileV3(dek, objectId, bytes);
-            const efd = new FormData();
-            efd.append("encrypted_data", C.bytesToHex(blob));
-            efd.append("crypto_metadata", JSON.stringify({
-              algorithm: "AES-256-GCM",
-              version: 3,
-              file_id: objectId,
-              size_bucket: C.bucketSize(bytes.length),
-            }));
-            efd.append("original_size", String(C.bucketSize(bytes.length)));
-            efd.append("content_type", "application/octet-stream");
-            await apiFetch(`/api/v1/reporter/cases/${encodeURIComponent(res.case_id)}/evidence`, { method: "POST", body: efd });
-          } catch (_) {
-            failedFiles.push(f.name);
+        if (cancelled) {
+          files.forEach((f, i) => { failedFiles.push(f.name); setFileState(i, "Not uploaded", "skipped"); });
+        } else {
+          for (let i = 0; i < files.length; i++) {
+            const f = files[i];
+            if (cancelled) {
+              for (let j = i; j < files.length; j++) {
+                failedFiles.push(files[j].name);
+                setFileState(j, "Not uploaded", "skipped");
+              }
+              break;
+            }
+            try {
+              setFileState(i, "Encrypting on this device…", "encrypting");
+              setSub("upload", `Encrypting file ${i + 1} of ${files.length}`);
+              announce(live, `Encrypting file ${i + 1} of ${files.length}.`);
+              const objectId = "file-" + C.uuid();
+              const bytes = new Uint8Array(await f.raw.arrayBuffer());
+              const blob = await C.encryptFileV3(dek, objectId, bytes);
+              setFileState(i, "Uploading…", "uploading");
+              setSub("upload", `Uploading file ${i + 1} of ${files.length}`);
+              announce(live, `Uploading file ${i + 1} of ${files.length}.`);
+              const efd = new FormData();
+              efd.append("encrypted_data", C.bytesToHex(blob));
+              efd.append("crypto_metadata", JSON.stringify({
+                algorithm: "AES-256-GCM",
+                version: 3,
+                file_id: objectId,
+                size_bucket: C.bucketSize(bytes.length),
+              }));
+              efd.append("original_size", String(C.bucketSize(bytes.length)));
+              efd.append("content_type", "application/octet-stream");
+              await apiFetch(`/api/v1/reporter/cases/${encodeURIComponent(res.case_id)}/evidence`, { method: "POST", body: efd });
+              setFileState(i, "Uploaded", "uploaded");
+            } catch (_) {
+              failedFiles.push(f.name);
+              setFileState(i, "Not uploaded", "failed");
+            }
           }
         }
 
         allDone();
         storeReporter(res.case_id, recovery, proof);
         storeCaseId(res.case_id);
-        renderCaseCreated(mount, res, { recovery, failedFiles });
+        renderCaseCreated(mount, res, { recovery, failedFiles, cancelled });
       } catch (e) {
-        failed(U.errText(e, "The vault could not be reached."));
+        if (cancelled) cancelledScreen();
+        else failed(sealErrorText(e));
       }
     })();
   }
@@ -750,69 +1033,77 @@ window.VeilReporter = (() => {
         <section class="flow-section">
           <div class="container flow-narrow">
             ${flowHead("Case credentials", "No sealed report to show", "Credentials are shown once, immediately after a report is sealed. Start a new report to submit one.", "alert")}
+            <p class="quick-exit-note" id="quick-exit-note">Quick exit opens a neutral page in this tab. It does not erase your browser history. Use a private window if you need more privacy.</p>
             <div class="flow-actions-center">
               <a class="btn btn-primary" href="#/submit">Submit a report</a>
             </div>
           </div>
-        </section>`, { actionHref: "#/", actionLabel: "Back to home" }));
+        </section>`, { actionHref: "#/", actionLabel: "Back to home", quickExit: true }));
+      wireQuickExit(mount);
+      const emptyTitle = mount.querySelector(".flow-head h1");
+      if (emptyTitle) { emptyTitle.setAttribute("tabindex", "-1"); emptyTitle.focus(); }
       return;
     }
     const failedFiles = (creds.failedFiles || []).filter(Boolean);
-    const OBSCURED = "•••• •••• •••• •••• •••• •••• ••••";
+    const parts = String(creds.recovery || "").trim().split(/[\s\-_]+/).filter(Boolean);
+    const masked = "••••••";
     let revealed = false;
     mount.innerHTML = raw(flowShell(html`
-      <section class="flow-section">
+      <section class="flow-section" id="case-created-root" data-saved="false">
         <div class="container flow-narrow">
           <div class="success-stack">
             ${failedFiles.length ? html`
-              <div class="alert alert-warning" role="alert">
+              <div class="alert alert-warning" role="alert" id="failed-attachments-alert">
                 <span class="icon">${icon("alert")}</span>
                 <div class="alert-body">
                   <span class="alert-title">${failedFiles.length} attachment${failedFiles.length === 1 ? "" : "s"} did not upload</span>
-                  <span>Your report itself is sealed on the vault. These files were not attached: ${failedFiles.join(", ")}. Submit a new report if you need to send them.</span>
+                  <span>Your report itself is sealed on the vault. ${creds.cancelled ? "You cancelled before these files finished uploading: " : "These files were not attached: "}${failedFiles.join(", ")}. Submit a new report if you need to send them.</span>
                 </div>
               </div>` : ""}
-            ${flowHead("Report sealed", "Your report is sealed.", "Sealed on the vault and your receipt was signed. Your credentials are held only for this browser tab — close it and the only way back is the case code below. Write it down now.", "shield")}
+            ${flowHead("Report sealed", "Your report is sealed.", "Your receipt was signed. Your case ID and case code are shown only on this screen. Save both now: without them you cannot open this case again.", "shield")}
+            <p class="quick-exit-note" id="quick-exit-note">Quick exit opens a neutral page in this tab. It does not erase your browser history. Use a private window if you need more privacy.</p>
 
-            <div class="credential-card">
+            <div class="credential-card" aria-labelledby="credentials-title">
               <div class="credential-head">
+                <h2 class="credential-title" id="credentials-title">Your case credentials</h2>
                 <span class="badge badge-warning"><span class="dot"></span> Shown once · Save now</span>
-                <span class="field-hint">Keep this screen private</span>
               </div>
-              <div class="credential-row">
-                <div>
-                  <div class="credential-label">Case ID</div>
-                  <div class="credential-value">${outcome.case_id}</div>
+              <p class="field-hint">Keep this screen private until you have saved both fields.</p>
+              <div class="credential-field">
+                <span class="credential-label" id="case-id-label">Case ID</span>
+                <div class="credential-value mono" id="case-id-value" role="group" aria-labelledby="case-id-label">${outcome.case_id}</div>
+              </div>
+              <div class="credential-field">
+                <span class="credential-label" id="case-code-label">Case code (7 parts)</span>
+                <p class="field-hint" id="case-code-state">Hidden. Select Reveal case code to show it.</p>
+                <div class="case-code-grid" id="recovery-value" role="group" aria-labelledby="case-code-label" aria-describedby="case-code-state">
+                  ${parts.map(() => html`<span class="code-chip masked" aria-hidden="true">${masked}</span>`)}
                 </div>
-                <button class="btn-icon" data-copy="${outcome.case_id}" aria-label="Copy case ID">${icon("copy")}</button>
-              </div>
-              <div class="code-field case-code-box">
-                <span class="code-field-label">Case code (7 parts)</span>
-                <div class="code-field-value secret-value" id="recovery-value">${OBSCURED}</div>
                 <div class="code-field-actions">
-                  <button class="btn btn-secondary btn-sm" id="reveal-recovery" aria-label="Reveal case code">${icon("eye")} Reveal case code</button>
-                  <button class="btn btn-secondary btn-sm" data-copy="${creds.recovery}" aria-label="Copy case code">${icon("copy")} Copy case code</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="reveal-recovery" aria-controls="recovery-value" aria-expanded="false">${icon("eye")} Reveal case code</button>
                 </div>
               </div>
-              <p class="credential-warn">${icon("alert")} If you lose this case code, the case is unreachable. No one can reset or recover it for you.</p>
+              <p class="credential-warn" id="case-code-warning">${icon("alert")} <strong>This case code cannot be recovered or reset by anyone, including VeilDrop.</strong> If you lose it, you cannot open this case again.</p>
             </div>
 
             <div class="rec-card">
               <div class="rec-actions">
-                <button class="btn btn-secondary" id="save-creds">${icon("download")} Download a text copy</button>
-                <button class="btn btn-ghost" id="print-creds">${icon("print")} Print</button>
+                <button type="button" class="btn btn-secondary" id="copy-creds">${icon("copy")} Copy</button>
+                <button type="button" class="btn btn-secondary" id="download-creds">${icon("download")} Download (.txt)</button>
               </div>
+              <p class="rec-feedback" id="save-feedback" role="status" aria-live="polite"></p>
               <div class="rec-confirm">
                 <label class="check">
-                  <input type="checkbox" id="creds-confirm" />
-                  <span class="check-text">I have saved this case code and my case ID<span class="hint">You need both to return. VeilDrop cannot recover them for you.</span></span>
+                  <input type="checkbox" id="creds-confirm" aria-describedby="creds-confirm-hint continue-reason" />
+                  <span class="check-text">I have saved my case ID and case code<span class="hint" id="creds-confirm-hint">You need both to return. VeilDrop cannot recover them for you.</span></span>
                 </label>
               </div>
             </div>
 
             <div class="success-actions">
-              <a class="btn btn-primary btn-lg" id="continue-case" href="#/case" aria-disabled="true">Continue to my case</a>
+              <button type="button" class="btn btn-primary btn-lg" id="continue-case" disabled aria-describedby="continue-reason">Continue to my case ${icon("arrow")}</button>
             </div>
+            <p class="field-hint continue-reason" id="continue-reason">Continue is disabled until you tick the box confirming you saved your case ID and case code.</p>
             <div class="alert alert-info">
               <span class="icon">${icon("shield")}</span>
               <div class="alert-body">
@@ -822,37 +1113,68 @@ window.VeilReporter = (() => {
             </div>
           </div>
         </div>
-      </section>`, { actionHref: "#/", actionLabel: "Back to home" }));
-    U.copyAttr(mount);
-    const credsText = `VeilDrop — report credentials\n\nCase ID: ${outcome.case_id}\nCase code (7 parts): ${creds.recovery}\n\nStore this somewhere safe. It is the only way to return to your report.`;
-    const dl = () => {
-      const blob = new Blob([credsText], { type: "text/plain" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = "veildrop-credentials.txt";
-      a.click();
-      U.toast("Credentials downloaded.", "success");
-    };
+      </section>`, { actionHref: "#/", actionLabel: "Back to home", quickExit: true }));
+    wireQuickExit(mount);
+    const createdTitle = mount.querySelector(".flow-head h1");
+    if (createdTitle) { createdTitle.setAttribute("tabindex", "-1"); createdTitle.focus(); }
+    const root = mount.querySelector("#case-created-root");
+    const chips = [...mount.querySelectorAll("#recovery-value .code-chip")];
+    const codeState = mount.querySelector("#case-code-state");
     const revealBtn = mount.querySelector("#reveal-recovery");
-    revealBtn.addEventListener("click", () => {
-      revealed = !revealed;
-      mount.querySelector("#recovery-value").textContent = revealed ? creds.recovery : OBSCURED;
+    const paintCode = () => {
+      chips.forEach((chip, i) => {
+        chip.textContent = revealed ? (parts[i] || "") : masked;
+        chip.classList.toggle("masked", !revealed);
+        if (revealed) chip.removeAttribute("aria-hidden"); else chip.setAttribute("aria-hidden", "true");
+      });
       mount.querySelector("#recovery-value").classList.toggle("revealed", revealed);
-      revealBtn.setAttribute("aria-label", revealed ? "Hide case code" : "Reveal case code");
+      codeState.textContent = revealed ? "Case code revealed. Keep this screen private." : "Hidden. Select Reveal case code to show it.";
+      revealBtn.setAttribute("aria-expanded", String(revealed));
       revealBtn.innerHTML = html`${icon(revealed ? "eyeOff" : "eye")}${revealed ? " Hide case code" : " Reveal case code"}`;
-      if (revealed) U.toast("Make sure no one is watching your screen.", "warning");
+    };
+    revealBtn.addEventListener("click", () => { revealed = !revealed; paintCode(); });
+    const credsText = `VeilDrop — case credentials\n\nCase ID: ${outcome.case_id}\nCase code (7 parts): ${creds.recovery}\n\nStore this somewhere safe. It is the only way to return to your report. VeilDrop cannot recover or reset it.`;
+    const feedback = mount.querySelector("#save-feedback");
+    const setFeedback = (message, isError = false) => {
+      feedback.textContent = message;
+      feedback.classList.toggle("is-error", isError);
+    };
+    mount.querySelector("#copy-creds").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(credsText);
+        setFeedback("Copied case ID and case code to the clipboard.");
+      } catch (_) {
+        setFeedback("Clipboard is not available. Reveal the case code, then select and copy it manually.", true);
+      }
     });
-    mount.querySelector("#save-creds").addEventListener("click", dl);
-    mount.querySelector("#print-creds").addEventListener("click", () => window.print());
+    mount.querySelector("#download-creds").addEventListener("click", () => {
+      const blob = new Blob([credsText], { type: "text/plain" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "veildrop-case.txt";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 0);
+      setFeedback("Downloaded veildrop-case.txt.");
+    });
     const confirmEl = mount.querySelector("#creds-confirm");
     const continueEl = mount.querySelector("#continue-case");
-    const setReady = (ready) => {
-      continueEl.setAttribute("aria-disabled", String(!ready));
-      continueEl.setAttribute("tabindex", ready ? "0" : "-1");
+    const reasonEl = mount.querySelector("#continue-reason");
+    const syncReady = () => {
+      const ready = confirmEl.checked;
+      continueEl.disabled = !ready;
+      root.dataset.saved = ready ? "true" : "false";
+      reasonEl.textContent = ready
+        ? "Saved. Continue opens your case workspace."
+        : "Continue is disabled until you tick the box confirming you saved your case ID and case code.";
     };
-    confirmEl.addEventListener("change", () => setReady(confirmEl.checked));
-    continueEl.addEventListener("click", (e) => {
-      if (!confirmEl.checked) { e.preventDefault(); U.toast("Confirm you've saved your credentials first.", "warning"); }
+    confirmEl.addEventListener("change", syncReady);
+    syncReady();
+    continueEl.addEventListener("click", () => {
+      if (continueEl.disabled || !confirmEl.checked) return;
+      window.location.hash = "#/case";
     });
   }
 
