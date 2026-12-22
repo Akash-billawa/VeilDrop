@@ -264,7 +264,7 @@ jobs:
           cat > /tmp/compose-ci-tls.yml <<'EOF'
           services:
             caddy:
-              ports:
+              ports: !override
                 - "8080:80"
                 - "8443:443"
           EOF

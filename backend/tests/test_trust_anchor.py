@@ -24,6 +24,27 @@ REPORTER_JS = REPO_ROOT / "frontend" / "js-src" / "reporter.js"
 INVESTIGATOR_JS = REPO_ROOT / "frontend" / "js-src" / "investigator.js"
 
 
+def _provisioned_keys() -> tuple[bool, bool]:
+    """Whether this checkout holds the deployment keys that the anchors pin.
+
+    CI has no private keys (they are gitignored), so the server generates fresh
+    ones on first use. Those cannot match the committed anchors, so the
+    comparisons below only run where the real key files exist.
+    """
+    from app.config import get_settings
+    from app.services import receipt as receipt_svc
+    from app.services import recipient_keys as rk_svc
+
+    settings = get_settings()
+    root_exists = rk_svc._root_path().exists()
+    receipt_sk = receipt_svc._resolve(settings.receipt_key_path)
+    receipt_pq_sk, _ = receipt_svc._pq_paths()
+    return root_exists, receipt_sk.exists() and receipt_pq_sk.exists()
+
+
+ROOT_KEY_PROVISIONED, RECEIPT_KEYS_PROVISIONED = _provisioned_keys()
+
+
 def _anchor() -> dict:
     text = ANCHOR_JS.read_text(encoding="utf-8")
     out = {}
@@ -42,6 +63,10 @@ class TestTrustAnchorIsPinned:
         assert len(anchor["receiptEd25519PublicKeyHex"]) == 32 * 2
         assert len(anchor["receiptMldsa65PublicKeyHex"]) == 1952 * 2
 
+    @pytest.mark.skipif(
+        not ROOT_KEY_PROVISIONED,
+        reason="Deployment org root key is not present in this checkout",
+    )
     def test_anchor_matches_the_server_root(self):
         """The pinned root must be the root the server actually signs with."""
         from app.services import recipient_keys as rk_svc
@@ -49,6 +74,10 @@ class TestTrustAnchorIsPinned:
         anchor = _anchor()
         assert anchor["orgRootPublicKeyHex"] == rk_svc.root_public_key_hex()
 
+    @pytest.mark.skipif(
+        not RECEIPT_KEYS_PROVISIONED,
+        reason="Deployment receipt keys are not present in this checkout",
+    )
     def test_anchor_matches_the_receipt_signing_key(self):
         from app.services import receipt as receipt_svc
 
