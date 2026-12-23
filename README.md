@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/assets/social-preview.png" alt="VeilDrop — Report what matters. Protect what you share." width="100%" />
+  <img src="docs/assets/social-preview.png" alt="VeilDrop — glowing blue V-shaped lock with circuit board lines" width="100%" />
   <br /><br />
 
   **Post-quantum-ready, zero-knowledge anonymous reporting and secure evidence exchange.**
