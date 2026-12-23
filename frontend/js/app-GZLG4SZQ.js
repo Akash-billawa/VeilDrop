@@ -69,6 +69,7 @@ window.VeilRouteBundles={reporter:()=>import("./reporter-AFLDOFYU.js"),investiga
             <a href="#/security">Security</a>
             <a href="#/faq">FAQ</a>
             <a href="#/contact">Contact</a>
+            <a href="#/investigator/login">Investigator login</a>
           </nav>
           <span class="footer-minimal-copy">© ${t} VeilDrop · No accounts. No trackers. No plaintext leaves your device.</span>
         </div>
