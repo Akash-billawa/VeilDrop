@@ -62,8 +62,7 @@ def load_root_key() -> tuple[bytes, bytes]:
     path = _root_path()
     if get_settings().org_root_key_path and not path.exists():
         logger.warning(
-            "Org root key file %s is not readable; generating a new root instead. "
-            "Check the path and file permissions.",
+            "Org root key file %s is not readable; generating a new root instead. Check the path and file permissions.",
             path,
         )
     if path.exists():
