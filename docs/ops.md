@@ -386,6 +386,8 @@ carries SRI hashes on every asset (enforced by `backend/tests/test_sri.py`).
   `receipt_signing_key.pem` and `receipt_signing_key_mldsa.pem` as Render
   Secret Files, then set `VEILDROP_ORG_ROOT_KEY_PATH=/etc/secrets/org_root_mldsa.pem`
   and `VEILDROP_RECEIPT_KEY_PATH=/etc/secrets/receipt_signing_key.pem`.
+  Render secret files are readable only by group `1000` in Docker services.
+  The image adds the `veildrop` user to that group (`usermod -a -G 1000`).
   Without this, each restart generates a new org root, and browsers skip
   every investigator recipient key the server signs.
 - **Offline receipt root (optional):** sign the current receipt key pair on
