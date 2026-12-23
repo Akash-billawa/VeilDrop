@@ -1189,15 +1189,17 @@ window.VeilReporter = (() => {
             <form id="access-form" novalidate>
               <div class="field">
                 <label for="a-caseid">Case ID</label>
-                <input class="input mono" id="a-caseid" type="text" value="${prefillId}" placeholder="VEIL-XXXXXXXXXXXX" autocomplete="off" spellcheck="false" />
+                <input class="input mono" id="a-caseid" type="text" value="${prefillId}" placeholder="VEIL-XXXXXXXXXXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="a-caseid-error" />
+                <p class="field-error" id="a-caseid-error"></p>
               </div>
               <div class="field">
                 <label for="a-secret">Case code</label>
                 <div class="secret-input">
-                  <input class="input mono" id="a-secret" type="password" placeholder="7-part case code" autocomplete="off" spellcheck="false" />
+                  <input class="input mono" id="a-secret" type="password" placeholder="7-part case code" autocomplete="off" spellcheck="false" aria-describedby="a-secret-hint a-secret-error" />
                   <button class="btn-icon" type="button" data-secret-toggle="a-secret" aria-label="Show case code">${icon("eye")}</button>
                 </div>
-                <p class="field-hint">Older cases may call this a recovery secret. It's the same thing.</p>
+                <p class="field-hint" id="a-secret-hint">Older cases may call this a recovery secret. It's the same thing.</p>
+                <p class="field-error" id="a-secret-error"></p>
               </div>
               <div class="alert alert-danger alert-spaced hidden" id="access-error" role="alert">
                 <span class="icon">${icon("alert")}</span>
@@ -1211,13 +1213,13 @@ window.VeilReporter = (() => {
             <hr class="divider" />
             <div class="stack-xs">
               <a class="btn btn-ghost btn-block" href="#/submit">${icon("plus")} Submit a new report</a>
-              <p class="field-hint text-center">Your credentials are checked against the vault — they are never sent anywhere else.</p>
+              <p class="field-hint text-center">Your case ID and a proof derived from your case code are checked against the vault. Your case code never leaves this device.</p>
             </div>
           </div>
           <div class="alert alert-info alert-top">
             <span class="icon">${icon("shield")}</span>
             <div class="alert-body">
-              <span class="alert-title">Lost your recovery information?</span>
+              <span class="alert-title">Lost your case code?</span>
               <span>By design, VeilDrop cannot restore it for you. If you still have the case ID, contact the receiving team for help with next steps.</span>
             </div>
           </div>
@@ -1225,42 +1227,59 @@ window.VeilReporter = (() => {
       </section>`, { actionHref: "#/", actionLabel: "Back to home" }));
     U.secretToggles(mount);
     const form = mount.querySelector("#access-form");
+    const idInput = form.querySelector("#a-caseid");
+    const secretInput = form.querySelector("#a-secret");
+    const btn = form.querySelector('button[type="submit"]');
+    const errBox = mount.querySelector("#access-error");
+    const errText = mount.querySelector("#access-error-text");
+
+    const clearField = (input) => {
+      input.closest(".field").classList.remove("invalid");
+      input.setAttribute("aria-invalid", "false");
+      const msg = input.closest(".field").querySelector(".field-error");
+      if (msg) msg.textContent = "";
+    };
+    const markField = (input, message) => {
+      input.closest(".field").classList.add("invalid");
+      input.setAttribute("aria-invalid", "true");
+      const msg = input.closest(".field").querySelector(".field-error");
+      if (msg) msg.textContent = message;
+    };
+    const hideError = () => {
+      if (errBox) errBox.classList.add("hidden");
+      if (errText) errText.textContent = "";
+    };
+
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      const id = form.querySelector("#a-caseid").value.trim().toUpperCase();
-      const secret = form.querySelector("#a-secret").value.trim();
+      const id = idInput.value.trim().toUpperCase();
+      const secret = secretInput.value.trim();
+      clearField(idInput);
+      clearField(secretInput);
+      hideError();
       let ok = true;
       let firstInvalid = null;
-      form.querySelectorAll(".field.invalid").forEach((f) => f.classList.remove("invalid"));
-      form.querySelectorAll("#a-caseid, #a-secret").forEach((el) => el.setAttribute("aria-invalid", "false"));
       if (!id) {
-        form.querySelector("#a-caseid").closest(".field").classList.add("invalid");
-        form.querySelector("#a-caseid").setAttribute("aria-invalid", "true");
-        firstInvalid = form.querySelector("#a-caseid");
+        markField(idInput, "Enter your case ID.");
+        firstInvalid = idInput;
         ok = false;
       }
       if (!secret) {
-        form.querySelector("#a-secret").closest(".field").classList.add("invalid");
-        form.querySelector("#a-secret").setAttribute("aria-invalid", "true");
-        firstInvalid = firstInvalid || form.querySelector("#a-secret");
+        markField(secretInput, "Enter your case code.");
+        firstInvalid = firstInvalid || secretInput;
         ok = false;
       }
       if (!ok) { if (firstInvalid) firstInvalid.focus(); return; }
-      const btn = form.querySelector('button[type="submit"]');
-      const errBox = mount.querySelector("#access-error");
-      const errText = mount.querySelector("#access-error-text");
-      if (errBox) errBox.classList.add("hidden");
+
       U.setLoading(btn, true);
       btn.textContent = "Unlocking…";
 
-      const fail = (msg) => {
+      const fail = (msg, invalidInput, invalidMessage) => {
         U.setLoading(btn, false);
         btn.textContent = "Unlock my case";
-        form.querySelectorAll(".field.invalid").forEach((f) => f.classList.remove("invalid"));
-        form.querySelector("#a-caseid").closest(".field").classList.add("invalid");
-        form.querySelector("#a-secret").closest(".field").classList.add("invalid");
-        form.querySelector("#a-caseid").setAttribute("aria-invalid", "true");
-        form.querySelector("#a-secret").setAttribute("aria-invalid", "true");
+        clearField(idInput);
+        clearField(secretInput);
+        if (invalidInput) markField(invalidInput, invalidMessage || msg);
         if (errBox && errText) { errText.textContent = msg; errBox.classList.remove("hidden"); }
         U.toast(msg, "error");
       };
@@ -1307,20 +1326,17 @@ window.VeilReporter = (() => {
         const result = await unlockLive();
         if (result.ok) return;
         if (result.reason === "expired") fail("This case has expired.");
-        else if (result.reason === "wrong-secret") fail("That case code doesn't unlock this case.");
-        else if (result.reason === "no-envelope") fail("This case has no reporter envelope.");
-        else if (result.reason === "not-found") fail("No case matches that ID on the vault.");
+        else if (result.reason === "wrong-secret") fail("That case code doesn't unlock this case.", secretInput, "Check the case code and try again.");
+        else if (result.reason === "no-envelope") fail("This case has no reporter envelope.", secretInput, "Check the case code and try again.");
+        else if (result.reason === "not-found") fail("No case matches that ID on the vault.", idInput, "Check the case ID.");
         else if (result.reason === "unreachable") fail("The vault is unreachable, so your credentials could not be checked. Try again in a moment.");
         else fail("We couldn't unlock that case.");
       })();
     });
 
     // Drop the error state as soon as the reporter starts correcting it.
-    mount.querySelectorAll("#a-caseid, #a-secret").forEach((el) => {
-      el.addEventListener("input", () => {
-        el.closest(".field").classList.remove("invalid");
-        el.setAttribute("aria-invalid", "false");
-      });
+    [idInput, secretInput].forEach((el) => {
+      el.addEventListener("input", () => clearField(el));
     });
   }
 
@@ -1353,7 +1369,7 @@ window.VeilReporter = (() => {
           <div class="case-top-copy">
             <div class="case-meta">
               <span class="badge badge-outline mono" id="case-id">${caseId}</span>
-              <span class="badge badge-success" id="case-status"><span class="dot"></span> Loading</span>
+              <span class="badge badge-outline" id="case-status"><span class="dot"></span> Loading</span>
             </div>
             <h1 id="case-title">Loading case…</h1>
             <p class="case-sub" id="case-sub"></p>
@@ -1371,7 +1387,7 @@ window.VeilReporter = (() => {
         <div id="case-demo-banner"></div>
 
         <div class="tabs" role="tablist" aria-label="Case sections">
-          ${tabs.map((t, i) => html`<button class="tab" role="tab" id="tab-${i}" aria-selected="${i === 0 ? "true" : "false"}" aria-controls="case-tab" tabindex="${i === 0 ? 0 : -1}" data-tab="${i}">${t}</button>`)}
+          ${tabs.map((t, i) => html`<button class="tab" role="tab" id="tab-${i}" aria-selected="${i === 0 ? "true" : "false"}" aria-controls="case-tab" tabindex="${i === 0 ? 0 : -1}" data-tab="${i}">${t}${i < 2 ? html`<span class="tab-count" data-tab-count="${i}" hidden></span>` : ""}</button>`)}
         </div>
         <div class="tab-panel" id="case-tab" role="tabpanel" aria-labelledby="tab-0"></div>
       </div>`, { actionHref: "#/access", actionLabel: "Switch case" }));
@@ -1420,11 +1436,44 @@ window.VeilReporter = (() => {
       }
     };
 
+    const updateTabCounts = () => {
+      if (!data) return;
+      const counts = [(data.messages || []).length, (data.evidence || []).length];
+      mount.querySelectorAll("[data-tab-count]").forEach((el) => {
+        const n = counts[Number(el.dataset.tabCount)];
+        if (Number.isFinite(n)) { el.textContent = String(n); el.hidden = false; }
+      });
+    };
+
     const paintTab = (idx) => {
-      if (idx === 0) paintConversation(panel, data, caseId);
+      if (idx === 0) paintConversation(panel, data, caseId, updateTabCounts);
       else if (idx === 1) paintEvidence(panel, data, caseId);
       else if (idx === 2) paintTimeline(panel, data);
       else paintReporterDetails(panel, data);
+    };
+
+    const paintFailure = (status) => {
+      const statusEl = mount.querySelector("#case-status");
+      const titleEl = mount.querySelector("#case-title");
+      const subEl = mount.querySelector("#case-sub");
+      const tabsEl = mount.querySelector(".tabs");
+      if (tabsEl) tabsEl.hidden = true;
+      if (status === 410) {
+        statusEl.className = "badge badge-outline";
+        statusEl.innerHTML = html`<span class="dot"></span> Expired`;
+        titleEl.textContent = "This case has expired";
+        subEl.textContent = "Retention has ended. This case can no longer be opened.";
+      } else if (status === 404) {
+        statusEl.className = "badge badge-danger";
+        statusEl.innerHTML = html`<span class="dot"></span> Not found`;
+        titleEl.textContent = "Case not found";
+        subEl.textContent = "No case matches that ID on the vault.";
+      } else {
+        statusEl.className = "badge badge-danger";
+        statusEl.innerHTML = html`<span class="dot"></span> Unavailable`;
+        titleEl.textContent = "Couldn't load your case";
+        subEl.textContent = "The vault didn't respond. Nothing about your case has changed — this is a problem reaching the vault, not with your report.";
+      }
     };
 
     const load = async () => {
@@ -1433,6 +1482,7 @@ window.VeilReporter = (() => {
         data = await apiFetch("/api/v1/reporter/cases/" + encodeURIComponent(caseId));
       } catch (e) {
         if (!mount.isConnected) return;
+        paintFailure(e.status);
         if (e.status === 404 || e.status === 410) {
           panel.innerHTML = html`
             <section class="empty" role="alert">
@@ -1464,7 +1514,10 @@ window.VeilReporter = (() => {
       data._decrypted = dec.ok;
       data._report = dec.report;
       if (dec.ok) data.messages = dec.messages;
+      const tabsEl = mount.querySelector(".tabs");
+      if (tabsEl) tabsEl.hidden = false;
       paintHead();
+      updateTabCounts();
       paintTab(0);
     };
 
@@ -1487,6 +1540,8 @@ window.VeilReporter = (() => {
       const idx = tabs.indexOf(tab);
       if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); selectTab(tabs[(idx + 1) % tabs.length], true); }
       else if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); selectTab(tabs[(idx - 1 + tabs.length) % tabs.length], true); }
+      else if (e.key === "Home") { e.preventDefault(); selectTab(tabs[0], true); }
+      else if (e.key === "End") { e.preventDefault(); selectTab(tabs[tabs.length - 1], true); }
     }));
 
     /* "Leave case securely" has to actually drop the credentials, otherwise the
@@ -1496,7 +1551,7 @@ window.VeilReporter = (() => {
       const dlg = U.openDialog(raw(html`
         <div class="dialog-header">
           <h2>Leave this case?</h2>
-          <button class="btn-icon sm" data-dlg-close aria-label="Close">${icon("x")}</button>
+          <button class="btn-icon" data-dlg-close aria-label="Close">${icon("x")}</button>
         </div>
         <div class="dialog-body">
           <p>Your case ID and case code will be removed from this browser. You need both to return. VeilDrop cannot recover them for you.</p>
@@ -1594,7 +1649,7 @@ window.VeilReporter = (() => {
       </div>`;
   }
 
-  function paintConversation(panel, data, caseId) {
+  function paintConversation(panel, data, caseId, onSent) {
     const msgs = data.messages || [];
     const locked = !data._dek;
     panel.innerHTML = html`
@@ -1606,7 +1661,7 @@ window.VeilReporter = (() => {
             <span>The vault stores only ciphertext. ${msgs.length ? "Messages below show their sealed state on the server." : "Send a message below — it will be sealed before it reaches the vault."}</span>
           </div>
         </div>
-        <div class="thread" id="sealed-thread">
+        <div class="thread" id="sealed-thread" aria-label="Case messages">
           ${msgs.map(sealedMsgCard)}
           ${msgs.length ? "" : html`
             <section class="empty">
@@ -1616,14 +1671,15 @@ window.VeilReporter = (() => {
             </section>`}
         </div>
         <div class="composer">
-          <textarea id="composer-input" placeholder="${locked ? "Unlock this case to write a message" : "Write a message… (sealed on your device before sending)"}" aria-label="New message" ${locked ? raw("disabled") : ""}></textarea>
+          <label class="sr-only" for="composer-input">New message</label>
+          <textarea id="composer-input" placeholder="${locked ? "Unlock this case to write a message" : "Write a message… (sealed on your device before sending)"}" aria-describedby="composer-note" ${locked ? raw("disabled") : ""}></textarea>
           <div class="composer-toolbar">
-            <div class="composer-note">
-              ${icon("lock")} <span>${locked ? "Case locked — messages can only be sealed with your case code" : "Sealed locally · Burn-on-read available"}</span>
+            <div class="composer-note" id="composer-note">
+              ${icon("lock")} <span>${locked ? "Case locked — messages can only be sealed with your case code" : "Sealed locally · Ctrl+Enter to send"}</span>
             </div>
             <div class="row-tight">
-              <button class="btn btn-secondary" id="composer-burn" title="Send as burn-on-read" ${locked ? raw("disabled") : ""}>${icon("flame")} Burn</button>
-              <button class="btn btn-primary" id="composer-send" ${locked ? raw("disabled") : ""}>Send</button>
+              <button class="btn btn-secondary" type="button" id="composer-burn" title="Send as burn-on-read" ${locked ? raw("disabled") : ""}>${icon("flame")} Burn-on-read</button>
+              <button class="btn btn-primary" type="button" id="composer-send" ${locked ? raw("disabled") : ""}>Send</button>
             </div>
           </div>
         </div>
@@ -1702,6 +1758,7 @@ window.VeilReporter = (() => {
 
     const finishSend = async (burn) => {
       const text = panel.querySelector("#composer-input").value.trim();
+      if (!text) { U.toast("Write a message first.", "error"); return; }
       const sendBtn = panel.querySelector("#composer-send");
       U.setLoading(sendBtn, true);
       try {
@@ -1734,13 +1791,13 @@ window.VeilReporter = (() => {
         // A case with no prior messages arrives without the array at all.
         if (!Array.isArray(data.messages)) data.messages = [];
         data.messages.push(msg);
-        msgs.push(msg);
         const thread = panel.querySelector("#sealed-thread");
         if (thread) {
           const empty = thread.querySelector(".empty");
           if (empty) empty.remove();
           thread.insertAdjacentHTML("beforeend", html`${sealedMsgCard(msg)}`);
         }
+        if (typeof onSent === "function") onSent();
         panel.querySelector("#composer-input").value = "";
         if (burn) {
           U.openDialog(raw(html`
@@ -1775,20 +1832,19 @@ window.VeilReporter = (() => {
           <div class="card-body">
             ${items.length ? html`
               <div class="file-list">
-                ${items.map((e) => html`
+                ${items.map((e, idx) => html`
                   <div class="file-row">
                     <span class="file-icon">${icon("file")}</span>
                     <div class="file-meta">
-                      <div class="file-name">${contentTypeLabel(e.content_type)} · ${String(e.evidence_id || "").slice(0, 8)}</div>
+                      <div class="file-name" id="ev-name-${idx}">${contentTypeLabel(e.content_type)} · ${String(e.evidence_id || "").slice(0, 8)}</div>
                       <div class="file-info">
                         <span>${fmtSize(e.original_size)} original</span>
                         <span>${fmtSize(e.encrypted_size)} sealed</span>
                         <span>${U.formatDate(e.created_at)}</span>
                       </div>
-                      <div class="file-info mono">object: ${e.object_key}</div>
                     </div>
                     <div class="file-actions">
-                      <button class="btn btn-ghost btn-sm" data-download="${e.evidence_id}" ${canDecrypt ? "" : raw("disabled title='Unlock the case with your case code to download'")}>
+                      <button class="btn btn-ghost btn-sm" type="button" data-download="${e.evidence_id}" aria-describedby="ev-name-${idx}" ${canDecrypt ? "" : raw("disabled title='Unlock the case with your case code to download'")}>
                         ${icon("download")} Download
                       </button>
                     </div>
@@ -1931,7 +1987,7 @@ window.VeilReporter = (() => {
       title: "Evidence sealed",
       detail: `${contentTypeLabel(e.content_type)} · ${fmtSize(e.original_size)}`,
     }));
-    if (data.expires_at) events.push({ at: data.expires_at, title: "Retention ends", detail: "Case expires and stops being served. Encrypted data stays in storage." });
+    if (data.expires_at) events.push({ at: data.expires_at, title: "Retention ends", detail: "The case is marked expired and stops being served. Encrypted data stays in storage; it is not deleted automatically." });
     events.sort((a, b) => new Date(a.at) - new Date(b.at));
 
     panel.innerHTML = html`
@@ -1986,6 +2042,7 @@ window.VeilReporter = (() => {
   function paintReporterDetails(panel, data) {
     const en = data.envelope;
     const rc = data.receipt;
+    const daysLeft = data.expires_at ? daysRemaining(data.expires_at) : null;
     const receiptState = verifyReceipt(rc, data.case_id);
     const receiptBadge = receiptState === "verified"
       ? html`<span class="sec-badge verified">${icon("check")} Verified</span>`
@@ -2021,7 +2078,7 @@ window.VeilReporter = (() => {
             <div class="kv">
               <div class="kv-row"><span class="kv-label">Created</span><span class="kv-value">${U.formatDateTime(data.created_at)}</span></div>
               <div class="kv-row"><span class="kv-label">Expires</span><span class="kv-value">${data.expires_at ? U.formatDateTime(data.expires_at) : "—"}</span></div>
-              <div class="kv-row"><span class="kv-label">Days remaining</span><span class="kv-value">${data.expires_at ? daysRemaining(data.expires_at) + " days" : "—"}</span></div>
+              <div class="kv-row"><span class="kv-label">Days remaining</span><span class="kv-value">${daysLeft === null ? "—" : daysLeft + (daysLeft === 1 ? " day" : " days")}</span></div>
               <div class="kv-row"><span class="kv-label">Message count</span><span class="kv-value">${(data.messages || []).length}</span></div>
               <div class="kv-row"><span class="kv-label">Evidence files</span><span class="kv-value">${(data.evidence || []).length}</span></div>
             </div>

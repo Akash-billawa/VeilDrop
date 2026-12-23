@@ -262,6 +262,13 @@
   .flow-step h3 { min-height: calc(2 * var(--fs-lg) * var(--lh-tight)); }
 }
 
+/* ---- Who it is for ---- */
+.audience-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-4); align-items: stretch; }
+.audience-card { display: flex; flex-direction: column; gap: var(--sp-4); }
+.audience-card p { color: var(--text-secondary); font-size: var(--fs-card); line-height: var(--lh-relaxed); }
+.audience-card .text-link { margin-top: auto; }
+.audience-icon { background: var(--accent-subtle); color: var(--accent); }
+
 /* ---- Privacy limits ---- */
 .limits-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-4); align-items: stretch; }
 .limits-card { display: flex; flex-direction: column; gap: var(--sp-4); }
@@ -436,7 +443,7 @@
   .retention-copy { align-items: flex-start; }
 }
 @media (max-width: 900px) {
-  .limits-grid, .trust-verify-grid { grid-template-columns: 1fr; }
+  .audience-grid, .limits-grid, .trust-verify-grid { grid-template-columns: 1fr; }
   .facts-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 700px) {
@@ -698,6 +705,7 @@
 .reporter-site .flow-card { padding: var(--sp-8); }
 .reporter-site .flow-card form { display: flex; flex-direction: column; gap: var(--sp-4); }
 .reporter-site .flow-card .divider { margin: var(--sp-6) 0; }
+.reporter-site .flow-card .field-error { margin-top: calc(-1 * var(--sp-2)); }
 .access-flow .alert-top { margin-top: var(--sp-5); }
 
 /* ---- Reporter case workspace ---- */
@@ -714,15 +722,22 @@
 }
 .case-side { display: flex; flex-direction: column; gap: var(--sp-5); }
 .workspace-wrap .tab-panel { padding: var(--sp-6) 0 var(--sp-10); }
+.reporter-site .tabs[hidden] { display: none; }
+.reporter-site .tab-count[hidden] { display: none; }
 .reporter-site .empty h2 { font-size: var(--fs-lg); }
 .case-panel-title { font-size: var(--fs-lg); }
 .reporter-site .kv-value { overflow-wrap: anywhere; }
+.reporter-site .kv-value .btn-icon.sm { width: var(--btn-height); height: var(--btn-height); }
 .reporter-site .msg-bubble { overflow-wrap: anywhere; }
+.reporter-site .case-meta .badge { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.reporter-site .file-name { white-space: normal; overflow-wrap: anywhere; }
+.reporter-site .file-row > .file-actions { flex: none; }
 .reporter-site .composer { border-color: var(--border); }
 .reporter-site .composer:focus-within {
   border-color: var(--accent); box-shadow: var(--focus-ring);
 }
 .reporter-site .composer textarea::placeholder { color: var(--text-muted); }
+.reporter-site .composer-toolbar .row-tight { margin-left: auto; }
 .reporter-site .evidence-grid { align-items: start; }
 
 /* ---- Stage 3c responsive ---- */
@@ -756,6 +771,15 @@
 }
 @media (max-width: 560px) {
   .reporter-site .retention-options { grid-template-columns: 1fr; }
+  .reporter-site .flow-nav .container { padding-inline: var(--sp-4); gap: var(--sp-2); }
+  .reporter-site .flow-nav .brand-name { display: none; }
+  .reporter-site .flow-nav .nav-actions { gap: var(--sp-1); }
+  .reporter-site .file-row { grid-template-columns: 40px minmax(0, 1fr); }
+  .reporter-site .file-row > .file-icon { grid-column: 1; grid-row: 1 / span 2; }
+  .reporter-site .file-row > .file-meta { grid-column: 2; grid-row: 1; }
+  .reporter-site .file-row > .file-actions { grid-column: 2; grid-row: 2; justify-self: start; }
+  .reporter-site .sealed-card { flex-wrap: wrap; }
+  .reporter-site .sealed-card > .btn { width: 100%; }
   .reporter-site .flow-card { padding: var(--sp-5); }
   .case-top h1 { font-size: var(--fs-2xl); }
   .reporter-site .rec-actions, .reporter-site .rec-confirm { padding-inline: var(--sp-5); }
@@ -768,4 +792,73 @@
   .rec-feedback { padding-inline: var(--sp-5); }
   .reporter-site .credential-head { align-items: flex-start; }
   .credential-card > .field-hint { margin-top: 0; }
+}
+
+/* ============================================================
+   Stage 3d — Investigator console
+   (#/investigator/login, shell, lists, workspace, security, audit, settings)
+   Scoped to .inv-shell and .inv-login. Tokens only.
+   ============================================================ */
+
+.inv-login .auth-card { max-width: 100%; }
+.inv-login .auth-card .field-error { margin-top: 0; }
+
+.inv-shell .card-header h2 { font-size: var(--fs-lg); }
+.inv-shell .empty h2 { font-size: var(--fs-lg); }
+.inv-shell .drawer-body h2 { font-size: var(--fs-lg); }
+.inv-shell .th-sort { min-height: var(--btn-height); }
+.inv-shell .case-row {
+  color: inherit;
+  text-decoration: none;
+}
+.inv-shell .case-row:hover { text-decoration: none; }
+.inv-shell .sidebar-profile .btn-icon { flex: none; }
+.inv-shell .kv-value { overflow-wrap: anywhere; }
+.inv-shell .case-page .page-head h1 { overflow-wrap: anywhere; }
+.inv-shell .thread .msg-bubble { overflow-wrap: anywhere; }
+.inv-shell .page .card { min-width: 0; }
+.inv-shell .table th { white-space: normal; }
+.inv-shell .table td { overflow-wrap: anywhere; }
+.inv-shell .ev-item-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-3);
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+}
+.inv-shell .ev-item-btn .row { align-items: flex-start; }
+.inv-shell .ev-item-btn .file-meta { display: block; }
+.inv-shell .ev-item-btn .file-name {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.inv-shell .ev-item-btn .file-info { display: flex; }
+.inv-shell .evidence-grid > .empty { grid-column: 1 / -1; }
+.inv-shell .composer-toolbar .row-tight { margin-left: auto; }
+.inv-shell .composer-note { min-width: 0; }
+
+@media (max-width: 900px) {
+  .inv-shell .sidebar { visibility: hidden; }
+  .inv-shell .sidebar.open { visibility: visible; }
+}
+@media (max-width: 560px) {
+  .inv-shell .posture { align-items: flex-start; }
+  .inv-shell .posture-meta { margin-left: 0; align-items: flex-start; }
+  .inv-shell .posture-stat { align-items: flex-start; }
+  .inv-shell .composer-toolbar .row-tight { width: 100%; margin-left: 0; flex-wrap: wrap; }
+  .inv-shell .composer-toolbar .btn { flex: 1 1 auto; padding-inline: var(--sp-3); }
+  .inv-shell .dialog-footer { flex-wrap: wrap; }
+  .inv-shell .dialog-footer .btn { flex: 1 1 auto; }
+  .inv-login .auth-card { padding: var(--sp-5); }
+}
+@media (max-width: 480px) {
+  .inv-shell .kv-row { flex-direction: column; gap: var(--sp-1); }
+  .inv-shell .kv-value { text-align: left; }
+  .inv-shell .card-header { flex-wrap: wrap; }
+  .inv-login .site-nav .btn-ghost { padding-inline: var(--sp-3); }
 }

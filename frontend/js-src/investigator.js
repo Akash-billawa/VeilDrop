@@ -6,6 +6,7 @@
 window.VeilInvestigator = (() => {
   const U = window.VeilUI;
   const C = window.VeilCrypto;
+  const { html, raw } = window.VeilHTML;
 
   /* ---------- Live vault API + session state ---------- */
   const API = "";
@@ -98,7 +99,7 @@ window.VeilInvestigator = (() => {
 
   function finishLogin(res) {
     session = {
-                expires_at: res.expires_at,
+      expires_at: res.expires_at,
       investigator_id: res.investigator_id,
       role: res.role,
       username: res.username,
@@ -192,6 +193,25 @@ window.VeilInvestigator = (() => {
     return (n || 0) + " B";
   }
 
+  function contentTypeLabel(ct) {
+    if (!ct || ct === "application/octet-stream") return "File";
+    if (ct.includes("pdf")) return "PDF";
+    if (ct.includes("spreadsheet") || ct.includes("excel") || ct.includes("csv")) return "Spreadsheet";
+    if (ct.includes("image")) return "Image";
+    if (ct.includes("zip") || ct.includes("archive")) return "Archive";
+    if (ct.includes("json") || ct.includes("text")) return "Text";
+    return ct.split("/").pop().toUpperCase();
+  }
+
+  function loginErrorText(err) {
+    if (!err || !err.status) return "The vault could not be reached. Check your connection and try again.";
+    if (err.status === 401 || err.status === 403) return "That handle and password don't match.";
+    if (err.status === 429) return "Too many attempts. Wait a moment and try again.";
+    if (err.status === 400 || err.status === 422) return "Check your handle and password and try again.";
+    if (err.status >= 500) return "The vault had a problem. Try again in a moment.";
+    return "Sign-in failed. Try again.";
+  }
+
   const STATUS_LABEL = { open: "Open", under_review: "Under review", waiting: "Awaiting action", closed: "Closed", expired: "Expired" };
   function statusLabel(s) { return STATUS_LABEL[s] || s || "Unknown"; }
   function statusClass(s) {
@@ -222,7 +242,7 @@ window.VeilInvestigator = (() => {
 
   function emptyState(html, title, sub) {
     const retry = /Couldn't/i.test(title) ? '<button class="btn btn-secondary mt-4" type="button" data-retry>Retry</button>' : "";
-    return `<section class="empty"><div class="empty-icon">${html}</div><h3>${title}</h3><p>${sub}</p>${retry}</section>`;
+    return `<section class="empty"><div class="empty-icon">${html}</div><h2>${title}</h2><p>${sub}</p>${retry}</section>`;
   }
   let retryBound = false;
   function bindRetry() {
@@ -237,7 +257,7 @@ window.VeilInvestigator = (() => {
   function renderLogin(mount) {
     session = loadSession();
     mount.innerHTML = `
-      <div class="site">
+      <div class="site inv-login">
         <header class="site-nav" role="banner">
           <div class="container nav-inner">
             <a class="brand" href="#/" aria-label="VeilDrop home">
@@ -255,7 +275,7 @@ window.VeilInvestigator = (() => {
             <div class="auth-card card card-pad">
               <span class="login-icon">${U.icon("shield")}</span>
               <h1>Investigator sign-in</h1>
-              <p class="auth-sub">Use your recovery password. Sessions expire automatically per policy.</p>
+              <p class="auth-sub">Use your recovery password, or a passkey on this device. Sessions expire automatically per policy.</p>
               <div class="alert alert-info alert-spaced">
                 <span class="icon">${U.icon("info")}</span>
                 <div class="alert-body">
@@ -266,13 +286,22 @@ window.VeilInvestigator = (() => {
               <form id="login-form" novalidate>
                 <div class="field">
                   <label for="i-username">Handle</label>
-                  <input class="input mono" id="i-username" type="text" placeholder="a.meridian" autocomplete="username" />
+                  <input class="input mono" id="i-username" type="text" placeholder="a.meridian" autocomplete="username" aria-describedby="i-username-error" />
+                  <p class="field-error" id="i-username-error"></p>
                 </div>
                 <div class="field">
                   <label for="i-password">Password</label>
                   <div class="secret-input">
-                    <input class="input" id="i-password" type="password" placeholder="Recovery password" autocomplete="current-password" />
+                    <input class="input" id="i-password" type="password" placeholder="Recovery password" autocomplete="current-password" aria-describedby="i-password-error" />
                     <button class="btn-icon" type="button" data-secret-toggle="i-password" aria-label="Show password">${U.icon("eye")}</button>
+                  </div>
+                  <p class="field-error" id="i-password-error"></p>
+                </div>
+                <div class="alert alert-danger alert-spaced hidden" id="login-error" role="alert">
+                  <span class="icon">${U.icon("alert")}</span>
+                  <div class="alert-body">
+                    <span class="alert-title">Could not sign in</span>
+                    <span id="login-error-text"></span>
                   </div>
                 </div>
                 <button class="btn btn-primary btn-block btn-lg" type="submit">Sign in</button>
@@ -284,30 +313,68 @@ window.VeilInvestigator = (() => {
         </main>
       </div>`;
     U.secretToggles(mount);
-    mount.querySelector("#login-form").addEventListener("submit", async (e) => {
+    const form = mount.querySelector("#login-form");
+    const handleInput = form.querySelector("#i-username");
+    const passInput = form.querySelector("#i-password");
+    const submitBtn = form.querySelector('button[type="submit"]');
+    const errBox = mount.querySelector("#login-error");
+    const errTextEl = mount.querySelector("#login-error-text");
+    const clearField = (input) => {
+      input.closest(".field").classList.remove("invalid");
+      input.setAttribute("aria-invalid", "false");
+      const msg = input.closest(".field").querySelector(".field-error");
+      if (msg) msg.textContent = "";
+    };
+    const markField = (input, message) => {
+      input.closest(".field").classList.add("invalid");
+      input.setAttribute("aria-invalid", "true");
+      const msg = input.closest(".field").querySelector(".field-error");
+      if (msg) msg.textContent = message;
+    };
+    const hideError = () => {
+      if (errBox) errBox.classList.add("hidden");
+      if (errTextEl) errTextEl.textContent = "";
+    };
+    const showError = (message) => {
+      if (errBox && errTextEl) { errTextEl.textContent = message; errBox.classList.remove("hidden"); }
+      U.toast(message, "error");
+    };
+    [handleInput, passInput].forEach((input) => input.addEventListener("input", () => { clearField(input); hideError(); }));
+
+    form.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const handle = mount.querySelector("#i-username").value.trim().toLowerCase();
-      const pass = mount.querySelector("#i-password").value.trim();
-      if (!handle || !pass) { U.toast("Enter your handle and password.", "error"); return; }
-      const btn = mount.querySelector('#login-form button[type="submit"]');
-      U.setLoading(btn, true);
+      const handle = handleInput.value.trim().toLowerCase();
+      const pass = passInput.value.trim();
+      clearField(handleInput);
+      clearField(passInput);
+      hideError();
+      let ok = true;
+      let firstInvalid = null;
+      if (!handle) {
+        markField(handleInput, "Enter your handle.");
+        firstInvalid = handleInput;
+        ok = false;
+      }
+      if (!pass) {
+        markField(passInput, "Enter your recovery password.");
+        firstInvalid = firstInvalid || passInput;
+        ok = false;
+      }
+      if (!ok) { if (firstInvalid) firstInvalid.focus(); return; }
+
+      U.setLoading(submitBtn, true);
+      submitBtn.textContent = "Signing in…";
       try {
         const res = await apiFetch("/api/v1/investigator/auth/login", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ username: handle, password: pass }),
         });
-        session = {
-          expires_at: res.expires_at,
-          investigator_id: res.investigator_id,
-          role: res.role,
-          username: res.username,
-        };
-        storeSession(session);
-        window.location.hash = "#/investigator/overview";
+        finishLogin(res);
       } catch (err) {
-        U.setLoading(btn, false);
-        U.toast(U.errText(err, "Sign-in failed. Check your credentials."), "error");
+        U.setLoading(submitBtn, false);
+        submitBtn.textContent = "Sign in";
+        showError(loginErrorText(err));
       }
     });
     const pkBtn = mount.querySelector("#passkey-login");
@@ -336,16 +403,16 @@ window.VeilInvestigator = (() => {
     const initials = (session.username || "").split(/[.\-_\s]+/).filter(Boolean)
       .map((w) => w[0]).join("").toUpperCase().slice(0, 2) || "IN";
     mount.innerHTML = `
-      <div class="shell">
+      <div class="shell inv-shell">
         <div class="sidebar-backdrop" data-sidebar-close></div>
-        <aside class="sidebar" role="navigation" aria-label="Main">
+        <aside class="sidebar" id="investigator-sidebar" aria-label="Investigator navigation">
           <div class="sidebar-brand">
             <img class="brand-logo sidebar-brand-logo" src="img/logo.png" alt="VeilDrop logo" width="32" height="32" />
             <span class="sidebar-brand-name">VeilDrop</span>
           </div>
-          <nav class="sidebar-nav">
+          <nav class="sidebar-nav" aria-label="Investigator sections">
             ${Object.entries(PAGES).map(([key, p]) => `
-              <a class="nav-item ${key === activePage ? "active" : ""}" href="#/investigator/${key}">
+              <a class="nav-item ${key === activePage ? "active" : ""}" href="#/investigator/${key}"${key === activePage ? ' aria-current="page"' : ""}>
                 ${U.icon(p.icon)} <span>${p.label}</span>
               </a>`).join("")}
           </nav>
@@ -355,23 +422,23 @@ window.VeilInvestigator = (() => {
               <div class="t-sm t-semibold">${esc(session.username || "Investigator")}</div>
               <div class="t-xs muted">${esc((session.role || "investigator").replace(/_/g, " "))}</div>
             </div>
-            <button class="btn-icon sm" data-logout aria-label="Sign out" title="Sign out">${U.icon("logout")}</button>
+            <button class="btn-icon" data-logout aria-label="Sign out" title="Sign out">${U.icon("logout")}</button>
           </div>
         </aside>
 
         <div class="main">
           <header class="topbar">
-            <button class="btn-icon mobile-menu" data-menu-toggle aria-label="Open navigation menu">${U.icon("menu")}</button>
-            <button class="btn-icon search-toggle" type="button" data-search-toggle aria-label="Search cases" aria-expanded="false">${U.icon("search")}</button>
-            <div class="search-input topbar-search">
+            <button class="btn-icon mobile-menu" data-menu-toggle aria-label="Open navigation menu" aria-controls="investigator-sidebar" aria-expanded="false">${U.icon("menu")}</button>
+            <button class="btn-icon search-toggle" type="button" data-search-toggle aria-label="Search cases" aria-controls="investigator-search-panel" aria-expanded="false">${U.icon("search")}</button>
+            <div class="search-input topbar-search" id="investigator-search-panel">
               ${U.icon("search")}
-              <input class="input" type="text" placeholder="Filter cases by ID, title, or category…" aria-label="Filter cases" data-search />
+              <input class="input" type="text" placeholder="Filter cases by ID, title, or category…" aria-label="Filter cases" aria-controls="page-host" data-search />
             </div>
-            <span class="search-count" data-search-count role="status" aria-live="polite"></span>
+            <span class="search-count" data-search-count id="investigator-search-count" role="status" aria-live="polite"></span>
             <div class="flex-1"></div>
             <button class="btn-icon" data-theme-toggle aria-label="Switch theme">${U.themeIcon(window.VeilTheme ? window.VeilTheme.current() : "light")}</button>
           </header>
-          <main class="app-main" id="page-host" tabindex="-1"></main>
+          <main class="app-main" id="main" tabindex="-1"><div id="page-host"></div></main>
         </div>
       </div>`;
 
@@ -381,12 +448,30 @@ window.VeilInvestigator = (() => {
     });
     const sidebar = mount.querySelector(".sidebar");
     const backdrop = mount.querySelector(".sidebar-backdrop");
-    const closeSidebar = () => { sidebar.classList.remove("open"); backdrop.classList.remove("open"); };
-    mount.querySelector("[data-menu-toggle]").addEventListener("click", () => {
-      sidebar.classList.toggle("open");
-      backdrop.classList.toggle("open");
+    const menuToggle = mount.querySelector("[data-menu-toggle]");
+    const closeSidebar = ({ restoreFocus = false } = {}) => {
+      sidebar.classList.remove("open");
+      backdrop.classList.remove("open");
+      menuToggle.setAttribute("aria-expanded", "false");
+      if (restoreFocus) menuToggle.focus();
+    };
+    menuToggle.addEventListener("click", () => {
+      const open = !sidebar.classList.contains("open");
+      sidebar.classList.toggle("open", open);
+      backdrop.classList.toggle("open", open);
+      menuToggle.setAttribute("aria-expanded", String(open));
+      if (open) {
+        const first = sidebar.querySelector(".nav-item");
+        if (first) first.focus();
+      }
     });
-    mount.querySelectorAll("[data-sidebar-close], .nav-item").forEach((el) => el.addEventListener("click", closeSidebar));
+    mount.querySelectorAll("[data-sidebar-close], .nav-item").forEach((el) => el.addEventListener("click", () => closeSidebar()));
+    sidebar.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && sidebar.classList.contains("open")) {
+        e.preventDefault();
+        closeSidebar({ restoreFocus: true });
+      }
+    });
     bindRetry();
     const searchInput = mount.querySelector("[data-search]");
     const searchCount = mount.querySelector("[data-search-count]");
@@ -395,13 +480,13 @@ window.VeilInvestigator = (() => {
     const host = mount.querySelector("#page-host");
     /* Search filters visible case metadata only. It never decrypts or reads report content. */
     const applySearch = () => {
-      const raw = searchInput.value.trim();
-      const q = raw.toLowerCase();
+      const queryText = searchInput.value.trim();
+      const q = queryText.toLowerCase();
       const rows = Array.from(host.querySelectorAll(".case-row[data-searchable], tr[data-searchable]"));
       let shown = 0;
       rows.forEach((el) => {
         const hit = !q || el.textContent.toLowerCase().includes(q);
-        el.style.display = hit ? "" : "none";
+        el.hidden = !hit;
         if (hit) shown++;
       });
       let empty = host.querySelector(".search-empty");
@@ -409,7 +494,7 @@ window.VeilInvestigator = (() => {
         if (!empty) {
           empty = document.createElement("div");
           empty.className = "empty search-empty";
-          empty.innerHTML = `<div class="empty-icon">${U.icon("search")}</div><h3>No matching cases</h3><p>No visible case matches “${esc(raw)}”. Clear the filter to see all cases.</p>`;
+          empty.innerHTML = html`<div class="empty-icon">${raw(U.icon("search"))}</div><h2>No matching cases</h2><p>No visible case matches “${queryText}”. Clear the filter to see all cases.</p>`;
           host.appendChild(empty);
         }
       } else if (empty) {
@@ -423,12 +508,25 @@ window.VeilInvestigator = (() => {
         searchCount.classList.remove("show");
       }
     };
+    const closeSearch = ({ restoreFocus = false } = {}) => {
+      topbar.classList.remove("search-open");
+      searchToggle.setAttribute("aria-expanded", "false");
+      searchInput.value = "";
+      applySearch();
+      if (restoreFocus) searchToggle.focus();
+    };
     searchInput.addEventListener("input", applySearch);
+    searchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && topbar.classList.contains("search-open")) {
+        e.preventDefault();
+        closeSearch({ restoreFocus: true });
+      }
+    });
     if (searchToggle) searchToggle.addEventListener("click", () => {
       const open = !topbar.classList.contains("search-open");
       topbar.classList.toggle("search-open", open);
       searchToggle.setAttribute("aria-expanded", String(open));
-      if (open) searchInput.focus(); else { searchInput.value = ""; applySearch(); }
+      if (open) searchInput.focus(); else closeSearch();
     });
     new MutationObserver(applySearch).observe(host, { childList: true, subtree: true });
 
@@ -496,7 +594,7 @@ window.VeilInvestigator = (() => {
     const name = session.username || "Investigator";
 
     const row = (c) => `
-      <div class="case-row" data-href="/investigator/case/${encodeURIComponent(c.case_id)}" data-searchable>
+      <a class="case-row" href="#/investigator/case/${encodeURIComponent(c.case_id)}" data-searchable>
         <div>
           <div class="row row-tight">
             <span class="badge ${statusClass(c.status)}"><span class="dot"></span> ${esc(statusLabel(c.status))}</span>
@@ -505,7 +603,7 @@ window.VeilInvestigator = (() => {
           <div class="case-title">${esc(categoryOf(c))}</div>
           <div class="case-meta-line">${c.expires_at ? "Expires " + U.timeAgo(c.expires_at) : "No expiry"} · ${esc(c.permission || "read")} access</div>
         </div>
-      </div>`;
+      </a>`;
 
     host.innerHTML = `
       <div class="page">
@@ -528,13 +626,13 @@ window.VeilInvestigator = (() => {
 
         <div class="grid g2">
           <div class="card">
-            <div class="card-header"><h3>Recently created</h3><a class="btn btn-ghost btn-sm" href="#/investigator/cases">All cases</a></div>
+            <div class="card-header"><h2>Recently created</h2><a class="btn btn-ghost btn-sm" href="#/investigator/cases">All cases</a></div>
             <div class="card-body">
               ${recent.length ? recent.map(row).join("") : emptyState(U.icon("file"), "No cases yet", "Cases assigned to you appear here.")}
             </div>
           </div>
           <div class="card">
-            <div class="card-header"><h3>Expiring soonest</h3><a class="btn btn-ghost btn-sm" href="#/investigator/cases">View all</a></div>
+            <div class="card-header"><h2>Expiring soonest</h2><a class="btn btn-ghost btn-sm" href="#/investigator/cases">View all</a></div>
             <div class="card-body">
               ${expiring.length ? expiring.map(row).join("") : emptyState(U.icon("clock"), "Nothing expiring", "Active cases by nearest retention date.")}
             </div>
@@ -631,10 +729,14 @@ window.VeilInvestigator = (() => {
         unassigned: all.filter((c) => !c.is_assigned).length,
       };
       host.querySelectorAll(".tab").forEach((t) => {
-        t.setAttribute("aria-selected", String(t.dataset.tab === tab));
+        const selected = t.dataset.tab === tab;
+        t.setAttribute("aria-selected", String(selected));
+        t.tabIndex = selected ? 0 : -1;
         const badge = t.querySelector(".tab-count");
         if (badge) badge.textContent = liveCounts[t.dataset.tab];
       });
+      const panel = host.querySelector("#cases-panel");
+      if (panel) panel.setAttribute("aria-labelledby", "cases-tab-" + tab);
       const sub = host.querySelector(".page-head .page-sub");
       if (sub) sub.textContent = `${liveCounts.active} active · ${liveCounts.resolved} closed or expired`;
       host.querySelector(".pagination-info").textContent = `${rows.length ? (page - 1) * PAGE_SIZE + 1 : 0}–${Math.min(page * PAGE_SIZE, rows.length)} of ${rows.length}`;
@@ -642,7 +744,7 @@ window.VeilInvestigator = (() => {
       host.querySelector("#page-next").disabled = page >= totalPages;
 
       if (!slice.length) {
-        tbody.innerHTML = `<tr><td colspan="7"><section class="empty"><div class="empty-icon">${U.icon("file")}</div><h3>No cases match</h3><p>Try clearing a filter.</p></section></td></tr>`;
+        tbody.innerHTML = html`<tr><td colspan="7"><section class="empty"><div class="empty-icon">${raw(U.icon("file"))}</div><h2>No cases match</h2><p>Try clearing a filter.</p></section></td></tr>`;
         return;
       }
       tbody.innerHTML = slice.map((c) => `
@@ -658,7 +760,7 @@ window.VeilInvestigator = (() => {
           <td data-label="Expires" class="cell-secondary">${c.expires_at ? U.formatDate(c.expires_at) : "—"}</td>
           <td data-label="Open" class="table-actions">
             ${c.is_assigned
-              ? `<a class="btn-icon sm" href="#/investigator/case/${encodeURIComponent(c.case_id)}" aria-label="Open case ${esc(c.case_id)}">${U.icon("arrow")}</a>`
+              ? `<a class="btn-icon" href="#/investigator/case/${encodeURIComponent(c.case_id)}" aria-label="Open case ${esc(c.case_id)}">${U.icon("arrow")}</a>`
               : `<button class="btn btn-primary btn-xs" data-assign="${esc(c.case_id)}" aria-label="Assign case ${esc(c.case_id)} to me">${U.icon("plus")} Assign</button>`}
           </td>
         </tr>`).join("");
@@ -681,10 +783,10 @@ window.VeilInvestigator = (() => {
         </div>
 
         <div class="tabs" role="tablist" aria-label="Case status">
-          ${STATUS_TABS.map((t) => `<button class="tab" role="tab" aria-selected="${t.key === tab}" data-tab="${t.key}">${t.label}<span class="tab-count">${counts[t.key]}</span></button>`).join("")}
+          ${STATUS_TABS.map((t) => `<button class="tab" role="tab" id="cases-tab-${t.key}" aria-selected="${t.key === tab}" aria-controls="cases-panel" tabindex="${t.key === tab ? 0 : -1}" data-tab="${t.key}">${t.label}<span class="tab-count">${counts[t.key]}</span></button>`).join("")}
         </div>
 
-        <div class="card">
+        <div class="card" id="cases-panel" role="tabpanel" aria-labelledby="cases-tab-all" tabindex="0">
           <div class="card-toolbar">
             <span class="field-hint">${isAdmin ? "All cases in the vault. Unassigned cases show an Assign button." : "Filter and sort the cases assigned to you."}</span>
             <select class="mini-select" id="case-category" aria-label="Filter by category">
@@ -702,7 +804,7 @@ window.VeilInvestigator = (() => {
                   <th>Envelope</th>
                   <th><button class="th-sort" data-sort="created">Created <span class="sort-arrow"></span></button></th>
                   <th><button class="th-sort" data-sort="expires">Expires <span class="sort-arrow"></span></button></th>
-                  <th class="table-actions"></th>
+                  <th class="table-actions">Open</th>
                 </tr>
               </thead>
               <tbody id="cases-tbody"></tbody>
@@ -711,14 +813,34 @@ window.VeilInvestigator = (() => {
           <div class="pagination">
             <span class="pagination-info"></span>
             <div class="pagination-controls">
-              <button class="btn btn-ghost btn-sm" id="page-prev" aria-label="Previous page">Prev</button>
+              <button class="btn btn-ghost btn-sm" id="page-prev" aria-label="Previous page">Previous</button>
               <button class="btn btn-ghost btn-sm" id="page-next" aria-label="Next page">Next</button>
             </div>
           </div>
         </div>
       </div>`;
 
-    host.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => { tab = t.dataset.tab; page = 1; apply(); }));
+    const selectCasesTab = (key, focus) => {
+      tab = key;
+      page = 1;
+      apply();
+      if (focus) { const b = host.querySelector("#cases-tab-" + key); if (b) b.focus(); }
+    };
+    host.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => selectCasesTab(t.dataset.tab, false)));
+    const casesTabs = host.querySelector('.tabs[role="tablist"]');
+    if (casesTabs) casesTabs.addEventListener("keydown", (e) => {
+      const tabs = Array.from(casesTabs.querySelectorAll('[role="tab"]'));
+      const idx = tabs.indexOf(document.activeElement);
+      if (idx < 0) return;
+      let next = null;
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") next = tabs[(idx + 1) % tabs.length];
+      else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = tabs[(idx - 1 + tabs.length) % tabs.length];
+      else if (e.key === "Home") next = tabs[0];
+      else if (e.key === "End") next = tabs[tabs.length - 1];
+      if (!next) return;
+      e.preventDefault();
+      selectCasesTab(next.dataset.tab, true);
+    });
     host.querySelector("#case-category").addEventListener("change", (e) => { category = e.target.value; page = 1; apply(); });
     host.querySelectorAll(".th-sort").forEach((th) => th.addEventListener("click", () => {
       if (th.dataset.sort === sortKey) sortDir = sortDir === "asc" ? "desc" : "asc";
@@ -812,10 +934,10 @@ window.VeilInvestigator = (() => {
           <td data-label="Access" class="cell-secondary">${esc(c.permission || "read")}</td>
           <td data-label="Expires" class="cell-secondary">${c.expires_at ? U.formatDate(c.expires_at) : "—"}</td>
           <td data-label="Open" class="table-actions">
-            <a class="btn-icon sm" href="#/investigator/case/${encodeURIComponent(c.case_id)}" aria-label="Open case ${esc(c.case_id)}">${U.icon("arrow")}</a>
+            <a class="btn-icon" href="#/investigator/case/${encodeURIComponent(c.case_id)}" aria-label="Open case ${esc(c.case_id)}">${U.icon("arrow")}</a>
           </td>
         </tr>`).join("")
-      : `<tr><td colspan="6"><section class="empty"><div class="empty-icon">${U.icon("shield")}</div><h3>Nothing needs urgent attention</h3><p>No assigned case is awaiting action or nearing its retention deadline.</p></section></td></tr>`;
+      : `<tr><td colspan="6"><section class="empty"><div class="empty-icon">${U.icon("shield")}</div><h2>Nothing needs urgent attention</h2><p>No assigned case is awaiting action or nearing its retention deadline.</p></section></td></tr>`;
 
     host.innerHTML = `
       <div class="page">
@@ -841,7 +963,7 @@ window.VeilInvestigator = (() => {
                   <th>Status</th>
                   <th>Access</th>
                   <th>Expires</th>
-                  <th class="table-actions"></th>
+                  <th class="table-actions">Open</th>
                 </tr>
               </thead>
               <tbody id="critical-tbody">${body}</tbody>
@@ -856,7 +978,7 @@ window.VeilInvestigator = (() => {
   /* ---------- Case workspace ---------- */
   async function paintCase(host, params) {
     const caseId = (params && params.id) || "";
-    host.innerHTML = `<div class="card card-pad">${U.skeleton(5)}</div>`;
+    host.innerHTML = html`<div class="card card-pad" aria-busy="true">${raw(U.skeleton(5))}</div><span class="sr-only" role="status">Loading case…</span>`;
     let data;
     try {
       data = await apiFetch("/api/v1/investigator/cases/" + encodeURIComponent(caseId));
@@ -879,7 +1001,7 @@ window.VeilInvestigator = (() => {
         <div class="page-head">
           <div>
             <div class="row row-tight">
-              <a class="btn-icon sm" href="#/investigator/cases" aria-label="Back to cases">${U.icon("arrow")}</a>
+              <a class="btn-icon" href="#/investigator/cases" aria-label="Back to cases">${U.icon("arrow")}</a>
               <span class="badge badge-outline mono">${esc(data.case_id)}</span>
               <span class="badge ${statusClass(data.status)}"><span class="dot"></span> ${esc(statusLabel(data.status))}</span>
               <span class="badge badge-info">${esc(category)}</span>
@@ -892,13 +1014,13 @@ window.VeilInvestigator = (() => {
         <div class="case-layout">
           <div class="case-layout-main">
             <div class="tabs" role="tablist" aria-label="Case workspace">
-              ${TABS.map((t, i) => `<button class="tab" role="tab" aria-selected="${i === 0}" data-tab="${i}">${t}</button>`).join("")}
+              ${TABS.map((t, i) => `<button class="tab" role="tab" id="case-tab-${i}" aria-selected="${i === 0}" aria-controls="case-ws" tabindex="${i === 0 ? 0 : -1}" data-tab="${i}">${t}${i < 2 ? `<span class="tab-count" data-case-count="${i}">${i === 0 ? (data.messages || []).length : (data.evidence || []).length}</span>` : ""}</button>`).join("")}
             </div>
-            <div class="tab-panel" id="case-ws" role="tabpanel"></div>
+            <div class="tab-panel" id="case-ws" role="tabpanel" aria-labelledby="case-tab-0" tabindex="0"></div>
           </div>
           <aside class="context-panel">
             <div class="card">
-              <div class="card-header"><h3>Case facts</h3></div>
+              <div class="card-header"><h2>Case facts</h2></div>
               <div class="card-body">
                 <div class="kv">
                   <div class="kv-row"><span class="kv-label">Category</span><span class="kv-value">${esc(category)}</span></div>
@@ -912,7 +1034,7 @@ window.VeilInvestigator = (() => {
               </div>
             </div>
             <div class="card">
-              <div class="card-header"><h3>Actions</h3></div>
+              <div class="card-header"><h2>Actions</h2></div>
               <div class="card-body stack-2">
                 ${isPrivileged()
                   ? `<button class="btn btn-secondary btn-block" id="btn-reassign">${U.icon("users")} Assign investigator</button>`
@@ -924,21 +1046,46 @@ window.VeilInvestigator = (() => {
       </div>`;
 
     const ws = host.querySelector("#case-ws");
-    const paintTab = (idx) => {
-      if (idx === 0) wsCaseConversation(ws, data);
+    const updateCounts = () => {
+      host.querySelectorAll("[data-case-count]").forEach((el) => {
+        const idx = Number(el.dataset.caseCount);
+        el.textContent = idx === 0 ? (data.messages || []).length : (data.evidence || []).length;
+      });
+    };
+    const selectTab = (idx, focus) => {
+      host.querySelectorAll(".tab").forEach((x, i) => {
+        const selected = i === idx;
+        x.setAttribute("aria-selected", String(selected));
+        x.tabIndex = selected ? 0 : -1;
+      });
+      const panel = host.querySelector("#case-ws");
+      if (panel) panel.setAttribute("aria-labelledby", "case-tab-" + idx);
+      updateCounts();
+      if (idx === 0) wsCaseConversation(ws, data, updateCounts);
       else if (idx === 1) wsCaseEvidence(ws, data);
       else wsCaseSecurity(ws, data);
+      if (focus) { const b = host.querySelector("#case-tab-" + idx); if (b) b.focus(); }
     };
-    host.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => {
-      host.querySelectorAll(".tab").forEach((x) => x.setAttribute("aria-selected", "false"));
-      t.setAttribute("aria-selected", "true");
-      paintTab(Number(t.dataset.tab));
-    }));
+    host.querySelectorAll(".tab").forEach((t, i) => t.addEventListener("click", () => selectTab(i, false)));
+    const caseTabs = host.querySelector('.tabs[role="tablist"]');
+    if (caseTabs) caseTabs.addEventListener("keydown", (e) => {
+      const tabs = Array.from(caseTabs.querySelectorAll('[role="tab"]'));
+      const idx = tabs.indexOf(document.activeElement);
+      if (idx < 0) return;
+      let next = null;
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") next = tabs[(idx + 1) % tabs.length];
+      else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = tabs[(idx - 1 + tabs.length) % tabs.length];
+      else if (e.key === "Home") next = tabs[0];
+      else if (e.key === "End") next = tabs[tabs.length - 1];
+      if (!next) return;
+      e.preventDefault();
+      selectTab(Number(next.dataset.tab), true);
+    });
 
     const btnReassign = host.querySelector("#btn-reassign");
     if (btnReassign) btnReassign.addEventListener("click", () => openAssignmentModal(data));
 
-    paintTab(0);
+    selectTab(0, false);
   }
 
   function formatReportBody(text) {
@@ -965,7 +1112,7 @@ window.VeilInvestigator = (() => {
             <span class="msg-name">${sender}</span>
             <span>·</span>
             <span>${U.timeAgo(m.created_at)}</span>
-            ${m.burn_after_read ? '<span class="badge badge-warning"><span class="dot"></span> Burn-on-read</span>' : ""}
+            ${m.burn_after_read ? `<span class="badge ${m.consumed_at ? "badge-danger" : "badge-warning"}"><span class="dot"></span> ${m.consumed_at ? "Consumed" : "Burn-on-read"}</span>` : ""}
           </div>
           <div class="msg-bubble">${formatReportBody(m._plaintext)}</div>
           <div class="file-info info-tight"><span class="mono">decrypted locally · AES-256-GCM v${m.crypto_version || 1}</span></div>
@@ -992,7 +1139,7 @@ window.VeilInvestigator = (() => {
           <div class="flex-1">
             <div class="row row-tight">
               <strong>${sender}</strong>
-              <span class="badge badge-warning"><span class="dot"></span> Consumed</span>
+              <span class="badge badge-danger"><span class="dot"></span> Consumed</span>
             </div>
             <div class="file-info mt-1">${U.timeAgo(m.created_at)}</div>
             <div class="file-info">This one-time message was opened and is no longer readable.</div>
@@ -1005,7 +1152,7 @@ window.VeilInvestigator = (() => {
         <div class="flex-1">
           <div class="row row-tight">
             <strong>${sender}</strong>
-            ${m.burn_after_read ? `<span class="badge badge-warning"><span class="dot"></span> Burn-on-read${m.consumed_at ? " · consumed" : ""}</span>` : ""}
+            ${m.burn_after_read ? `<span class="badge ${m.consumed_at ? "badge-danger" : "badge-warning"}"><span class="dot"></span> ${m.consumed_at ? "Consumed" : "Burn-on-read"}</span>` : ""}
             <span class="field-hint">${U.timeAgo(m.created_at)}</span>
           </div>
           <div class="file-info mt-1">Sealed under the case envelope · AES-256-GCM v${m.crypto_version || 1}</div>
@@ -1013,7 +1160,7 @@ window.VeilInvestigator = (() => {
       </div>`;
   }
 
-  function wsCaseConversation(ws, data) {
+  function wsCaseConversation(ws, data, onUpdate) {
     if (!Array.isArray(data.messages)) data.messages = [];
     const messages = data.messages;
     const hasEnvelope = data.envelope && data.envelope.wrapped_dek;
@@ -1032,25 +1179,43 @@ window.VeilInvestigator = (() => {
         const id = btn.dataset.reveal;
         const msg = messages.find((m) => m.message_id === id);
         if (!msg || !dek) return;
+        const label = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "Revealing…";
+        /* Spend the one-time read on the vault FIRST. If that call fails the
+           message is still waiting on the server, so the card stays sealed. */
+        let consumed = null;
         try {
-          const parsed = C.parseObjectAad(C.hexToBytes(msg.aad));
-          if (!parsed) { U.toast("This message has no readable AAD envelope header.", "error"); return; }
-          const pt = await C.decryptObject(dek, parsed.purpose, parsed.objectId, C.hexToBytes(msg.ciphertext), C.hexToBytes(msg.nonce), C.hexToBytes(msg.tag), parsed.version);
-          msg._plaintext = C.toUtf8(pt);
-          msg.consumed_at = new Date().toISOString();
-          renderMessages();
-          U.toast("Burn-on-read message decrypted. It is now unreadable.", "warning");
-          try {
-            await apiFetch(`/api/v1/investigator/cases/${encodeURIComponent(data.case_id)}/messages/${id}/consume`, { method: "POST" });
-          } catch (_) { /* best-effort; already displayed locally */ }
-        } catch (e) { U.toast("Failed to decrypt burn message.", "error"); }
+          consumed = await apiFetch(`/api/v1/investigator/cases/${encodeURIComponent(data.case_id)}/messages/${encodeURIComponent(id)}/consume`, { method: "POST" });
+        } catch (e) {
+          btn.disabled = false;
+          btn.textContent = label;
+          U.toast("Couldn't reveal: " + U.errText(e, "the vault didn't respond") + ". The message is still sealed.", "error");
+          return;
+        }
+        let plaintext = null;
+        try {
+          const ciphertext = consumed && consumed.ciphertext ? consumed.ciphertext : "";
+          const nonce = consumed && consumed.nonce ? consumed.nonce : "";
+          const tag = consumed && consumed.tag ? consumed.tag : "";
+          const aad = consumed && consumed.aad ? consumed.aad : "";
+          const parsed = aad ? C.parseObjectAad(C.hexToBytes(aad)) : null;
+          if (parsed && ciphertext && nonce && tag) {
+            const pt = await C.decryptObject(dek, parsed.purpose, parsed.objectId, C.hexToBytes(ciphertext), C.hexToBytes(nonce), C.hexToBytes(tag), parsed.version);
+            plaintext = C.toUtf8(pt);
+          }
+        } catch (_) { plaintext = null; }
+        msg.consumed_at = new Date().toISOString();
+        msg._plaintext = plaintext;
+        renderMessages();
+        U.toast(plaintext === null ? "Message consumed, but it could not be decrypted." : "Message revealed. It is now unreadable to everyone.", "warning");
       }));
     }
 
     ws.innerHTML = `
       <div class="card card-pad">
         ${hasEnvelope ? `
-        <div id="inv-unlock-panel" ${unlockedAtStart ? "hidden" : ""}>
+        <form id="inv-unlock-panel" novalidate ${unlockedAtStart ? "hidden" : ""}>
           <div class="alert alert-info alert-spaced">
             <span class="icon">${U.icon("lock")}</span>
             <div class="alert-body">
@@ -1061,12 +1226,21 @@ window.VeilInvestigator = (() => {
           <div class="field field-spaced">
             <label for="inv-recovery">Your password or the reporter's case code</label>
             <div class="secret-input">
-              <input class="input mono" id="inv-recovery" type="password" placeholder="Your password, or the reporter's case code" autocomplete="off" spellcheck="false" />
-              <button class="btn-icon" type="button" data-secret-toggle="inv-recovery" aria-label="Show case code">${U.icon("eye")}</button>
+              <input class="input mono" id="inv-recovery" type="password" placeholder="Your password, or the reporter's case code" autocomplete="off" spellcheck="false" aria-describedby="inv-recovery-hint inv-recovery-error" />
+              <button class="btn-icon" type="button" data-secret-toggle="inv-recovery" aria-label="Show password or case code">${U.icon("eye")}</button>
             </div>
-            <button class="btn btn-primary mt-2" id="inv-unlock">${U.icon("lock")} Decrypt conversation</button>
+            <p class="field-hint" id="inv-recovery-hint">Your password opens your recipient envelope. The reporter's case code is the fallback. Both stay on this device.</p>
+            <p class="field-error" id="inv-recovery-error" role="alert"></p>
           </div>
-        </div>
+          <div class="alert alert-danger alert-spaced hidden" id="inv-unlock-alert" role="alert">
+            <span class="icon">${U.icon("alert")}</span>
+            <div class="alert-body">
+              <span class="alert-title">Could not unlock this case</span>
+              <span id="inv-unlock-alert-text"></span>
+            </div>
+          </div>
+          <button class="btn btn-primary" id="inv-unlock" type="submit">${U.icon("lock")} Decrypt conversation</button>
+        </form>
         ` : `
         <div class="alert alert-warning alert-spaced">
           <span class="icon">${U.icon("alert")}</span>
@@ -1080,13 +1254,14 @@ window.VeilInvestigator = (() => {
         </div>
         ${hasEnvelope ? (canWrite ? `
         <div class="composer mt-4">
-          <div class="field flex-1">
-            <label for="inv-msg" class="sr-only">Message</label>
-            <textarea class="input" id="inv-msg" rows="2" placeholder="Type a message to the reporter…" disabled></textarea>
-          </div>
-          <div class="row-tight">
-            <button class="btn btn-secondary" id="inv-burn" title="Send as burn-on-read" disabled>${U.icon("flame")} Burn</button>
-            <button class="btn btn-primary" id="inv-send" disabled>${U.icon("edit")} Send</button>
+          <label for="inv-msg" class="sr-only">Message to reporter</label>
+          <textarea class="input" id="inv-msg" rows="2" placeholder="${unlockedAtStart ? "Write a message… (sealed on your device before sending)" : "Unlock the conversation to write a message"}" aria-describedby="inv-composer-note" disabled></textarea>
+          <div class="composer-toolbar">
+            <div class="composer-note" id="inv-composer-note">${U.icon("lock")} <span>${unlockedAtStart ? "Sealed locally · Ctrl+Enter to send" : "Unlock the conversation to write a message"}</span></div>
+            <div class="row-tight">
+              <button class="btn btn-secondary" id="inv-burn" type="button" title="Send as burn-on-read" disabled>${U.icon("flame")} Burn-on-read</button>
+              <button class="btn btn-primary" id="inv-send" type="button" disabled>${U.icon("edit")} Send</button>
+            </div>
           </div>
         </div>` : `
         <div class="alert alert-info alert-top">
@@ -1102,20 +1277,65 @@ window.VeilInvestigator = (() => {
 
     if (hasEnvelope) {
       const unlockBtn = ws.querySelector("#inv-unlock");
-      const unlockPanel = ws.querySelector("#inv-unlock-panel");
+      const unlockForm = ws.querySelector("#inv-unlock-panel");
       const recoveryInput = ws.querySelector("#inv-recovery");
+      const recoveryError = ws.querySelector("#inv-recovery-error");
+      const unlockAlert = ws.querySelector("#inv-unlock-alert");
+      const unlockAlertText = ws.querySelector("#inv-unlock-alert-text");
       const msgInput = ws.querySelector("#inv-msg");
       const sendBtn = ws.querySelector("#inv-send");
-      const burnBtnInit = ws.querySelector("#inv-burn");
-      if (unlockedAtStart) {
-        if (msgInput) msgInput.disabled = false;
-        if (sendBtn) sendBtn.disabled = false;
-        if (burnBtnInit) burnBtnInit.disabled = false;
-      }
+      const composerNote = ws.querySelector("#inv-composer-note span");
+      const unlockBtnHtml = unlockBtn ? unlockBtn.innerHTML : "";
+      const setComposerState = (unlocked) => {
+        if (!msgInput) return;
+        msgInput.disabled = !unlocked;
+        if (sendBtn) sendBtn.disabled = !unlocked;
+        const b = ws.querySelector("#inv-burn");
+        if (b) b.disabled = !unlocked;
+        msgInput.placeholder = unlocked ? "Write a message… (sealed on your device before sending)" : "Unlock the conversation to write a message";
+        if (composerNote) composerNote.textContent = unlocked ? "Sealed locally · Ctrl+Enter to send" : "Unlock the conversation to write a message";
+      };
+      setComposerState(unlockedAtStart);
+      const clearUnlockErrors = () => {
+        if (recoveryInput) {
+          recoveryInput.closest(".field").classList.remove("invalid");
+          recoveryInput.setAttribute("aria-invalid", "false");
+        }
+        if (recoveryError) recoveryError.textContent = "";
+        if (unlockAlert) unlockAlert.classList.add("hidden");
+        if (unlockAlertText) unlockAlertText.textContent = "";
+      };
+      const showUnlockError = (message) => {
+        if (unlockAlert && unlockAlertText) {
+          unlockAlertText.textContent = message;
+          unlockAlert.classList.remove("hidden");
+        }
+      };
+      const restoreUnlockButton = () => {
+        if (!unlockBtn) return;
+        U.setLoading(unlockBtn, false);
+        unlockBtn.innerHTML = raw(unlockBtnHtml);
+      };
+      const failUnlock = (message, focusField) => {
+        restoreUnlockButton();
+        showUnlockError(message);
+        if (focusField && recoveryInput) recoveryInput.focus();
+      };
+      if (recoveryInput) recoveryInput.addEventListener("input", clearUnlockErrors);
 
-      unlockBtn.addEventListener("click", async () => {
+      if (unlockForm) unlockForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
         const secret = recoveryInput.value.trim();
-        if (!secret) { U.toast("Enter your password or the reporter's case code.", "error"); return; }
+        clearUnlockErrors();
+        if (!secret) {
+          recoveryInput.closest(".field").classList.add("invalid");
+          recoveryInput.setAttribute("aria-invalid", "true");
+          if (recoveryError) recoveryError.textContent = "Enter your password or the reporter's case code.";
+          recoveryInput.focus();
+          return;
+        }
+        U.setLoading(unlockBtn, true);
+        unlockBtn.textContent = "Decrypting…";
         try {
           const PQ = window.VeilPQ;
           let unlocked = null;
@@ -1167,7 +1387,7 @@ window.VeilInvestigator = (() => {
               kek = (await PQ.deriveCaseKeys(words, (cfg && cfg.case_code_salt) || "")).kek;
             } else {
               let secretBytes;
-              try { secretBytes = C.hexToBytes(secret.toLowerCase()); } catch (_) { U.toast("That is not your password, a 7-part case code, or a 64-hex secret.", "error"); return; }
+              try { secretBytes = C.hexToBytes(secret.toLowerCase()); } catch (_) { failUnlock("That is not your password, a 7-part case code, or a 64-hex secret.", true); return; }
               kek = await C.deriveKek(secretBytes);
             }
             unlocked = await C.unwrapDek(kek, C.hexToBytes(data.envelope.wrapped_dek));
@@ -1187,13 +1407,15 @@ window.VeilInvestigator = (() => {
             } catch (_) { m._plaintext = null; }
           }
           renderMessages();
-          if (unlockPanel) unlockPanel.hidden = true;
-          if (msgInput && sendBtn) { msgInput.disabled = false; sendBtn.disabled = false; }
-          const burnBtn = ws.querySelector("#inv-burn");
-          if (burnBtn) burnBtn.disabled = false;
+          if (unlockForm) unlockForm.hidden = true;
+          setComposerState(true);
+          restoreUnlockButton();
           U.toast("Conversation decrypted.", "success");
-        } catch (_) {
-          U.toast("Wrong password or case code — could not unwrap the data key.", "error");
+        } catch (err) {
+          const msg = err && err.status
+            ? U.errText(err, "The case could not be unlocked. Try again.")
+            : "That password or case code didn't unlock this case.";
+          failUnlock(msg, true);
         }
       });
 
@@ -1235,6 +1457,7 @@ window.VeilInvestigator = (() => {
               _plaintext: text,
             });
             renderMessages();
+            if (typeof onUpdate === "function") onUpdate();
             msgInput.value = "";
             if (burn) {
               U.openDialog(`
@@ -1250,9 +1473,7 @@ window.VeilInvestigator = (() => {
               U.toast(U.errText(e, "Failed to send message."), "error");
             }
           } finally {
-            sendBtn.disabled = false;
-            const burnBtn = ws.querySelector("#inv-burn");
-            if (burnBtn) burnBtn.disabled = false;
+            if (dek) setComposerState(true);
           }
         };
 
@@ -1298,17 +1519,16 @@ window.VeilInvestigator = (() => {
         </div>
         <div class="evidence-grid">
           ${evidence.length ? evidence.map((f) => `
-            <div class="card card-clickable ev-item" data-evidence="${esc(f.evidence_id)}" data-searchable>
-              <div class="row">
+            <button type="button" class="card card-clickable ev-item ev-item-btn" data-evidence="${esc(f.evidence_id)}" data-searchable>
+              <span class="row">
                 <span class="file-icon">${U.icon("file")}</span>
-                <div class="file-meta">
-                  <div class="file-name">${esc(f.object_key)}</div>
-                  <div class="file-info"><span>${fmtSize(f.original_size)}</span>·<span>${esc(f.content_type && f.content_type !== "application/octet-stream" ? f.content_type : "Sealed file")}</span></div>
-                </div>
-              </div>
-              <div class="file-info mt-3"><span class="mono">${esc(f.object_key.slice(0, 20))}…</span></div>
-              <div class="file-info"><span>Uploaded ${U.timeAgo(f.created_at)} · sealed</span></div>
-            </div>`).join("") : emptyState(U.icon("file"), "No evidence", "Encrypted files for this case appear here.")}
+                <span class="file-meta">
+                  <span class="file-name">${esc(contentTypeLabel(f.content_type))} · ${esc(String(f.evidence_id || "").slice(0, 8))}</span>
+                  <span class="file-info"><span>${fmtSize(f.original_size)} original</span><span>${fmtSize(f.encrypted_size)} sealed</span></span>
+                </span>
+              </span>
+              <span class="file-info"><span>Uploaded ${U.timeAgo(f.created_at)} · sealed</span></span>
+            </button>`).join("") : emptyState(U.icon("file"), "No evidence", "Encrypted files for this case appear here.")}
         </div>
       </div>`;
 
@@ -1320,11 +1540,13 @@ window.VeilInvestigator = (() => {
         <div class="dialog-header"><h2>Evidence detail</h2><button class="btn-icon" data-dlg-close aria-label="Close">${U.icon("x")}</button></div>
         <div class="dialog-body">
           <div class="kv">
-            <div class="kv-row"><span class="kv-label">Object key</span><span class="kv-value mono">${esc(f.object_key)}</span></div>
+            <div class="kv-row"><span class="kv-label">Type</span><span class="kv-value">${esc(contentTypeLabel(f.content_type))}</span></div>
+            <div class="kv-row"><span class="kv-label">Evidence ID</span><span class="kv-value mono">${esc(f.evidence_id)}</span></div>
             <div class="kv-row"><span class="kv-label">Original size</span><span class="kv-value">${fmtSize(f.original_size)}</span></div>
-            <div class="kv-row"><span class="kv-label">Encrypted size</span><span class="kv-value">${fmtSize(f.encrypted_size)}</span></div>
+            <div class="kv-row"><span class="kv-label">Sealed size</span><span class="kv-value">${fmtSize(f.encrypted_size)}</span></div>
             <div class="kv-row"><span class="kv-label">Content type</span><span class="kv-value">${esc(f.content_type || "application/octet-stream")}</span></div>
             <div class="kv-row"><span class="kv-label">Uploaded</span><span class="kv-value">${U.formatDateTime(f.created_at)}</span></div>
+            <div class="kv-row"><span class="kv-label">Vault object</span><span class="kv-value mono">${esc(f.object_key || "—")}</span></div>
           </div>
           ${data._dek ? "" : `<p class="field-hint mt-4">${U.icon("lock")} Unlock the case on the Conversation tab to decrypt files.</p>`}
         </div>
@@ -1334,7 +1556,11 @@ window.VeilInvestigator = (() => {
           <button class="btn btn-primary" id="ev-decrypt" disabled>${U.icon("lock")} Decrypt &amp; view</button>
         </div>`);
       overlay.querySelectorAll("[data-dlg-close]").forEach((b) => b.addEventListener("click", () => close()));
-      overlay.querySelector("#ev-download").addEventListener("click", async () => {
+      const downloadBtn = overlay.querySelector("#ev-download");
+      const downloadLabel = downloadBtn.innerHTML;
+      downloadBtn.addEventListener("click", async () => {
+        downloadBtn.disabled = true;
+        downloadBtn.textContent = "Downloading…";
         try {
           const blob = await apiFetch(`/api/v1/investigator/cases/${encodeURIComponent(data.case_id)}/evidence/${encodeURIComponent(id)}`);
           const bytes = (blob.encrypted_data && blob.encrypted_data.match(/.{1,2}/g)) || [];
@@ -1352,13 +1578,18 @@ window.VeilInvestigator = (() => {
           U.toast("Sealed ciphertext copy downloaded.", "success");
         } catch (err) {
           U.toast(U.errText(err, "Download failed."), "error");
+        } finally {
+          downloadBtn.disabled = false;
+          downloadBtn.innerHTML = raw(downloadLabel);
         }
       });
       const decryptBtn = overlay.querySelector("#ev-decrypt");
       if (data._dek) {
         decryptBtn.disabled = false;
+        const decryptLabel = decryptBtn.innerHTML;
         decryptBtn.addEventListener("click", async () => {
           decryptBtn.disabled = true;
+          decryptBtn.textContent = "Decrypting…";
           try {
             const res = await apiFetch(`/api/v1/investigator/cases/${encodeURIComponent(data.case_id)}/evidence/${encodeURIComponent(id)}`);
             let meta = res.crypto_metadata;
@@ -1376,6 +1607,7 @@ window.VeilInvestigator = (() => {
             U.toast(U.errText(err, "Could not decrypt the evidence. Check the case code and try again."), "error");
           } finally {
             decryptBtn.disabled = false;
+            decryptBtn.innerHTML = raw(decryptLabel);
           }
         });
       }
@@ -1455,7 +1687,7 @@ window.VeilInvestigator = (() => {
     ws.innerHTML = `
       <div class="grid g2">
         <div class="card">
-          <div class="card-header"><h3>Envelope</h3><span class="sec-badge ${data.envelope ? "verified" : ""}">${data.envelope ? U.icon("check") + " Issued" : U.icon("alert") + " Not issued"}</span></div>
+          <div class="card-header"><h2>Envelope</h2><span class="sec-badge ${data.envelope ? "verified" : ""}">${data.envelope ? U.icon("check") + " Issued" : U.icon("alert") + " Not issued"}</span></div>
           <div class="card-body">
             ${data.envelope ? `
               <div class="kv">
@@ -1465,11 +1697,11 @@ window.VeilInvestigator = (() => {
                 <div class="kv-row"><span class="kv-label">Crypto version</span><span class="kv-value mono">v${data.crypto_version}</span></div>
               </div>
               <p class="field-hint mt-4">${U.icon("lock")} Your envelope lets you unwrap the case data key in your browser using your password or the reporter's case code. Enter it on the Conversation tab to decrypt messages.</p>` : `
-              <p class="field-hint">No envelope has been issued to you for this case yet. An admin assigns one via the vault API.</p>`}
+              <p class="field-hint">No envelope has been issued to you for this case yet. Ask a security admin to assign you to the case.</p>`}
           </div>
         </div>
         <div class="card">
-          <div class="card-header"><h3>Handling</h3><span class="sec-badge verified">${U.icon("shield")} Sealed</span></div>
+          <div class="card-header"><h2>Handling</h2><span class="sec-badge verified">${U.icon("shield")} Sealed</span></div>
           <div class="card-body">
             <div class="kv">
               <div class="kv-row"><span class="kv-label">Storage</span><span class="kv-value">Ciphertext only</span></div>
@@ -1522,7 +1754,7 @@ window.VeilInvestigator = (() => {
 
         <div class="grid g2">
           <div class="card">
-            <div class="card-header"><h3>Envelope policy</h3><span class="sec-badge verified">${U.icon("check")} Active</span></div>
+            <div class="card-header"><h2>Envelope policy</h2><span class="sec-badge verified">${U.icon("check")} Active</span></div>
             <div class="card-body">
               <div class="kv">
                 <div class="kv-row"><span class="kv-label">Active crypto version</span><span class="kv-value mono">v${p.crypto_active_version}</span></div>
@@ -1533,7 +1765,7 @@ window.VeilInvestigator = (() => {
             </div>
           </div>
           <div class="card">
-            <div class="card-header"><h3>Sessions</h3><span class="sec-badge verified">${U.icon("check")} Server-validated</span></div>
+            <div class="card-header"><h2>Sessions</h2><span class="sec-badge verified">${U.icon("check")} Server-validated</span></div>
             <div class="card-body">
               <div class="kv">
                 <div class="kv-row"><span class="kv-label">Expiration</span><span class="kv-value">${p.session_expire_minutes} minutes</span></div>
@@ -1543,7 +1775,7 @@ window.VeilInvestigator = (() => {
             </div>
           </div>
           <div class="card">
-            <div class="card-header"><h3>Upload limits</h3><span class="sec-badge verified">${U.icon("check")} Enforced</span></div>
+            <div class="card-header"><h2>Upload limits</h2><span class="sec-badge verified">${U.icon("check")} Enforced</span></div>
             <div class="card-body">
               <div class="kv">
                 <div class="kv-row"><span class="kv-label">Max file size</span><span class="kv-value">${fmtSize(p.limits.max_upload_size)}</span></div>
@@ -1554,9 +1786,10 @@ window.VeilInvestigator = (() => {
             </div>
           </div>
           <div class="card">
-            <div class="card-header"><h3>Passkey enrollment</h3><span class="badge badge-success">In Settings</span></div>
-            <div class="card-body">
+            <div class="card-header"><h2>Passkey enrollment</h2><span class="badge badge-success">In Settings</span></div>
+            <div class="card-body stack-sm">
               <p class="field-hint">Add your passkey in Settings. Password sign-in stays as recovery.</p>
+              <div><a class="btn btn-secondary" href="#/investigator/settings">Open settings</a></div>
             </div>
           </div>
         </div>
@@ -1606,10 +1839,19 @@ window.VeilInvestigator = (() => {
             <td data-label="Target" class="cell-secondary">${esc(a.case_id || "—")}</td>
             <td data-label="Actor" class="cell-secondary"><span class="mono">${esc(a.investigator_id ? a.investigator_id.slice(0, 8) + "…" : "system")}</span></td>
             <td data-label="Hash" class="cell-secondary"><span class="mono">${esc(hash)}</span></td>
+            <td data-label="Details" class="table-actions">
+              <button class="btn-icon" type="button" data-audit-open="${esc(a.event_id)}" aria-label="Open event ${esc(a.event_type)}">${U.icon("arrow")}</button>
+            </td>
           </tr>`;
-      }).join("") || `<tr><td colspan="6"><section class="empty"><div class="empty-icon">${U.icon("clock")}</div><h3>No events match</h3><p>Try clearing a filter.</p></section></td></tr>`;
-      host.querySelectorAll("[data-audit]").forEach((tr) => tr.addEventListener("click", () => {
+      }).join("") || `<tr><td colspan="7"><section class="empty"><div class="empty-icon">${U.icon("clock")}</div><h2>No events match</h2><p>Try clearing a filter.</p></section></td></tr>`;
+      host.querySelectorAll("[data-audit]").forEach((tr) => tr.addEventListener("click", (e) => {
+        if (e.target.closest("button, a")) return;
         const a = events.find((x) => String(x.event_id) === tr.dataset.audit);
+        if (a) openAuditDrawer(a);
+      }));
+      host.querySelectorAll("[data-audit-open]").forEach((btn) => btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const a = events.find((x) => String(x.event_id) === btn.dataset.auditOpen);
         if (a) openAuditDrawer(a);
       }));
     };
@@ -1633,7 +1875,7 @@ window.VeilInvestigator = (() => {
           </div>
           <div class="table-wrap">
             <table class="table">
-              <thead><tr><th>Time</th><th>Severity</th><th>Event</th><th>Target</th><th>Actor</th><th>Hash</th></tr></thead>
+              <thead><tr><th>Time</th><th>Severity</th><th>Event</th><th>Target</th><th>Actor</th><th>Hash</th><th class="table-actions">Details</th></tr></thead>
               <tbody id="audit-tbody"></tbody>
             </table>
           </div>
@@ -1673,7 +1915,7 @@ window.VeilInvestigator = (() => {
         <button class="btn-icon" data-drawer-close aria-label="Close">${U.icon("x")}</button>
       </div>
       <div class="drawer-body">
-        <h3>${esc(a.event_type)}</h3>
+        <h2>${esc(a.event_type)}</h2>
         <p class="page-sub mb-6">Tamper-evident security event recorded by the vault.</p>
         <div class="kv">
           <div class="kv-row"><span class="kv-label">Event ID</span><span class="kv-value mono">${esc(a.event_id)}</span></div>
@@ -1735,7 +1977,9 @@ window.VeilInvestigator = (() => {
       const investigatorId = overlay.querySelector("#assign-id").value.trim();
       const permission = overlay.querySelector("#assign-perm").value;
       if (!investigatorId) { U.toast("Enter an investigator ID.", "error"); return; }
+      const confirmLabel = confirmBtn.innerHTML;
       U.setLoading(confirmBtn, true);
+      confirmBtn.textContent = "Assigning…";
       try {
         await apiFetch("/api/v1/admin/assignments", {
           method: "POST",
@@ -1746,6 +1990,7 @@ window.VeilInvestigator = (() => {
         U.toast("Investigator assigned to this case.", "success");
       } catch (err) {
         U.setLoading(confirmBtn, false);
+        confirmBtn.innerHTML = raw(confirmLabel);
         if (err.status === 403) U.toast("Your role can't assign cases. A security admin is required.", "error");
         else U.toast(U.errText(err, "Assignment failed."), "error");
       }
@@ -1754,12 +1999,13 @@ window.VeilInvestigator = (() => {
 
   /* ---------- Settings ---------- */
   function paintSettings(host) {
+    const passkeyOk = passkeySupported();
     host.innerHTML = `
       <div class="page">
         <div class="page-head"><div><h1>Settings</h1><p class="page-sub">Your session and profile.</p></div></div>
         <div class="grid g2">
           <div class="card">
-            <div class="card-header"><h3>Profile</h3></div>
+            <div class="card-header"><h2>Profile</h2></div>
             <div class="card-body stack-sm">
               <div class="field"><label for="s-handle">Handle</label><input class="input mono" id="s-handle" value="${esc(session.username || "")}" disabled /></div>
               <div class="field"><label for="s-role">Role</label><input class="input" id="s-role" value="${esc((session.role || "").replace(/_/g, " "))}" disabled /></div>
@@ -1768,28 +2014,29 @@ window.VeilInvestigator = (() => {
             </div>
           </div>
           <div class="card">
-            <div class="card-header"><h3>Security</h3></div>
+            <div class="card-header"><h2>Security</h2></div>
             <div class="card-body stack-sm">
               <div class="row-between">
                 <div><strong>Passkey</strong><div class="field-hint">${U.icon("shield")} Sign in with your device</div></div>
-                <span class="badge badge-success">Available</span>
+                <span class="badge ${passkeyOk ? "badge-success" : "badge-outline"}" id="passkey-support-badge">${passkeyOk ? "Available" : "Unavailable"}</span>
               </div>
-              <p class="field-hint">Add a passkey on this device. Your password stays as recovery.</p>
-              <div><button class="btn btn-primary" type="button" id="passkey-enroll">Add passkey</button></div>
+              <p class="field-hint">${passkeyOk ? "Add a passkey on this device. Your password stays as recovery." : "This browser does not support passkeys. Use your password to sign in."}</p>
+              <div><button class="btn btn-primary" type="button" id="passkey-enroll" ${passkeyOk ? "" : "disabled"}>Add passkey</button></div>
               <p class="field-hint" id="passkey-status" role="status" aria-live="polite"></p>
             </div>
           </div>
           <div class="card">
-            <div class="card-header"><h3>Recipient keys</h3></div>
+            <div class="card-header"><h2>Recipient keys</h2></div>
             <div class="card-body stack-sm">
               <div class="row-between">
                 <div><strong>Post-quantum identity</strong><div class="field-hint">${U.icon("shield")} ML-KEM-768 + ML-DSA-65</div></div>
-                <span class="badge badge-info" id="recipient-key-badge">Not checked</span>
+                <span class="badge badge-info" id="recipient-key-badge">Checking…</span>
               </div>
               <p class="field-hint">Generate hybrid keys on this device. Private seeds stay wrapped in your browser; the vault stores public keys signed by the org root.</p>
               <div class="field">
                 <label for="s-recipient-password">Your password (wraps private seeds)</label>
-                <input class="input" id="s-recipient-password" type="password" autocomplete="current-password" />
+                <input class="input" id="s-recipient-password" type="password" autocomplete="current-password" aria-describedby="s-recipient-password-hint" />
+                <p class="field-hint" id="s-recipient-password-hint">Used only in this browser to wrap your private seeds. It is not saved.</p>
               </div>
               <div><button class="btn btn-primary" type="button" id="recipient-key-register">Register PQ keys</button></div>
               <p class="field-hint" id="recipient-key-status" role="status" aria-live="polite"></p>
