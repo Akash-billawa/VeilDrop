@@ -14,6 +14,7 @@ All configuration is env-driven via `backend/.env` (see `app/config.py`):
 | `VEILDROP_POSTGRES_ADMIN_URL` | — | Superuser URL used by RLS tests and ops tooling |
 | `VEILDROP_SESSION_SECRET` | — (required in prod) | Session signing secret; **rotate on incident** |
 | `VEILDROP_RECEIPT_KEY_PATH` / `VEILDROP_RECEIPT_VERIFY_KEY_PATH` | `config/receipt_signing_key.pem` / `config/receipt_verify_key.pem` | Hybrid receipt signing keypair (Ed25519, plus ML-DSA-65 in the sibling `*_mldsa.pem` files). Created once on first use; **keep and back up both halves** |
+| `VEILDROP_ORG_ROOT_KEY_PATH` / `VEILDROP_ORG_ROOT_PUBLIC_KEY` | `config/org_root_mldsa.pem` / — | ML-DSA-65 org root that signs investigator recipient keys. When the public key (hex) is set, the server refuses a root that differs. Keep it matching the pin in `frontend/js-src/trust-anchor.js` |
 | `VEILDROP_CONTACT_EMAIL` | — (empty ⇒ no mail links) | Address published by the SPA from `GET /api/v1/config` |
 | `VEILDROP_HOSTING_PROVIDERS` | — (empty ⇒ generic copy) | Hosting providers named in public privacy copy (demo: `Cloudflare and Render`, set in `render.yaml`). Empty says "the hosting provider for this site" |
 | `VEILDROP_QUICK_EXIT_URL` | `https://www.wikipedia.org/` | Neutral page opened by the reporter flow's Quick exit button. Quick exit replaces the current history entry but does not erase earlier browser history |
@@ -380,6 +381,13 @@ carries SRI hashes on every asset (enforced by `backend/tests/test_sri.py`).
   unchanged and already symmetric/quantum-safe. Browser-side ML-KEM
   sealing is still deferred until WebCrypto ML-KEM is universal.
   Keep BOTH receipt key files (`*.pem` and `*_mldsa.pem`) backed up.
+- **Hosts with ephemeral disks (Render demo):** the server must load the keys
+  that `frontend/js-src/trust-anchor.js` pins. Add `org_root_mldsa.pem`,
+  `receipt_signing_key.pem` and `receipt_signing_key_mldsa.pem` as Render
+  Secret Files, then set `VEILDROP_ORG_ROOT_KEY_PATH=/etc/secrets/org_root_mldsa.pem`
+  and `VEILDROP_RECEIPT_KEY_PATH=/etc/secrets/receipt_signing_key.pem`.
+  Without this, each restart generates a new org root, and browsers skip
+  every investigator recipient key the server signs.
 - **Offline receipt root (optional):** sign the current receipt key pair on
   an offline machine with `python scripts/sign-receipt-key.py ROOT.pem
   verify.pem verify_mldsa.pem receipt_rootsig.sig`, copy only the `.sig`
