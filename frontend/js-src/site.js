@@ -107,6 +107,7 @@
               <h3 class="footer-title">Resources</h3>
               <a class="footer-link" href="#/faq">FAQ</a>
               <a class="footer-link" href="#/contact">Contact</a>
+              <a class="footer-link" href="#/investigator/login">Investigator login</a>
               <a class="footer-link" href="#/">How it works</a>
             </nav>
             <nav class="footer-col" aria-label="Legal">
@@ -524,6 +525,49 @@
       </section>`;
   }
 
+  function landingAudience() {
+    const roles = [
+      {
+        icon: "edit",
+        title: "For reporters",
+        text: "Share a tip without an account. Submit the report, keep your Case ID and case code, and return to Access case to read replies or send messages.",
+        href: "#/submit",
+        action: "Submit a report",
+      },
+      {
+        icon: "key",
+        title: "For investigators",
+        text: "Invited staff sign in with an account created by an admin. Register your keys once in Settings, then open only cases assigned to you.",
+        href: "#/investigator/login",
+        action: "Investigator login",
+      },
+      {
+        icon: "shield",
+        title: "For organization admins",
+        text: "The security admin sees incoming cases, assigns each case to a specific investigator, and manages staff access from the investigator console.",
+        href: "#/investigator/login",
+        action: "Admin login",
+      },
+    ];
+    return html`
+      <section class="section section-tinted landing-audience" id="who-is-it-for" aria-labelledby="landing-audience-title">
+        <div class="container">
+          ${landingHead("Who it is for", "Three roles, one clear flow.", "Reporters stay anonymous. Investigators see only assigned cases.", "landing-audience-title")}
+          <div class="audience-grid">
+            ${roles.map((role, i) => html`
+              <article class="card card-pad audience-card" data-reveal data-delay="${i * 70}">
+                <div class="limits-head">
+                  <span class="limits-icon audience-icon">${icon(role.icon)}</span>
+                  <h3>${role.title}</h3>
+                </div>
+                <p>${role.text}</p>
+                <a class="text-link" href="${role.href}">${role.action} ${icon("arrow")}</a>
+              </article>`)}
+          </div>
+        </div>
+      </section>`;
+  }
+
   function landingPrivacyLimits() {
     return html`
       <section class="section section-tinted landing-limits" id="privacy-limits" aria-labelledby="landing-limits-title">
@@ -795,6 +839,7 @@
           ${landingTrustStrip()}
         </div>
         ${landingHowItWorks()}
+        ${landingAudience()}
         ${landingPrivacyLimits()}
         ${landingRetention()}
         ${landingVerifiableTrust()}

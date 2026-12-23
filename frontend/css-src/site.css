@@ -262,6 +262,13 @@
   .flow-step h3 { min-height: calc(2 * var(--fs-lg) * var(--lh-tight)); }
 }
 
+/* ---- Who it is for ---- */
+.audience-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-4); align-items: stretch; }
+.audience-card { display: flex; flex-direction: column; gap: var(--sp-4); }
+.audience-card p { color: var(--text-secondary); font-size: var(--fs-card); line-height: var(--lh-relaxed); }
+.audience-card .text-link { margin-top: auto; }
+.audience-icon { background: var(--accent-subtle); color: var(--accent); }
+
 /* ---- Privacy limits ---- */
 .limits-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-4); align-items: stretch; }
 .limits-card { display: flex; flex-direction: column; gap: var(--sp-4); }
@@ -436,7 +443,7 @@
   .retention-copy { align-items: flex-start; }
 }
 @media (max-width: 900px) {
-  .limits-grid, .trust-verify-grid { grid-template-columns: 1fr; }
+  .audience-grid, .limits-grid, .trust-verify-grid { grid-template-columns: 1fr; }
   .facts-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 700px) {
