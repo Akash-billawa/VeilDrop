@@ -1412,9 +1412,12 @@ window.VeilInvestigator = (() => {
           restoreUnlockButton();
           U.toast("Conversation decrypted.", "success");
         } catch (err) {
+          const alg = String((data.envelope && data.envelope.algorithm) || "");
           const msg = err && err.status
             ? U.errText(err, "The case could not be unlocked. Try again.")
-            : "That password or case code didn't unlock this case.";
+            : alg.indexOf("casecode") !== -1
+              ? "This case is sealed only to the reporter's case code. Enter the reporter's 7-word case code."
+              : "That password or case code didn't unlock this case.";
           failUnlock(msg, true);
         }
       });
