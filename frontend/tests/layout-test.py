@@ -23,9 +23,11 @@ Requires: python -m pip install playwright && python -m playwright install chrom
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -536,6 +538,183 @@ def run_stage3c_layout(browser, url: str, theme: str, width: int, failures: list
         context.close()
 
 
+STAGE3D_LAYOUT_JS = r"""
+() => {
+  const TOL = 1.01;
+  const issues = [];
+  const rect = (el) => el.getBoundingClientRect();
+  const sw = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth);
+  if (sw > window.innerWidth + 1) issues.push(`horizontal overflow: ${sw} > ${window.innerWidth}`);
+  const skipTags = new Set(["SVG", "PATH", "CIRCLE", "LINE", "POLYLINE", "RECT", "IMG", "SCRIPT", "STYLE"]);
+  const scope = document.querySelector(".inv-shell") || document.querySelector(".inv-login");
+  if (!scope) { issues.push("scope missing"); return issues; }
+  for (const el of scope.querySelectorAll("*")) {
+    if (skipTags.has(el.tagName)) continue;
+    const style = getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden") continue;
+    if (el.closest("[hidden]") || el.closest(".hidden") || el.closest(".sr-only")) continue;
+    const r = rect(el);
+    if (r.width && (r.left < -TOL || r.right > window.innerWidth + TOL)) {
+      const cls = typeof el.className === "string" ? el.className.split(" ")[0] : "";
+      issues.push(`outside viewport: <${el.tagName.toLowerCase()}${cls ? "." + cls : ""}> ${r.left.toFixed(1)}..${r.right.toFixed(1)}`);
+    }
+    if (el.textContent && el.textContent.trim() && el.clientWidth > 0) {
+      const clips = style.overflowX !== "visible" || style.whiteSpace === "nowrap" || style.textOverflow === "ellipsis";
+      if (clips && el.scrollWidth > el.clientWidth + 1) {
+        const cls = typeof el.className === "string" ? el.className.split(" ")[0] : "";
+        issues.push(`clipped: <${el.tagName.toLowerCase()}${cls ? "." + cls : ""}> "${el.textContent.trim().slice(0, 40)}"`);
+      }
+    }
+  }
+  for (const el of scope.querySelectorAll("main input, main textarea, main select, main button, main a.btn, main .case-row, main .ev-item-btn, .topbar button, .topbar input, .sidebar a, .sidebar button, .dialog button, .drawer button")) {
+    const style = getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden") continue;
+    if (el.closest("[hidden]") || el.closest(".hidden") || el.closest(".sr-only")) continue;
+    const r = rect(el);
+    if (!r.width || !r.height) continue;
+    if (r.height < 43.5) issues.push(`touch target too short: <${el.tagName.toLowerCase()}> h=${r.height.toFixed(1)} text="${(el.textContent || el.getAttribute("aria-label") || "").trim().slice(0, 24)}"`);
+    if (r.left < -TOL || r.right > window.innerWidth + TOL) issues.push(`control out of viewport: <${el.tagName.toLowerCase()}> ${r.left.toFixed(1)}..${r.right.toFixed(1)}`);
+  }
+  return issues;
+}
+"""
+
+STAGE3D_CASE_ID = "VEIL-A1B2C3D4E5F6"
+STAGE3D_FIXTURES = {
+    "/api/v1/investigator/session": {"investigator_id": "11111111-2222-3333-4444-555555555555", "role": "investigator", "username": "a.meridian"},
+    "/api/v1/investigator/cases": {"cases": [{
+        "case_id": STAGE3D_CASE_ID,
+        "status": "waiting",
+        "crypto_version": 1,
+        "reporter_meta": {"category": "Procurement fraud"},
+        "created_at": "2026-12-20T09:00:00Z",
+        "expires_at": "2026-12-25T09:00:00Z",
+        "permission": "write",
+        "envelope": {"wrapped_dek": "ab" * 40, "algorithm": "hpke-dhkem-x25519-hkdf-sha256-aes256gcm", "key_version": 1},
+    }]},
+    "/api/v1/investigator/cases/" + STAGE3D_CASE_ID: {
+        "case_id": STAGE3D_CASE_ID,
+        "status": "waiting",
+        "crypto_version": 1,
+        "reporter_meta": {"category": "Procurement fraud"},
+        "created_at": "2026-12-20T09:00:00Z",
+        "expires_at": "2026-12-25T09:00:00Z",
+        "permission": "write",
+        "envelope": {"wrapped_dek": "ab" * 40, "algorithm": "hpke-dhkem-x25519-hkdf-sha256-aes256gcm", "key_version": 1},
+        "messages": [{"message_id": "msg-1", "sender_type": "reporter", "ciphertext": "aa" * 32, "nonce": "bb" * 12, "tag": "cc" * 16, "aad": "", "crypto_version": 1, "burn_after_read": True, "consumed_at": None, "created_at": "2026-12-20T09:05:00Z"}],
+        "evidence": [{"evidence_id": "ev-12345678", "object_key": "org/case/secret-object", "original_size": 24576, "encrypted_size": 24640, "content_type": "application/pdf", "created_at": "2026-12-20T09:10:00Z"}],
+    },
+    "/api/v1/investigator/policy": {
+        "crypto_active_version": 1,
+        "session_expire_minutes": 480,
+        "session_idle_minutes": 30,
+        "argon2": {"time_cost": 3, "memory_cost": 65536, "parallelism": 4},
+        "retention": {"default_case_ttl_days": 30, "max_case_ttl_days": 90},
+        "limits": {"max_upload_size": 26214400, "max_files_per_case": 5},
+        "rate_limits": {"case_creation_per_min": 5, "auth_per_min": 10},
+    },
+    "/api/v1/investigator/audit": {"events": [{
+        "event_id": "evt-1",
+        "event_type": "case_viewed",
+        "severity": "info",
+        "case_id": STAGE3D_CASE_ID,
+        "investigator_id": "11111111-2222-3333-4444-555555555555",
+        "event_hash": "a" * 64,
+        "created_at": "2026-12-20T09:00:00Z",
+        "details": {"note": "sample"},
+    }]},
+    "/api/v1/investigator/keys/recipient": {"key": None},
+    "/api/v1/config": {},
+}
+
+
+def run_stage3d_login_layout(browser, url: str, theme: str, width: int, failures: list[str]) -> None:
+    context = browser.new_context(
+        viewport={"width": width, "height": HEIGHT},
+        reduced_motion="reduce",
+        color_scheme=theme,
+    )
+    context.add_init_script(f"try{{localStorage.setItem('veildrop-theme','{theme}')}}catch(e){{}}")
+    page = context.new_page()
+    errors: list[str] = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    try:
+        page.goto(f"{url}/#/investigator/login", wait_until="networkidle")
+        page.evaluate("document.fonts.ready")
+        page.wait_for_timeout(150)
+        record_layout(failures, f"inv login {width}px {theme}", page.evaluate(STAGE3D_LAYOUT_JS))
+        page.click("#login-form button[type='submit']")
+        page.wait_for_timeout(100)
+        record_layout(failures, f"inv login errors {width}px {theme}", page.evaluate(STAGE3D_LAYOUT_JS))
+        if errors:
+            record_layout(failures, f"inv login {width}px {theme} page errors", errors)
+    except Exception as exc:
+        record_layout(failures, f"inv login {width}px {theme}", [f"run aborted: {exc}"])
+    finally:
+        context.close()
+
+
+def run_stage3d_console_layout(browser, url: str, theme: str, width: int, failures: list[str]) -> None:
+    context = browser.new_context(
+        viewport={"width": width, "height": HEIGHT},
+        reduced_motion="reduce",
+        color_scheme=theme,
+    )
+    context.add_init_script(
+        f"try{{localStorage.setItem('veildrop-theme','{theme}');"
+        "sessionStorage.setItem('veildrop-investigator', JSON.stringify({"
+        "expires_at:'2027-01-01T00:00:00Z',investigator_id:'11111111-2222-3333-4444-555555555555',"
+        "role:'investigator',username:'a.meridian'}));}catch(e){}"
+    )
+
+    def handle(route):
+        path = urllib.parse.urlparse(route.request.url).path
+        if path in STAGE3D_FIXTURES:
+            body = json.dumps(STAGE3D_FIXTURES[path])
+            route.fulfill(status=200, content_type="application/json", body=body)
+        else:
+            route.fulfill(status=404, content_type="application/json", body='{"detail":"not found"}')
+
+    context.route("**/api/**", handle)
+    page = context.new_page()
+    errors: list[str] = []
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    try:
+        for route_name in ("overview", "cases", "critical", "security", "audit", "settings"):
+            page.goto(f"{url}/#/investigator/{route_name}", wait_until="networkidle")
+            page.evaluate("document.fonts.ready")
+            page.wait_for_timeout(250)
+            record_layout(failures, f"inv {route_name} {width}px {theme}", page.evaluate(STAGE3D_LAYOUT_JS))
+        page.goto(f"{url}/#/investigator/audit", wait_until="networkidle")
+        page.wait_for_timeout(250)
+        page.click("[data-audit-open]")
+        page.wait_for_timeout(150)
+        record_layout(failures, f"inv audit drawer {width}px {theme}", page.evaluate(STAGE3D_LAYOUT_JS))
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(100)
+        page.goto(f"{url}/#/investigator/case/{STAGE3D_CASE_ID}", wait_until="networkidle")
+        page.evaluate("document.fonts.ready")
+        page.wait_for_timeout(250)
+        record_layout(failures, f"inv case conversation {width}px {theme}", page.evaluate(STAGE3D_LAYOUT_JS))
+        page.click("#case-tab-1")
+        page.wait_for_timeout(150)
+        record_layout(failures, f"inv case evidence {width}px {theme}", page.evaluate(STAGE3D_LAYOUT_JS))
+        page.click(".ev-item")
+        page.wait_for_timeout(150)
+        record_layout(failures, f"inv evidence dialog {width}px {theme}", page.evaluate(STAGE3D_LAYOUT_JS))
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(100)
+        page.click("#case-tab-2")
+        page.wait_for_timeout(150)
+        record_layout(failures, f"inv case security {width}px {theme}", page.evaluate(STAGE3D_LAYOUT_JS))
+        if errors:
+            record_layout(failures, f"inv console {width}px {theme} page errors", errors)
+    except Exception as exc:
+        record_layout(failures, f"inv console {width}px {theme}", [f"run aborted: {exc}"])
+    finally:
+        context.close()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", default="http://127.0.0.1:8000")
@@ -584,6 +763,10 @@ def main() -> int:
                 run_case_layout(browser, args.url, theme, 320, failures)
                 for width in [320] + WIDTHS:
                     run_stage3c_layout(browser, args.url, theme, width, failures)
+                run_stage3d_login_layout(browser, args.url, theme, 390, failures)
+                run_stage3d_login_layout(browser, args.url, theme, 1440, failures)
+                for width in [320] + WIDTHS:
+                    run_stage3d_console_layout(browser, args.url, theme, width, failures)
             browser.close()
     finally:
         if proc is not None and not args.keep_server:
@@ -600,7 +783,7 @@ def main() -> int:
     print(
         "\nLAYOUT TEST PASSED: landing, submit flow, case-created, access and locked case at "
         + ", ".join(str(w) for w in WIDTHS)
-        + " wide, plus access/locked case/case code at 320, in light and dark themes"
+        + " wide, plus access/locked case/case code and investigator console at 320, in light and dark themes"
     )
     return 0
 
