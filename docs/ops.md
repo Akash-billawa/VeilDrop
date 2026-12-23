@@ -1,8 +1,7 @@
 # VeilDrop Operations
 
 Backup / restore, key management, deployment, and observability for VeilDrop.
-This is the operational companion to `ARCHITECTURE.md` (threat model + crypto)
-and `ROADMAP.md` (status).
+This is the operational companion to `ARCHITECTURE.md` (threat model + crypto).
 
 ## 1. Environment
 
@@ -313,8 +312,8 @@ down mail `msg_344dbdbf7dd187967608de02` and recovery mail
 manual `/check` calls may land on fresh worker instances with fresh
 in-memory counters; the 1/min cron and `prove=1` are the reliable paths.
 
-W28 gate D is closed in `docs/COMPLETION-PLAN.md` with that proof. Failure state is kept in memory, so a redeploy or
-a cold start delays an alert by a few minutes. That is accepted.
+Failure state is kept in memory, so a redeploy or a cold start delays an
+alert by a few minutes. That is accepted.
 See `deploy/beacon-uptime/README.md` for deploy and rollback.
 
 ### Log shipping

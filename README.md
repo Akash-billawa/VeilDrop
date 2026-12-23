@@ -13,7 +13,7 @@
   [![FastAPI](https://img.shields.io/badge/FastAPI-0.141-009688?logo=fastapi&logoColor=white)](backend/app/main.py)
   [![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)](ARCHITECTURE.md)
   [![Security Policy](https://img.shields.io/badge/Security-Policy-16794c.svg)](SECURITY.md)
-  [![WCAG 2.2 AA](https://img.shields.io/badge/WCAG-2.2%20AA-8f4e04.svg)](ROADMAP.md)
+  ![WCAG 2.2 AA](https://img.shields.io/badge/WCAG-2.2%20AA-8f4e04.svg)
 </div>
 
 ---
@@ -251,7 +251,6 @@ VeilDrop/
 │   └── ops.md                      # operations guide
 ├── ARCHITECTURE.md                 # Security architecture and threat model
 ├── CHANGELOG.md                    # Release notes
-├── ROADMAP.md                      # Implementation status
 └── SECURITY.md                     # Vulnerability disclosure policy
 ```
 
@@ -262,14 +261,9 @@ VeilDrop/
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Threat model, cryptographic design, data flow, RLS |
 | [SECURITY.md](SECURITY.md) | How to report a vulnerability |
 | [CHANGELOG.md](CHANGELOG.md) | Release notes and fixed issues |
-| [ROADMAP.md](ROADMAP.md) | Implementation status and open items |
 | [docs/ops.md](docs/ops.md) | Deployment, backups, replication, monitoring |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Contribution workflow and local checks |
 | [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Community standards |
-
-## Roadmap
-
-See [ROADMAP.md](ROADMAP.md) for phase-by-phase status. The open item for passkeys is a real-device ceremony test; automated tests cover the endpoint logic.
 
 ## Contributing
 

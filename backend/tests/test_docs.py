@@ -11,7 +11,6 @@ README = REPO_ROOT / "README.md"
 LICENSE = REPO_ROOT / "LICENSE"
 OPS = REPO_ROOT / "docs" / "ops.md"
 ARCH = REPO_ROOT / "ARCHITECTURE.md"
-ROADMAP = REPO_ROOT / "ROADMAP.md"
 
 
 class TestLicence:
@@ -30,12 +29,6 @@ class TestPasskeyClaim:
         )
         assert "real-device ceremony" in text, "ARCHITECTURE must keep the device ceremony open"
         assert "(not implemented)" not in text, "ARCHITECTURE still calls WebAuthn not implemented"
-
-    def test_roadmap_marks_webauthn_device_ceremony_as_open(self) -> None:
-        text = ROADMAP.read_text(encoding="utf-8").lower()
-        assert "webauthn / passkeys" in text
-        assert "real-device ceremony" in text and "own device" in text, "ROADMAP must keep the device ceremony open"
-        assert "routes are not built" not in text, "ROADMAP still says passkey routes are not built"
 
     def test_public_site_makes_no_passkey_claim(self) -> None:
         site = (REPO_ROOT / "frontend" / "js-src" / "site.js").read_text(encoding="utf-8").lower()
@@ -64,7 +57,7 @@ class TestChangelog:
 class TestDocFileReferences:
     """A doc must not point at a repo path that does not exist."""
 
-    DOCS = (README, ROADMAP, ARCH, REPO_ROOT / "frontend" / "README.md")
+    DOCS = (README, ARCH, REPO_ROOT / "frontend" / "README.md")
     PREFIXES = ("scripts/", "frontend/", "deploy/", "docs/", ".github/", "backend/")
 
     def test_backticked_paths_exist(self) -> None:
