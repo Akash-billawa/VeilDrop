@@ -3,8 +3,8 @@
 A small beacon.host worker (a tiny JavaScript program on Cloudflare's
 network, at `https://veildrop-uptime.worker.beacon.host`) opens the
 public VeilDrop `/health` URL every minute. This is the external
-uptime check for W28 in `docs/COMPLETION-PLAN.md`: it runs outside the
-VeilDrop host, so it sees an outage even if the host dies.
+uptime check for W28: it runs outside the VeilDrop host, so it sees an
+outage even if the host dies.
 
 beacon.host has no built-in uptime monitor and no email sender. This
 worker is the monitor. Cron triggers (`"logs":true, "crons":true` at

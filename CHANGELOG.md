@@ -14,9 +14,8 @@ version is served by `GET /health`.
 ## 1.0.0 — 2026-12-15
 
 Builds on 0.9.0. This release closes the deploy, operations, and verification
-gaps listed in `docs/COMPLETION-PLAN.md`. The external uptime check (W28)
-stays open: it needs a public host and a monitor account. See
-`docs/RELEASE-HANDOFF-1.0.0.md`.
+gaps in the production-readiness pass. The external uptime check (W28) stays
+open: it needs a public host and a monitor account.
 
 ### Fixed
 
@@ -67,8 +66,7 @@ stays open: it needs a public host and a monitor account. See
 ## 0.9.0 — 2026-12-14
 
 Release candidate for the production-readiness pass. The security and deploy
-gaps listed in `docs/COMPLETION-PLAN.md` are closed except where that document
-says otherwise.
+gaps in the production-readiness pass are closed except where noted below.
 
 ### Security
 
@@ -102,7 +100,7 @@ says otherwise.
 - `scripts/refresh-sri.cjs`: one command to refresh SRI hashes and bump only the
   assets that changed. CI checks that `index.html` is current.
 - `scripts/loadtest.py` with recorded capacity numbers in `docs/ops.md`.
-- `CHANGELOG.md`, and `docs/COMPLETION-PLAN.md` (the work plan and gate log).
+- `CHANGELOG.md` (release notes).
 
 ### Changed
 
@@ -111,7 +109,7 @@ says otherwise.
   pretending to send.
 - `backend/.env.example` lists only variables the code reads, and names the
   receipt key files the app actually uses.
-- README, ROADMAP, ARCHITECTURE, SECURITY and the frontend README now say that
+- README, ARCHITECTURE, SECURITY and the frontend README now say that
   passkeys (WebAuthn) are planned, not shipped.
 
 ### Removed
