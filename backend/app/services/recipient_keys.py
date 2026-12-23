@@ -60,6 +60,12 @@ def load_root_key() -> tuple[bytes, bytes]:
     if _root_key is not None:
         return _root_key
     path = _root_path()
+    if get_settings().org_root_key_path and not path.exists():
+        logger.warning(
+            "Org root key file %s is not readable; generating a new root instead. "
+            "Check the path and file permissions.",
+            path,
+        )
     if path.exists():
         obj = load_pem_private_key(path.read_bytes(), password=None)
         if not isinstance(obj, MLDSA65PrivateKey):
