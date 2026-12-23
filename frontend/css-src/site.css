@@ -817,6 +817,8 @@
 .inv-shell .case-page .page-head h1 { overflow-wrap: anywhere; }
 .inv-shell .thread .msg-bubble { overflow-wrap: anywhere; }
 .inv-shell .page .card { min-width: 0; }
+.inv-shell .table th { white-space: normal; }
+.inv-shell .table td { overflow-wrap: anywhere; }
 .inv-shell .ev-item-btn {
   display: flex;
   flex-direction: column;

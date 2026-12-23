@@ -42,6 +42,9 @@ services:
       # empty and show the generic "hosting provider for this site" wording.
       - key: VEILDROP_HOSTING_PROVIDERS
         value: Cloudflare and Render
+      # Address shown in the public contact links. Empty hides the mail links.
+      - key: VEILDROP_CONTACT_EMAIL
+        value: poojaryakash55@gmail.com
 
 databases:
   - name: veildrop-demo-db
