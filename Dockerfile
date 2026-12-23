@@ -31,6 +31,7 @@ COPY scripts/create_admin.py /app/scripts/create_admin.py
 # Render secret files (/etc/secrets/*) are readable only by group 1000.
 # The app user must be in that group to read them.
 RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin veildrop \
+ && (getent group 1000 >/dev/null || groupadd --gid 1000 render-secrets) \
  && usermod -a -G 1000 veildrop \
  && mkdir -p /app/data/uploads /app/config \
  && chown -R veildrop:veildrop /app

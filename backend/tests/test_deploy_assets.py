@@ -24,9 +24,7 @@ class TestContainer:
     def test_image_runs_as_non_root_and_checks_readiness(self) -> None:
         text = DOCKERFILE.read_text(encoding="utf-8")
         assert "USER veildrop" in text
-        assert "usermod -a -G 1000 veildrop" in text, (
-            "app user must be in group 1000 to read Render secret files"
-        )
+        assert "usermod -a -G 1000 veildrop" in text, "app user must be in group 1000 to read Render secret files"
         assert "/ready" in text, "healthcheck must use readiness, not liveness"
         assert "uvicorn" in text and "app.main:app" in text
 
