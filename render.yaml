@@ -9,6 +9,12 @@
 # PORT is injected by Render. The Dockerfile expands ${PORT:-8000}, so do not
 # set VEILDROP_PORT here.
 
+# The browser pins the org root and receipt keys in frontend/js-src/trust-anchor.js.
+# Add the matching key files as Secret Files on the service and set
+# VEILDROP_ORG_ROOT_KEY_PATH and VEILDROP_RECEIPT_KEY_PATH to /etc/secrets/<file>.
+# Otherwise each restart generates a new org root and recipient keys are skipped.
+# See docs/ops.md section 4.
+
 services:
   - type: web
     name: veildrop-demo
