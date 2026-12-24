@@ -197,6 +197,16 @@ def main() -> int:
             if el:
                 status = el.inner_text()
             checks.append(("passkey added message", "Passkey added" in status))
+            page.wait_for_timeout(600)
+            badge = page.query_selector("#passkey-support-badge")
+            badge_text = badge.inner_text() if badge else ""
+            checks.append(("passkey badge shows registered state", "Registered (1)" in badge_text))
+            checks.append(("registered passkey listed", len(page.query_selector_all("#passkey-list [data-passkey-id]")) == 1))
+            page.reload(wait_until="networkidle")
+            page.wait_for_timeout(1200)
+            badge = page.query_selector("#passkey-support-badge")
+            badge_text = badge.inner_text() if badge else ""
+            checks.append(("registered state persists after reload", "Registered (1)" in badge_text))
             checks.append(("credential stored in database", credential_count(inv_id) >= 1))
 
             # Settings recipient-key UI: register PQ keys from the browser.
@@ -206,6 +216,11 @@ def main() -> int:
             page.on("response", lambda r: rk_reqs.append(f"{r.status} {r.request.method}") if "keys/recipient" in r.url else None)
             page.fill("#s-recipient-password", INV_PASS)
             page.click("#recipient-key-register")
+            for _ in range(12):
+                page.wait_for_timeout(250)
+                if page.query_selector("#rk-replace-confirm"):
+                    page.click("#rk-replace-confirm")
+                    break
             rk_status = ""
             for _ in range(120):
                 page.wait_for_timeout(500)

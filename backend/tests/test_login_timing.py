@@ -83,6 +83,7 @@ async def test_active_user_verifies_real_hash(monkeypatch) -> None:
         "investigator_id": "id-2",
         "username": "alice",
         "role": "investigator",
+        "is_demo": False,
     }
     assert seen == ["real-hash"]
     assert await auth_svc.authenticate_password("alice", "wrong") is None

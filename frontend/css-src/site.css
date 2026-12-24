@@ -796,7 +796,13 @@
 .inv-login .auth-card { max-width: 100%; }
 .inv-login .auth-card .field-error { margin-top: 0; }
 
+.inv-shell .card-header { align-items: center; }
 .inv-shell .card-header h2 { font-size: var(--fs-lg); }
+.inv-shell .page { max-width: 1360px; margin-inline: auto; }
+.inv-shell .passkey-list { display: flex; flex-direction: column; gap: var(--sp-2); }
+.inv-shell .passkey-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; padding-top: var(--sp-3); border-top: var(--border-width) solid var(--border); }
+.inv-shell .passkey-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.inv-shell .topbar-search input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
 .inv-shell .empty h2 { font-size: var(--fs-lg); }
 .inv-shell .drawer-body h2 { font-size: var(--fs-lg); }
 .inv-shell .th-sort { min-height: var(--btn-height); }

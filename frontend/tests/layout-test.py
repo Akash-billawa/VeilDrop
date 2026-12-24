@@ -581,7 +581,7 @@ STAGE3D_LAYOUT_JS = r"""
 
 STAGE3D_CASE_ID = "VEIL-A1B2C3D4E5F6"
 STAGE3D_FIXTURES = {
-    "/api/v1/investigator/session": {"investigator_id": "11111111-2222-3333-4444-555555555555", "role": "investigator", "username": "a.meridian"},
+    "/api/v1/investigator/session": {"investigator_id": "11111111-2222-3333-4444-555555555555", "role": "investigator", "username": "a.meridian", "is_demo": False},
     "/api/v1/investigator/cases": {"cases": [{
         "case_id": STAGE3D_CASE_ID,
         "status": "waiting",
@@ -606,6 +606,7 @@ STAGE3D_FIXTURES = {
     },
     "/api/v1/investigator/policy": {
         "crypto_active_version": 1,
+        "crypto_active_suite": "hpke-dhkem-x25519-hkdf-sha256-aes256gcm",
         "session_expire_minutes": 480,
         "session_idle_minutes": 30,
         "argon2": {"time_cost": 3, "memory_cost": 65536, "parallelism": 4},
@@ -624,6 +625,7 @@ STAGE3D_FIXTURES = {
         "details": {"note": "sample"},
     }]},
     "/api/v1/investigator/keys/recipient": {"key": None},
+    "/api/v1/investigator/passkeys": {"is_demo": False, "passkeys": []},
     "/api/v1/config": {},
 }
 

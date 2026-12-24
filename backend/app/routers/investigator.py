@@ -8,7 +8,7 @@ from typing import Annotated, Any
 import webauthn
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
-from webauthn.helpers import base64url_to_bytes, generate_challenge, options_to_json
+from webauthn.helpers import base64url_to_bytes, bytes_to_base64url, generate_challenge, options_to_json
 from webauthn.helpers.structs import (
     AuthenticatorSelectionCriteria,
     AuthenticatorTransport,
@@ -18,6 +18,7 @@ from webauthn.helpers.structs import (
 )
 
 from ..config import get_settings
+from ..crypto import get_provider
 from ..database import set_db_context
 from ..middleware.rate_limit import clear_login_failures, login_locked, rate_limit, register_login_failure
 from ..services import audit as audit_svc
@@ -116,6 +117,14 @@ def require_role(min_role: str):
     return _check
 
 
+DEMO_LOCK_DETAIL = "The shared demo account is read-only: account, passkey and key settings are locked."
+
+
+def require_not_demo(session: dict) -> None:
+    if session.get("is_demo"):
+        raise HTTPException(status_code=403, detail=DEMO_LOCK_DETAIL)
+
+
 LOGIN_LOCKED_DETAIL = "Too many sign-in attempts. Please wait and try again."
 
 
@@ -142,6 +151,7 @@ async def login(req: LoginRequest, request: Request, response: Response):
         "investigator_id": investigator["investigator_id"],
         "role": investigator["role"],
         "username": investigator["username"],
+        "is_demo": bool(investigator.get("is_demo")),
     }
 
 
@@ -159,6 +169,7 @@ async def get_session(session: SessionDep):
         "investigator_id": session["investigator_id"],
         "role": session["role"],
         "username": session.get("username"),
+        "is_demo": bool(session.get("is_demo")),
     }
 
 
@@ -310,17 +321,54 @@ async def passkey_login_verify(req: PasskeyCredentialRequest, request: Request, 
     session = await auth_svc.create_session(investigator_id)
     _set_session_cookie(response, request, session["session_token"])
     await _audit_safe("auth_success", severity="info", investigator_id=investigator_id, details={"method": "passkey"})
+    role = auth_svc.effective_role(investigator["role"], investigator.get("is_demo"))
     return {
         "session_token": session["session_token"],
         "expires_at": session["expires_at"],
         "investigator_id": investigator_id,
-        "role": investigator["role"],
+        "role": role,
         "username": investigator["username"],
+        "is_demo": bool(investigator.get("is_demo")),
     }
+
+
+@router.get("/passkeys")
+async def list_passkeys(session: SessionDep):
+    rows = await auth_svc.list_webauthn_credentials(session["investigator_id"])
+    return {
+        "is_demo": bool(session.get("is_demo")),
+        "passkeys": [
+            {
+                "id": bytes_to_base64url(bytes(r["credential_id"])),
+                "credential_type": r.get("credential_type"),
+                "transports": list(r.get("transports") or []),
+                "created_at": r["created_at"].isoformat() if r.get("created_at") else None,
+                "last_used_at": r["last_used_at"].isoformat() if r.get("last_used_at") else None,
+            }
+            for r in rows
+        ],
+    }
+
+
+@router.delete("/passkeys/{credential_id}")
+async def delete_passkey(credential_id: str, session: SessionDep):
+    require_not_demo(session)
+    try:
+        raw = base64url_to_bytes(credential_id)
+    except Exception:
+        raw = b""
+    if not raw or len(raw) > 1024:
+        raise HTTPException(status_code=400, detail="Invalid credential id")
+    removed = await auth_svc.delete_webauthn_credential(session["investigator_id"], raw)
+    if not removed:
+        raise HTTPException(status_code=404, detail="Passkey not found")
+    await _audit_safe("passkey_removed", severity="info", investigator_id=session["investigator_id"])
+    return {"status": "passkey_removed"}
 
 
 @router.post("/auth/passkey/register/options")
 async def passkey_register_options(request: Request, session: SessionDep):
+    require_not_demo(session)
     s = get_settings()
     investigator_id = session["investigator_id"]
     username = session.get("username") or investigator_id
@@ -357,6 +405,7 @@ async def passkey_register_options(request: Request, session: SessionDep):
 @router.post("/auth/passkey/register/verify")
 @rate_limit("auth")
 async def passkey_register_verify(req: PasskeyCredentialRequest, request: Request, session: SessionDep):
+    require_not_demo(session)
     s = get_settings()
     investigator_id = session["investigator_id"]
     credential = req.credential if isinstance(req.credential, dict) else {}
@@ -460,6 +509,7 @@ async def get_policy(session: SessionDep):
     s = get_settings()
     return {
         "crypto_active_version": s.crypto_active_version,
+        "crypto_active_suite": get_provider().get_suite().name,
         "session_expire_minutes": s.session_expire_minutes,
         "session_idle_minutes": s.session_idle_minutes,
         "argon2": {
@@ -591,6 +641,7 @@ class RegisterRecipientKeyRequest(BaseModel):
     mldsa_public_key: str = Field(max_length=8192)
     x25519_public_key: str = Field(max_length=256)
     wrapped_private_key: str = Field(max_length=8192)
+    replace_existing: bool = False
 
 
 @router.post("/keys/recipient")
@@ -599,6 +650,7 @@ async def register_recipient_key(req: RegisterRecipientKeyRequest, request: Requ
     """Register this investigator's hybrid PQ public keys. Private seeds
     never leave the browser; only the client-wrapped blob is stored. The
     org root signs the key material before it is stored."""
+    require_not_demo(session)
     try:
         mlkem = bytes.fromhex(req.mlkem_public_key)
         mldsa = bytes.fromhex(req.mldsa_public_key)
@@ -607,7 +659,16 @@ async def register_recipient_key(req: RegisterRecipientKeyRequest, request: Requ
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid hex encoding") from None
     try:
-        return await rk_svc.register_recipient_key(session["investigator_id"], mlkem, mldsa, x25519, wrapped)
+        return await rk_svc.register_recipient_key(
+            session["investigator_id"],
+            mlkem,
+            mldsa,
+            x25519,
+            wrapped,
+            allow_replace=req.replace_existing,
+        )
+    except rk_svc.RecipientKeyAlreadyRegistered as e:
+        raise HTTPException(status_code=409, detail=str(e)) from None
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from None
 

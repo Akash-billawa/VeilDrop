@@ -154,6 +154,7 @@
 .table tbody tr:last-child td { border-bottom: none; }
 .table .mono { font-family: var(--font-mono); font-size: var(--fs-sm); }
 .table-actions { text-align: right; }
+.table th.table-actions { text-align: right; }
 .cell-secondary { color: var(--text-secondary); font-size: var(--fs-sm); }
 
 /* ---- Tabs ---- */
@@ -528,7 +529,7 @@
 .page-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* ---- Sortable table headers ---- */
-.th-sort { display: inline-flex; align-items: center; gap: var(--sp-1); cursor: pointer; user-select: none; }
+.th-sort { display: inline-flex; align-items: center; gap: var(--sp-1); cursor: pointer; user-select: none; text-transform: inherit; letter-spacing: inherit; }
 .th-sort .sort-arrow { opacity: 0; transition: opacity var(--dur-1) var(--ease); color: var(--accent); }
 .th-sort.sortable:hover .sort-arrow, .th-sort.sorted .sort-arrow { opacity: 1; }
 .th-sort .sort-arrow.desc { transform: rotate(180deg); }

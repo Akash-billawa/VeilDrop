@@ -128,6 +128,13 @@ async def list_all_cases(session: AdminDep):
                 "assigned_at": c["assigned_at"].isoformat() if c.get("assigned_at") else None,
                 "is_assigned": c.get("is_assigned", False),
                 "assignment_count": c.get("assignment_count", 0),
+                "envelope": (
+                    {"algorithm": c["env_algorithm"], "key_version": c["env_key_version"]}
+                    if c.get("env_algorithm")
+                    else None
+                ),
+                "envelope_known": True,
+                "envelope_any": bool(c.get("env_any")),
             }
             for c in cases
         ]

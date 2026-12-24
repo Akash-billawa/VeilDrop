@@ -132,12 +132,17 @@ def validate_key_material(mlkem_pub: bytes, mldsa_pub: bytes, x25519_pub: bytes)
         raise ValueError(f"X25519 public key must be {X25519_PUBLIC_SIZE} bytes")
 
 
+class RecipientKeyAlreadyRegistered(Exception):
+    pass
+
+
 async def register_recipient_key(
     investigator_id: str,
     mlkem_pub: bytes,
     mldsa_pub: bytes,
     x25519_pub: bytes,
     wrapped_private_key: bytes,
+    allow_replace: bool = False,
 ) -> dict:
     validate_key_material(mlkem_pub, mldsa_pub, x25519_pub)
     if not wrapped_private_key:
@@ -149,6 +154,17 @@ async def register_recipient_key(
         raise ValueError("unexpected root signature size")
     pool = await get_pool()
     async with pool.acquire() as conn, conn.transaction():
+        if not allow_replace:
+            active = await conn.fetchval(
+                "SELECT key_id FROM recipient_keys WHERE investigator_id = $1 AND active LIMIT 1",
+                investigator_id,
+            )
+            if active:
+                raise RecipientKeyAlreadyRegistered(
+                    "A recipient key is already registered. Replacing it retires the current key; "
+                    "cases sealed to the old key can only be opened with its recovery seed. "
+                    "Repeat the request with replace_existing=true to replace it."
+                )
         await conn.execute(
             "UPDATE recipient_keys SET active = false, retired_at = now() WHERE investigator_id = $1 AND active",
             investigator_id,

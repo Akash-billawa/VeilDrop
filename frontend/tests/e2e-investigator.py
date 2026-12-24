@@ -159,6 +159,11 @@ def register_inv_keys(url: str) -> bool:
                 return False
             page.fill("#s-recipient-password", INV_PASS)
             page.click("#recipient-key-register")
+            for _ in range(12):
+                page.wait_for_timeout(250)
+                if page.query_selector("#rk-replace-confirm"):
+                    page.click("#rk-replace-confirm")
+                    break
             page.wait_for_timeout(4000)
             for _ in range(30):
                 status = page.query_selector("#recipient-key-status")
