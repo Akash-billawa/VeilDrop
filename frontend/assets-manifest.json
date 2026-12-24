@@ -1,7 +1,7 @@
 {
   "generated_by": "scripts/build-frontend.cjs",
   "entry": {
-    "app": "js/app-MT22GLE2.js"
+    "app": "js/app-2LCG7WRO.js"
   },
   "routes": {
     "reporter": "js/reporter-AFLDOFYU.js",
@@ -12,7 +12,7 @@
     "css/base.9f356810.css",
     "css/components.85782b83.css",
     "css/pages.18ea2f51.css",
-    "css/site.595050df.css"
+    "css/site.d401f1a3.css"
   ],
   "fonts": {
     "inter": "fonts/inter.2c295d99.woff2",
@@ -22,14 +22,14 @@
     "css/base.9f356810.css": "sha384-i5nrOaqwutwyc1Y0hj3lrVXIjjUfJ6WPu40IsGMPDi04nWUx2sSOe0+zpfxyxPht",
     "css/components.85782b83.css": "sha384-kGN8+BYGDNg1nNg2VdKx+Ksl5fnEruGDj/GTf/+F14s2VwSDQRR422Vr8vGxmiIr",
     "css/pages.18ea2f51.css": "sha384-OEbY2INSnxbJFqs0wVHcrCdn7WcpTlE2bQH7nsca5/iV224xrym+Pkxi1brhGlCJ",
-    "css/site.595050df.css": "sha384-DQZN9CS/TtkJbF5/XspOKdqh/TE8nNvcFcYwX3km1uJoQ+CNn43/nFRhhdGnuzpF",
+    "css/site.d401f1a3.css": "sha384-FEcBoV2kYfkmMIgMdloghdaGpMDKwkw6YFip1QsBEwBz45ruZOKt4awMUDsiIW24",
     "css/tokens.8f5e3cfc.css": "sha384-cN3vsGS2G+EFstFuNolsbGlxzYUXxZAUrLiPPqlu8cz6tC9O8Pee9WtyzmZBokzZ",
     "fonts/inter-ext.5e6d4fe9.woff2": "sha384-mvguMUPMtxeJOo4P2LC5VcBNPZ2TVmWM/exEgAR5YJePLH99FuhF0hUCq535T3fr",
     "fonts/inter.2c295d99.woff2": "sha384-J6qsAXAqf6o0318WxA4xhF/vxuL4NhwP9fFcjHZXsSqdyKns1va+jGgjyn5XiIJL",
     "fonts/jetbrains-mono-ext.db5ff4db.woff2": "sha384-md7lI+WpzcaSgfuu+hCajR6cBH9KQiGR2BEnokGhah1MOLT+PY8Tb5r5PUYGeiuQ",
     "fonts/jetbrains-mono.83c005d4.woff2": "sha384-9wWypBPwJyfsOnJFplExHD+Wz+6/I6+rtL7ITgA/6wSPgpj+tnQovOLWM9j2rhOF",
     "img/logo.713d7622.png": "sha384-+tqLjjpRYuPWFzBqHPXrGpNtTuiaqH+227oLqBtAu1MQrp3kafAaP7sYk94vbP+t",
-    "js/app-MT22GLE2.js": "sha384-TmfMfQ0rdowA3WIUmxdrrOdXP0kAWjtQvlzCk5KjT4wKg59EH1CKeZlKvGZnh08G",
+    "js/app-2LCG7WRO.js": "sha384-6aysYS8EygOWjSJ3PSLPVE0lZ75wYi+yTFb0L4b3CPmw+WCxaF+TuBuAWOVHtfLj",
     "js/chunk-3N7355UW.js": "sha384-LTxB7MgNWfY1OfGgCyG3pS7igXVzio3tjNVQzbe940B+SJV1SGe9flTdLEA6My5J",
     "js/investigator-X4VQCA3Q.js": "sha384-GuK+OL1yvMpK/RSAkahA+2Ao2/RajnJq6gWAgnSofcb6Sr66bmOKXL7LC1pqMen+",
     "js/reporter-AFLDOFYU.js": "sha384-JlXh0B8lxUu9iOHejBJLMKNu59ku8d39ARula4QSvquX79/26xEwAXepwnd0RR8C"
