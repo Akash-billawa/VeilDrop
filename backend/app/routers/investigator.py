@@ -495,8 +495,9 @@ async def get_case(case_id: str, session: SessionDep):
         raise HTTPException(status_code=410, detail=f"Case is {case['status']}")
 
     envelope = await env_svc.get_for_recipient(case_id, session["investigator_id"])
+    reporter_envelope = await env_svc.get_for_recipient(case_id, f"reporter-{case_id}")
     if not envelope and session["role"] == "security_admin":
-        envelope = await env_svc.get_for_recipient(case_id, f"reporter-{case_id}")
+        envelope = reporter_envelope
     messages = await msg_svc.list_for_case(case_id)
     evidence = await ev_svc.list_for_case(case_id)
 
@@ -514,6 +515,13 @@ async def get_case(case_id: str, session: SessionDep):
             "key_version": envelope["key_version"],
         }
         if envelope
+        else None,
+        "reporter_envelope": {
+            "wrapped_dek": bytes(reporter_envelope["wrapped_dek"]).hex(),
+            "algorithm": reporter_envelope["algorithm"],
+            "key_version": reporter_envelope["key_version"],
+        }
+        if reporter_envelope
         else None,
         "messages": [
             {

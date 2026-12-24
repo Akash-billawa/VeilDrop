@@ -1,11 +1,11 @@
 {
   "generated_by": "scripts/build-frontend.cjs",
   "entry": {
-    "app": "js/app-W4IV7U66.js"
+    "app": "js/app-MT22GLE2.js"
   },
   "routes": {
     "reporter": "js/reporter-AFLDOFYU.js",
-    "investigator": "js/investigator-R3PYAHVC.js"
+    "investigator": "js/investigator-X4VQCA3Q.js"
   },
   "styles": [
     "css/tokens.8f5e3cfc.css",
@@ -29,9 +29,9 @@
     "fonts/jetbrains-mono-ext.db5ff4db.woff2": "sha384-md7lI+WpzcaSgfuu+hCajR6cBH9KQiGR2BEnokGhah1MOLT+PY8Tb5r5PUYGeiuQ",
     "fonts/jetbrains-mono.83c005d4.woff2": "sha384-9wWypBPwJyfsOnJFplExHD+Wz+6/I6+rtL7ITgA/6wSPgpj+tnQovOLWM9j2rhOF",
     "img/logo.713d7622.png": "sha384-+tqLjjpRYuPWFzBqHPXrGpNtTuiaqH+227oLqBtAu1MQrp3kafAaP7sYk94vbP+t",
-    "js/app-W4IV7U66.js": "sha384-uGGInc6XYfxq/J+PshNdBzVCvHp6VvgNzIg1GoLCtuoZ79uDhmcCmBhGaBeh//21",
+    "js/app-MT22GLE2.js": "sha384-TmfMfQ0rdowA3WIUmxdrrOdXP0kAWjtQvlzCk5KjT4wKg59EH1CKeZlKvGZnh08G",
     "js/chunk-3N7355UW.js": "sha384-LTxB7MgNWfY1OfGgCyG3pS7igXVzio3tjNVQzbe940B+SJV1SGe9flTdLEA6My5J",
-    "js/investigator-R3PYAHVC.js": "sha384-aSl5c6ed6ww5qkMnAMDsEEIfp+Nvb9496ws67fgyLlaDn7FnvkcAkmDZYO/T/4Tl",
+    "js/investigator-X4VQCA3Q.js": "sha384-GuK+OL1yvMpK/RSAkahA+2Ao2/RajnJq6gWAgnSofcb6Sr66bmOKXL7LC1pqMen+",
     "js/reporter-AFLDOFYU.js": "sha384-JlXh0B8lxUu9iOHejBJLMKNu59ku8d39ARula4QSvquX79/26xEwAXepwnd0RR8C"
   }
 }
