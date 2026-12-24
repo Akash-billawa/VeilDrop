@@ -200,6 +200,40 @@ class TestAuthorization:
             await _cleanup_case(pool, case_id)
             await _cleanup_investigators(pool, [inv])
 
+    async def test_get_case_returns_reporter_envelope_alongside_investigator_envelope(self, pool):
+        """The reporter case-code fallback envelope is returned with a hybrid envelope."""
+        import httpx
+        from app.main import app
+        from app.routers.investigator import require_session
+
+        inv, _, _ = await _make_investigator()
+        case_id = await _make_case()
+        try:
+            await case_svc.assign_case(case_id, inv, "read")
+            await env_svc.create_investigator_envelope(
+                case_id,
+                inv,
+                os.urandom(48),
+                "hybrid-mlkem768-x25519-aes256gcm-v1",
+            )
+
+            async def fake_session():
+                return {"investigator_id": inv, "role": "investigator"}
+
+            app.dependency_overrides[require_session] = fake_session
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                res = await client.get(f"/api/v1/investigator/cases/{case_id}")
+            assert res.status_code == 200
+            body = res.json()
+            assert body["envelope"]["algorithm"] == "hybrid-mlkem768-x25519-aes256gcm-v1"
+            assert body["reporter_envelope"]["algorithm"] == "hpke-dhkem-x25519-hkdf-sha256-aes256gcm"
+            assert body["reporter_envelope"]["wrapped_dek"]
+        finally:
+            app.dependency_overrides.clear()
+            await _cleanup_case(pool, case_id)
+            await _cleanup_investigators(pool, [inv])
+
     async def test_audit_scope(self, pool):
         """Audit listing is scoped: self + assigned cases; admin sees everything."""
         inv_a, _, _ = await _make_investigator()

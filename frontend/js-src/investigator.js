@@ -1334,6 +1334,11 @@ window.VeilInvestigator = (() => {
           recoveryInput.focus();
           return;
         }
+        const envAlg = String((data.envelope && data.envelope.algorithm) || "");
+        const hasHybridEnvelope = envAlg.startsWith("hybrid-");
+        const caseCodeEnv = data.reporter_envelope && data.reporter_envelope.wrapped_dek
+          ? data.reporter_envelope
+          : (!hasHybridEnvelope && data.envelope && data.envelope.wrapped_dek ? data.envelope : null);
         U.setLoading(unlockBtn, true);
         unlockBtn.textContent = "Decrypting…";
         try {
@@ -1342,7 +1347,7 @@ window.VeilInvestigator = (() => {
           /* 1) Preferred path: open the investigator's own recipient envelope
                 with the password (wrapped private seeds stored server-side as
                 ciphertext). The server never sees the password or the seeds. */
-          if (PQ && String((data.envelope && data.envelope.algorithm) || "").startsWith("hybrid-")) {
+          if (PQ && hasHybridEnvelope) {
             try {
               const cfg = await apiFetch("/api/v1/config").catch(() => ({}));
               const kr = await apiFetch("/api/v1/investigator/keys/recipient");
@@ -1380,17 +1385,23 @@ window.VeilInvestigator = (() => {
           }
           /* 2) Fallback for cases sealed to the reporter's case code. */
           if (!unlocked) {
-            let kek;
             const words = PQ ? PQ.parseCode(secret) : null;
-            if (words) {
-              const cfg = await apiFetch("/api/v1/config").catch(() => ({}));
-              kek = (await PQ.deriveCaseKeys(words, (cfg && cfg.case_code_salt) || "")).kek;
+            const isHexSecret = /^[0-9a-fA-F]{64}$/.test(secret);
+            if (caseCodeEnv && (words || isHexSecret)) {
+              let kek;
+              if (words) {
+                const cfg = await apiFetch("/api/v1/config").catch(() => ({}));
+                kek = (await PQ.deriveCaseKeys(words, (cfg && cfg.case_code_salt) || "")).kek;
+              } else {
+                kek = await C.deriveKek(C.hexToBytes(secret.toLowerCase()));
+              }
+              unlocked = await C.unwrapDek(kek, C.hexToBytes(caseCodeEnv.wrapped_dek));
+            } else if (!hasHybridEnvelope) {
+              failUnlock("This case opens only with the reporter's 7-word case code. Check the code and try again.", true);
+              return;
             } else {
-              let secretBytes;
-              try { secretBytes = C.hexToBytes(secret.toLowerCase()); } catch (_) { failUnlock("That is not your password, a 7-part case code, or a 64-hex secret.", true); return; }
-              kek = await C.deriveKek(secretBytes);
+              throw new Error("unlock failed");
             }
-            unlocked = await C.unwrapDek(kek, C.hexToBytes(data.envelope.wrapped_dek));
           }
           dek = unlocked;
           data._dek = dek;
@@ -1412,11 +1423,10 @@ window.VeilInvestigator = (() => {
           restoreUnlockButton();
           U.toast("Conversation decrypted.", "success");
         } catch (err) {
-          const alg = String((data.envelope && data.envelope.algorithm) || "");
           const msg = err && err.status
             ? U.errText(err, "The case could not be unlocked. Try again.")
-            : alg.indexOf("casecode") !== -1
-              ? "This case is sealed only to the reporter's case code. Enter the reporter's 7-word case code."
+            : !hasHybridEnvelope && caseCodeEnv
+              ? "This case opens only with the reporter's 7-word case code. Check the code and try again."
               : "That password or case code didn't unlock this case.";
           failUnlock(msg, true);
         }
