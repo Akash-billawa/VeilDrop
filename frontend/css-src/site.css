@@ -191,14 +191,7 @@
 .sample-envelope { border-color: var(--border-strong); box-shadow: var(--shadow-lg); }
 .sample-code { background: var(--surface-2); border-color: var(--border); }
 .sample-code-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
-.sample-tag {
-  display: inline-flex; align-items: center; padding: var(--sp-1) var(--sp-2);
-  border-radius: var(--r-full); background: var(--warning-subtle); color: var(--warning);
-  font-size: var(--fs-xs); font-weight: var(--fw-semibold);
-  letter-spacing: var(--ls-wide); text-transform: uppercase;
-}
 .sample-code .value { font-size: var(--fs-xl); }
-.sample-code-note { font-size: var(--fs-xs); color: var(--text-muted); }
 
 /* ---- Trust strip ---- */
 .landing-page .trust-inner {

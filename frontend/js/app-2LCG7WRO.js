@@ -156,10 +156,8 @@ window.VeilRouteBundles={reporter:()=>import("./reporter-AFLDOFYU.js"),investiga
                 <div class="envelope-code sample-code">
                   <div class="sample-code-head">
                     <span class="label">Case ID</span>
-                    <span class="sample-tag">Example</span>
                   </div>
                   <span class="value">VEIL-SAMPLE-0000</span>
-                  <span class="sample-code-note">Illustrative example, not a real case</span>
                 </div>
                 <div class="envelope-row">
                   <span class="envelope-row-icon">${c("file")}</span>
