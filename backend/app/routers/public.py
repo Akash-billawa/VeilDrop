@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from .. import __version__
 from ..config import get_settings
 from ..crypto import get_provider
+from ..services import auth as auth_svc
 from ..services import receipt as receipt_svc
 from ..services import recipient_keys as rk_svc
 
@@ -18,8 +19,10 @@ async def public_config() -> dict:
     The contact address is deployment data, not source code: one instance may
     publish a real desk address and another may publish none. When
     VEILDROP_DEMO_VIEWER_USERNAME and VEILDROP_DEMO_VIEWER_PASSWORD are both
-    set, /config also publishes them as demo_viewer so the login page can show
-    the shared view-only viewer demo box.
+    set and the username names an active is_demo account, /config also
+    publishes them as demo_viewer so the login page can show the shared
+    view-only viewer demo box. A normal, inactive or missing account is never
+    published.
     """
     settings = get_settings()
     payload: dict = {
@@ -33,7 +36,11 @@ async def public_config() -> dict:
         "version": __version__,
         "case_code_salt": settings.case_code_salt,
     }
-    if settings.demo_viewer_username and settings.demo_viewer_password:
+    if (
+        settings.demo_viewer_username
+        and settings.demo_viewer_password
+        and await auth_svc.is_active_demo_account(settings.demo_viewer_username)
+    ):
         payload["demo_viewer"] = {
             "username": settings.demo_viewer_username,
             "password": settings.demo_viewer_password,

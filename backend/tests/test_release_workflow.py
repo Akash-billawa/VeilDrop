@@ -36,11 +36,30 @@ class TestTriggerAndPermissions:
         assert set(triggers) == {"push"}, "release must not run on branches or pull requests"
         assert triggers["push"] == {"tags": ["v*"]}
 
-    def test_token_permissions_are_contents_and_packages_write_only(self) -> None:
-        config = _config()
-        assert config["permissions"] == {"contents": "write", "packages": "write"}
-        for name, job in config["jobs"].items():
-            assert "permissions" not in job, f"job {name} must not widen the token"
+    def test_default_token_permissions_are_read_only(self) -> None:
+        assert _config()["permissions"] == {"contents": "read"}
+
+    def test_only_the_image_job_can_write_packages(self) -> None:
+        jobs = _config()["jobs"]
+        assert jobs["image"]["permissions"] == {"contents": "read", "packages": "write"}
+        for name, job in jobs.items():
+            if name == "image":
+                continue
+            assert "packages" not in (job.get("permissions") or {}), f"job {name} must not write packages"
+
+    def test_only_the_release_job_can_write_contents(self) -> None:
+        jobs = _config()["jobs"]
+        assert jobs["release"]["permissions"] == {"contents": "write"}
+        for name, job in jobs.items():
+            if name == "release":
+                continue
+            perms = job.get("permissions") or {}
+            assert perms.get("contents", "read") == "read", f"job {name} must not write contents"
+
+    def test_version_and_tests_jobs_inherit_the_read_only_default(self) -> None:
+        jobs = _config()["jobs"]
+        assert "permissions" not in jobs["version"]
+        assert "permissions" not in jobs["tests"]
 
     def test_depends_on_no_other_secret_than_the_token(self) -> None:
         text = RELEASE.read_text(encoding="utf-8")

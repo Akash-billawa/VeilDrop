@@ -106,6 +106,23 @@ async def authenticate_password(username: str, password: str) -> dict | None:
         }
 
 
+async def is_active_demo_account(username: str) -> bool:
+    """True only for an existing, active account flagged is_demo.
+
+    The viewer demo box and the per-username sign-in lockout exemption both
+    depend on this: a configured username that names a normal account, an
+    inactive account, or no account at all must never be published or
+    exempted.
+    """
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT is_demo, active FROM investigators WHERE username = $1",
+            username,
+        )
+    return bool(row and row["is_demo"] and row["active"])
+
+
 async def create_session(investigator_id: str) -> dict:
     s = get_settings()
     pool = await get_pool()

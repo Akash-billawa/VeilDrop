@@ -135,18 +135,37 @@ def require_not_demo_view_only(session: dict) -> None:
         raise HTTPException(status_code=403, detail=DEMO_VIEW_ONLY_DETAIL)
 
 
+async def _demo_viewer_exempt(username: str) -> bool:
+    """True when this sign-in names the configured viewer demo account.
+
+    Only the explicitly configured VEILDROP_DEMO_VIEWER_USERNAME is exempt
+    from the per-username lockout, and only while that account is an active
+    is_demo account. The comparison uses the same normalisation as the
+    lockout bucket key (trimmed, lowercased), so a case variant cannot lock
+    the demo account either. The per-IP auth rate limit still applies.
+    """
+    configured = get_settings().demo_viewer_username
+    if not configured or username.strip().lower() != configured.strip().lower():
+        return False
+    return await auth_svc.is_active_demo_account(configured)
+
+
 LOGIN_LOCKED_DETAIL = "Too many sign-in attempts. Please wait and try again."
 
 
 @router.post("/auth/login")
 @rate_limit("auth")
 async def login(req: LoginRequest, request: Request, response: Response):
-    if await login_locked(req.username):
+    demo_exempt = await _demo_viewer_exempt(req.username)
+    if not demo_exempt and await login_locked(req.username):
         await _audit_safe("auth_failure", severity="warning", details={"username": req.username, "reason": "locked"})
         raise HTTPException(status_code=429, detail=LOGIN_LOCKED_DETAIL)
     investigator = await auth_svc.authenticate_password(req.username, req.password)
     if not investigator:
-        locked = await register_login_failure(req.username)
+        # The configured viewer demo account is exempt from the per-username
+        # lockout so strangers cannot lock visitors out of the demo; the
+        # per-IP auth rate limit still bounds attempts.
+        locked = False if demo_exempt else await register_login_failure(req.username)
         await _audit_safe("auth_failure", severity="warning", details={"username": req.username})
         if locked:
             raise HTTPException(status_code=429, detail=LOGIN_LOCKED_DETAIL)

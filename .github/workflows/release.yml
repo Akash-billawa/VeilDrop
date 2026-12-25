@@ -6,8 +6,7 @@ on:
       - "v*"
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 env:
   VEILDROP_SESSION_SECRET: ci-only-session-secret-not-for-production
@@ -137,6 +136,9 @@ jobs:
     name: Build and push image (GHCR)
     runs-on: ubuntu-24.04
     needs: [version, tests]
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v4
 
@@ -164,6 +166,8 @@ jobs:
     name: GitHub Release from CHANGELOG
     runs-on: ubuntu-24.04
     needs: image
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 

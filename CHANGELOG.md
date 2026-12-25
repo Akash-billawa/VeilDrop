@@ -39,9 +39,11 @@ container image.
   immutable caching, and compresses responses.
 - **A viewer demo box on the investigator login page**, shown only when the
   server has both `VEILDROP_DEMO_VIEWER_USERNAME` and
-  `VEILDROP_DEMO_VIEWER_PASSWORD` set. Those values are published by
-  `GET /api/v1/config` by design, so the account behind them must be
-  read-only.
+  `VEILDROP_DEMO_VIEWER_PASSWORD` set and the username names an active
+  `is_demo` account. `GET /api/v1/config` publishes them only in that case,
+  so the account behind them must be read-only, and it is exempt from the
+  per-username sign-in lockout so strangers cannot lock visitors out of the
+  demo (the per-IP sign-in limit still applies).
 - **Release workflow (`.github/workflows/release.yml`).** Pushing a `v*` tag
   checks that the tag matches the app version, runs the backend and frontend
   tests, pushes `ghcr.io/akash-billawa/veildrop:<version>` and `:latest` with

@@ -101,9 +101,11 @@ class Settings:
         default_factory=lambda: os.getenv("VEILDROP_QUICK_EXIT_URL", "https://www.wikipedia.org/").strip()
     )
     # "Viewer demo" box on the investigator login page. Shown only when BOTH
-    # are set; GET /api/v1/config then publishes them so visitors can sign in
-    # to the shared view-only demo account. Use a read-only demo account:
-    # these values are public by design. Never log them.
+    # are set and the username names an active is_demo account; GET
+    # /api/v1/config then publishes them so visitors can sign in to the shared
+    # view-only demo account. That account is also exempt from the per-username
+    # sign-in lockout (the per-IP auth limit still applies). Use a read-only
+    # demo account: these values are public by design. Never log them.
     demo_viewer_username: str = field(default_factory=lambda: os.getenv("VEILDROP_DEMO_VIEWER_USERNAME", "").strip())
     demo_viewer_password: str = field(default_factory=lambda: os.getenv("VEILDROP_DEMO_VIEWER_PASSWORD", "").strip())
 
