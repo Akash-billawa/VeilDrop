@@ -17,7 +17,7 @@ class TestInvestigatorMissingEvidenceAndDefaults:
     def test_missing_evidence_message_and_guards(self) -> None:
         src = (_REPO_ROOT / "frontend/js-src/investigator.js").read_text(encoding="utf-8")
         assert src.count(_MISSING_MSG) >= 2
-        assert 'if (f.available === false) return;' in src
+        assert "if (f.available === false) return;" in src
         assert 'id="ev-download"${f.available === false ? " disabled" : ""}' in src
         assert "if (data._dek && f.available !== false) {" in src
         assert "may have expired" not in src
