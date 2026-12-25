@@ -122,7 +122,7 @@ else:
     logger.info("CORS disabled (VEILDROP_CORS_ORIGINS empty); same-origin only")
 app.add_middleware(RequestLogMiddleware)
 app.add_middleware(CorrelationMiddleware)
-app.add_middleware(BodySizeLimitMiddleware, upload_max_bytes=s.max_upload_size)
+app.add_middleware(BodySizeLimitMiddleware, upload_max_bytes=s.effective_max_upload_size)
 app.add_middleware(SecurityHeadersMiddleware)
 # gzip static assets and the HTML shell on the wire. Caddy also encodes zstd/gzip
 # in front of the app; Render serves directly through Cloudflare.

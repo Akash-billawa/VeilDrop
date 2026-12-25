@@ -12,7 +12,7 @@ DB_URL = os.getenv(
     "postgresql://veildrop:veildrop@localhost:5432/veildrop",
 )
 
-RLS_TABLES = ["cases", "encrypted_messages", "encrypted_evidence", "case_envelopes"]
+RLS_TABLES = ["cases", "encrypted_messages", "encrypted_evidence", "case_envelopes", "evidence_blobs"]
 
 
 def _admin_url() -> str | None:

@@ -31,6 +31,8 @@ All configuration is env-driven via `backend/.env` (see `app/config.py`):
 | `VEILDROP_METRICS_TOKEN` | — (endpoint disabled) | Bearer token for `GET /metrics`; unset ⇒ 404 |
 | `VEILDROP_DEFAULT_TTL_DAYS` / `VEILDROP_MAX_TTL_DAYS` | `30` / `90` | Case retention |
 | `VEILDROP_UPLOAD_DIR` | `data/uploads` | Encrypted evidence blobs (server-side ciphertext) |
+| `VEILDROP_EVIDENCE_STORAGE` | `disk` | `db` stores each evidence blob (ciphertext only) in the `evidence_blobs` table so evidence survives hosts with ephemeral disks, e.g. the Render demo; `disk` writes `VEILDROP_UPLOAD_DIR` files. Same row-level security and expiry rules in both modes |
+| `VEILDROP_EVIDENCE_DB_MAX_FILE_BYTES` / `VEILDROP_EVIDENCE_DB_TOTAL_CAP_BYTES` | `5242880` / `104857600` | `db` mode only: anyone can reach a public deployment, so a single blob is capped at 5 MiB and all stored ciphertext at 100 MiB. Uploads over either are refused |
 | `VEILDROP_CORS_ORIGINS` | — (empty ⇒ CORS off) | Exact origins, comma-separated. `*` makes the app refuse to start |
 
 Production minimums: strong `VEILDROP_SESSION_SECRET`, `VEILDROP_CORS_ORIGINS`
@@ -390,7 +392,9 @@ carries SRI hashes on every asset (enforced by `backend/tests/test_sri.py`).
   Render secret files are readable only by group `1000` in Docker services.
   The image adds the `veildrop` user to that group (`usermod -a -G 1000`).
   Without this, each restart generates a new org root, and browsers skip
-  every investigator recipient key the server signs.
+  every investigator recipient key the server signs. Encrypted evidence: set
+  `VEILDROP_EVIDENCE_STORAGE=db` so evidence blobs live in the database and
+  survive restarts (the demo blueprint does this).
 - **Offline receipt root (optional):** sign the current receipt key pair on
   an offline machine with `python scripts/sign-receipt-key.py ROOT.pem
   verify.pem verify_mldsa.pem receipt_rootsig.sig`, copy only the `.sig`
@@ -611,6 +615,11 @@ the same command on the target host before you size anything.
 `services/metrics.py` are per process, so several workers would each answer
 `/metrics` with its own numbers and the graphs would be wrong. Scale out only
 after moving the counters to `prometheus_client` multiprocess mode.
+
+**Evidence in db mode.** `VEILDROP_EVIDENCE_STORAGE=db` caps one blob at
+`VEILDROP_EVIDENCE_DB_MAX_FILE_BYTES` (5 MiB default) and all stored ciphertext at
+`VEILDROP_EVIDENCE_DB_TOTAL_CAP_BYTES` (100 MiB default). A full store refuses new uploads
+with HTTP 409 while old evidence stays readable.
 
 ## 6. Incident response summary
 

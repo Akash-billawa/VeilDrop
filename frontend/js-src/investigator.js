@@ -643,7 +643,9 @@ window.VeilInvestigator = (() => {
     const expiringSoon = active.filter((c) => c.expires_at && new Date(c.expires_at).getTime() - now <= 7 * 864e5);
     const resolved = cases.filter((c) => c.status === "closed" || c.status === "expired");
 
-    const recent = cases.slice().sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 4);
+    // Truly expired cases belong under Closed / expired only - keep them out
+    // of the recency list even before the sweeper flips their status.
+    const recent = cases.filter((c) => c.status !== "expired").slice().sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 4);
     // Cases with no retention date have no expiry to be "soonest" — exclude them
     // rather than letting `|| 0` sort them to the top of the list.
     const expiring = active.filter((c) => c.expires_at)
@@ -743,7 +745,7 @@ window.VeilInvestigator = (() => {
       return;
     }
 
-    let tab = "all";
+    let tab = "active";
     let category = "all";
     let sortKey = "created";
     let sortDir = "desc";
@@ -846,7 +848,7 @@ window.VeilInvestigator = (() => {
           ${STATUS_TABS.map((t) => `<button class="tab" role="tab" id="cases-tab-${t.key}" aria-selected="${t.key === tab}" aria-controls="cases-panel" tabindex="${t.key === tab ? 0 : -1}" data-tab="${t.key}">${t.label}<span class="tab-count">${counts[t.key]}</span></button>`).join("")}
         </div>
 
-        <div class="card" id="cases-panel" role="tabpanel" aria-labelledby="cases-tab-all" tabindex="0">
+        <div class="card" id="cases-panel" role="tabpanel" aria-labelledby="cases-tab-active" tabindex="0">
           <div class="card-toolbar">
             <span class="field-hint">${isAdmin ? "All cases in the vault. Unassigned cases show an Assign button." : "Filter and sort the cases assigned to you."}</span>
             <select class="mini-select" id="case-category" aria-label="Filter by category">
@@ -1653,7 +1655,7 @@ window.VeilInvestigator = (() => {
                   <span class="file-info"><span>${fmtSize(f.original_size)} original</span><span>${fmtSize(f.encrypted_size)} sealed</span></span>
                 </span>
               </span>
-              <span class="file-info"><span>Uploaded ${U.timeAgo(f.created_at)} · sealed</span></span>
+              <span class="file-info"><span>${f.available === false ? "This file is no longer stored on this server" : `Uploaded ${U.timeAgo(f.created_at)} · sealed`}</span></span>
             </button>`).join("") : emptyState(U.icon("file"), "No evidence", "Encrypted files for this case appear here.")}
         </div>
       </div>`;
@@ -1674,17 +1676,20 @@ window.VeilInvestigator = (() => {
             <div class="kv-row"><span class="kv-label">Uploaded</span><span class="kv-value">${U.formatDateTime(f.created_at)}</span></div>
             <div class="kv-row"><span class="kv-label">Vault object</span><span class="kv-value mono">${esc(f.object_key || "—")}</span></div>
           </div>
-          ${data._dek ? "" : `<p class="field-hint mt-4">${U.icon("lock")} Unlock the case on the Conversation tab to decrypt files.</p>`}
+          ${f.available === false
+            ? `<p class="field-hint mt-4">${U.icon("alert")} This file is no longer stored on this server</p>`
+            : data._dek ? "" : `<p class="field-hint mt-4">${U.icon("lock")} Unlock the case on the Conversation tab to decrypt files.</p>`}
         </div>
         <div class="dialog-footer">
           <button class="btn btn-ghost" data-dlg-close>Close</button>
-          <button class="btn btn-secondary" id="ev-download">${U.icon("download")} Download sealed copy</button>
+          <button class="btn btn-secondary" id="ev-download"${f.available === false ? " disabled" : ""}>${U.icon("download")} Download sealed copy</button>
           <button class="btn btn-primary" id="ev-decrypt" disabled>${U.icon("lock")} Decrypt &amp; view</button>
         </div>`);
       overlay.querySelectorAll("[data-dlg-close]").forEach((b) => b.addEventListener("click", () => close()));
       const downloadBtn = overlay.querySelector("#ev-download");
       const downloadLabel = downloadBtn.innerHTML;
       downloadBtn.addEventListener("click", async () => {
+        if (f.available === false) return;
         downloadBtn.disabled = true;
         downloadBtn.textContent = "Downloading…";
         try {
@@ -1710,7 +1715,7 @@ window.VeilInvestigator = (() => {
         }
       });
       const decryptBtn = overlay.querySelector("#ev-decrypt");
-      if (data._dek) {
+      if (data._dek && f.available !== false) {
         decryptBtn.disabled = false;
         const decryptLabel = decryptBtn.innerHTML;
         decryptBtn.addEventListener("click", async () => {

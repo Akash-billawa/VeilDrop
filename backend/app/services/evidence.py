@@ -49,9 +49,10 @@ async def store(
         raise ValueError("crypto_metadata must be a JSON object")
     if not json_is_storable(crypto_metadata):
         raise ValueError("crypto_metadata contains invalid text")
-    if len(encrypted_data) > settings.max_upload_size:
-        raise ValueError(f"Evidence exceeds maximum size of {settings.max_upload_size} bytes")
-    if original_size < 0 or original_size > settings.max_upload_size:
+    upload_limit = settings.effective_max_upload_size
+    if len(encrypted_data) > upload_limit:
+        raise ValueError(f"Evidence exceeds maximum size of {upload_limit} bytes")
+    if original_size < 0 or original_size > upload_limit:
         raise ValueError("original_size is out of range")
 
     content_hash = hashlib.sha256(encrypted_data).hexdigest()
@@ -69,6 +70,13 @@ async def store(
             # Serialize the per-case file count so parallel uploads cannot exceed
             # max_files_per_case.
             await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", case_id)
+            if settings.evidence_storage == "db":
+                # The total cap is global, so serialize it too. Fixed lock
+                # order (per-case first, then the global key) prevents deadlock.
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtext('veildrop-evidence-total'))")
+                total = await conn.fetchval("SELECT COALESCE(SUM(encrypted_size), 0) FROM encrypted_evidence")
+                if total + len(encrypted_data) > settings.evidence_db_total_cap_bytes:
+                    raise ValueError("Evidence storage is full: total cap reached")
             count = await conn.fetchval(
                 "SELECT COUNT(*) FROM encrypted_evidence WHERE case_id = $1",
                 case_id,
@@ -94,10 +102,17 @@ async def store(
                 ),
                 "insert evidence",
             )
-            os.makedirs(case_dir, exist_ok=True)
-            created_file = not file_existed
-            async with aiofiles.open(filepath, "wb") as f:
-                await f.write(encrypted_data)
+            if settings.evidence_storage == "db":
+                await conn.execute(
+                    "INSERT INTO evidence_blobs (evidence_id, data) VALUES ($1, $2)",
+                    row["evidence_id"],
+                    encrypted_data,
+                )
+            else:
+                os.makedirs(case_dir, exist_ok=True)
+                created_file = not file_existed
+                async with aiofiles.open(filepath, "wb") as f:
+                    await f.write(encrypted_data)
     except BaseException:
         if created_file:
             with contextlib.suppress(OSError):
@@ -117,21 +132,42 @@ async def list_for_case(case_id: str) -> list[dict]:
     async with pool.acquire() as conn:
         rows = await conn.fetch(
             """
-            SELECT evidence_id, object_key, crypto_metadata, original_size, encrypted_size, content_type, created_at
-            FROM encrypted_evidence
-            WHERE case_id = $1
-            ORDER BY created_at ASC
+            SELECT e.evidence_id, e.object_key, e.crypto_metadata, e.original_size,
+                   e.encrypted_size, e.content_type, e.created_at,
+                   EXISTS (SELECT 1 FROM evidence_blobs b WHERE b.evidence_id = e.evidence_id) AS blob_present
+            FROM encrypted_evidence e
+            WHERE e.case_id = $1
+            ORDER BY e.created_at ASC
             """,
             case_id,
         )
-        return [dict(r) for r in rows]
-
-
-async def read_file(object_key: str, case_id: str) -> bytes | None:
-    from ..config import get_settings
-
     settings = get_settings()
-    filepath = os.path.join(settings.upload_dir, case_id, object_key)
+    out: list[dict] = []
+    for r in rows:
+        item = dict(r)
+        filepath = os.path.join(settings.upload_dir, case_id, item["object_key"])
+        item["available"] = bool(item.pop("blob_present")) or os.path.exists(filepath)
+        out.append(item)
+    return out
+
+
+async def read_file(evidence_row: dict, case_id: str) -> bytes | None:
+    """Return the stored ciphertext for an evidence row, or None if it is gone.
+
+    The db blob is read first; a disk-mode row (or a deployment that switched
+    disk -> db) falls back to the file path, so both storage generations stay
+    readable. The caller passes the row from list_for_case().
+    """
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        data = await conn.fetchval(
+            "SELECT data FROM evidence_blobs WHERE evidence_id = $1",
+            evidence_row["evidence_id"],
+        )
+    if data is not None:
+        return bytes(data)
+    settings = get_settings()
+    filepath = os.path.join(settings.upload_dir, case_id, evidence_row["object_key"])
     if not os.path.exists(filepath):
         return None
     async with aiofiles.open(filepath, "rb") as f:

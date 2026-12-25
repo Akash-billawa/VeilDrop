@@ -269,6 +269,7 @@ async def get_case(case_id: str, request: Request):
                 "original_size": e["original_size"],
                 "encrypted_size": e["encrypted_size"],
                 "content_type": e["content_type"],
+                "available": e["available"],
                 "created_at": e["created_at"].isoformat(),
             }
             for e in evidence
@@ -367,7 +368,7 @@ async def upload_evidence(
     if case["status"] in ("closed", "expired"):
         raise HTTPException(status_code=410, detail=f"Case is {case['status']}")
 
-    form = await request.form(max_part_size=get_settings().max_upload_size)
+    form = await request.form(max_part_size=get_settings().effective_max_upload_size)
     encrypted_data = form.get("encrypted_data")
     crypto_metadata = form.get("crypto_metadata")
     original_size = form.get("original_size")
@@ -390,9 +391,9 @@ async def upload_evidence(
 
     if not isinstance(meta, dict) or not json_is_storable(meta):
         raise HTTPException(status_code=400, detail="Invalid data format")
-    if len(enc) > get_settings().max_upload_size:
+    if len(enc) > get_settings().effective_max_upload_size:
         raise HTTPException(status_code=413, detail="Evidence exceeds maximum size")
-    if size < 0 or size > get_settings().max_upload_size:
+    if size < 0 or size > get_settings().effective_max_upload_size:
         raise HTTPException(status_code=400, detail="Invalid original size")
 
     try:
@@ -420,9 +421,9 @@ async def download_evidence(case_id: str, evidence_id: str, request: Request):
     if not target:
         raise HTTPException(status_code=404, detail="Evidence not found")
 
-    data = await ev_svc.read_file(target["object_key"], case_id)
+    data = await ev_svc.read_file(target, case_id)
     if data is None:
-        raise HTTPException(status_code=404, detail="File not found on storage")
+        raise HTTPException(status_code=410, detail="This file is no longer stored on this server")
 
     return {
         "evidence_id": str(target["evidence_id"]),

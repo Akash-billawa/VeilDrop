@@ -1838,13 +1838,17 @@ window.VeilReporter = (() => {
                     <div class="file-meta">
                       <div class="file-name" id="ev-name-${idx}">${contentTypeLabel(e.content_type)} · ${String(e.evidence_id || "").slice(0, 8)}</div>
                       <div class="file-info">
-                        <span>${fmtSize(e.original_size)} original</span>
+                        ${e.available === false
+                          ? html`<span>This file is no longer stored on this server</span>`
+                          : html`<span>${fmtSize(e.original_size)} original</span>
                         <span>${fmtSize(e.encrypted_size)} sealed</span>
-                        <span>${U.formatDate(e.created_at)}</span>
+                        <span>${U.formatDate(e.created_at)}</span>`}
                       </div>
                     </div>
                     <div class="file-actions">
-                      <button class="btn btn-ghost btn-sm" type="button" data-download="${e.evidence_id}" aria-describedby="ev-name-${idx}" ${canDecrypt ? "" : raw("disabled title='Unlock the case with your case code to download'")}>
+                      <button class="btn btn-ghost btn-sm" type="button" data-download="${e.evidence_id}" aria-describedby="ev-name-${idx}" ${e.available === false
+                        ? raw("disabled title='This file is no longer stored on this server'")
+                        : canDecrypt ? "" : raw("disabled title='Unlock the case with your case code to download'")}>
                         ${icon("download")} Download
                       </button>
                     </div>
