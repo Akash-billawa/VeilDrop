@@ -52,7 +52,6 @@ REQUIRED_HEADERS = (
     "referrer-policy",
     "cache-control",
 )
-MAX_HEADER_LINES = 40
 TIMEOUT_SECONDS = 15
 
 
@@ -84,7 +83,7 @@ def check_public_health(base_url: str) -> bool:
         payload = json.loads(body)
     except json.JSONDecodeError:
         payload = None
-    ok &= _result(payload == {"status": "ok"}, "body is the minimal {\"status\": \"ok\"}", body[:120])
+    ok &= _result(payload == {"status": "ok"}, 'body is the minimal {"status": "ok"}', body[:120])
 
     for name in REQUIRED_HEADERS:
         value = headers.get(name)
@@ -154,9 +153,13 @@ def check_handshake_group(host: str) -> bool | None:
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return _result(False, "openssl s_client ran", type(exc).__name__)
+    # openssl prints the negotiated group near the end of its session dump, so
+    # scan the whole output. Only the matched line is printed.
     output = f"{proc.stdout}\n{proc.stderr}"
-    lines = [line.strip() for line in output.splitlines() if line.strip()][:MAX_HEADER_LINES]
-    negotiated = next((line for line in lines if "Negotiated TLS1.3 group" in line), "")
+    negotiated = next(
+        (line.strip() for line in output.splitlines() if "Negotiated TLS1.3 group" in line),
+        "",
+    )
     if PQ_GROUP in negotiated:
         return _result(True, f"handshake uses {PQ_GROUP}", negotiated)
     return _result(
@@ -207,9 +210,7 @@ async def check_database_link() -> bool:
         return _result(False, "database connection succeeds", f"{type(exc).__name__}: {exc}")
 
     try:
-        row = await conn.fetchrow(
-            "SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()"
-        )
+        row = await conn.fetchrow("SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()")
     finally:
         await conn.close()
 
