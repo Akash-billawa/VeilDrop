@@ -17,7 +17,7 @@ window.VeilInvestigator = (() => {
   /* The session token lives only in an HttpOnly cookie, never in JS or
      sessionStorage. Storage holds display metadata after sign-in only. */
   function storeSession(s) {
-    const meta = { expires_at: s.expires_at, investigator_id: s.investigator_id, role: s.role, username: s.username };
+    const meta = { expires_at: s.expires_at, investigator_id: s.investigator_id, role: s.role, username: s.username, is_demo: !!s.is_demo };
     try { sessionStorage.setItem(SKEY, JSON.stringify(meta)); } catch (_) {}
   }
   function loadSession() { try { return JSON.parse(sessionStorage.getItem(SKEY) || "null"); } catch (_) { return null; } }
@@ -103,6 +103,7 @@ window.VeilInvestigator = (() => {
       investigator_id: res.investigator_id,
       role: res.role,
       username: res.username,
+      is_demo: !!res.is_demo,
     };
     storeSession(session);
     window.location.hash = "#/investigator/overview";
@@ -130,6 +131,7 @@ window.VeilInvestigator = (() => {
   async function enrollPasskey(btn) {
     const statusEl = document.querySelector("#passkey-status");
     const say = (msg) => { if (statusEl) statusEl.textContent = msg; };
+    if (session && session.is_demo) { say("Locked on the shared demo account."); return; }
     if (!passkeySupported()) { say("This browser does not support passkeys."); return; }
     U.setLoading(btn, true);
     try {
@@ -143,6 +145,7 @@ window.VeilInvestigator = (() => {
       });
       say("Passkey added. You can sign in with it next time. Your password still works as recovery.");
       U.toast("Passkey added.", "success");
+      if (typeof refreshSettingsPasskeys === "function") await refreshSettingsPasskeys();
     } catch (err) {
       say("Passkey setup failed. You can try again.");
       U.toast(U.errText(err, "Passkey setup failed."), "error");
@@ -151,9 +154,25 @@ window.VeilInvestigator = (() => {
     }
   }
 
-  async function registerRecipientKeys(btn) {
+  function confirmReplaceRecipientKeys(btn, onDone) {
+    const { overlay, close } = U.openDialog(`
+      <div class="dialog-header"><h2>Replace your PQ keys?</h2><button class="btn-icon" data-dlg-close aria-label="Close">${U.icon("x")}</button></div>
+      <div class="dialog-body stack-sm">
+        <p>Your current recipient key is retired. Cases already sealed to it can only be opened with the recovery seed you saved when you registered it.</p>
+        <p>A new key pair is generated on this device and signed by the org root.</p>
+      </div>
+      <div class="dialog-footer">
+        <button class="btn btn-ghost" data-dlg-close>Cancel</button>
+        <button class="btn btn-danger" id="rk-replace-confirm">${U.icon("alert")} Replace PQ keys</button>
+      </div>`);
+    overlay.querySelectorAll("[data-dlg-close]").forEach((b) => b.addEventListener("click", () => close()));
+    overlay.querySelector("#rk-replace-confirm").addEventListener("click", () => { close(); registerRecipientKeys(btn, true, onDone); });
+  }
+
+  async function registerRecipientKeys(btn, replace, onDone) {
     const statusEl = document.querySelector("#recipient-key-status");
     const say = (msg) => { if (statusEl) statusEl.textContent = msg; };
+    if (session && session.is_demo) { say("Locked on the shared demo account."); return; }
     const PQ = window.VeilPQ;
     const C2 = window.VeilCrypto;
     if (!PQ || !C2) { say("Post-quantum module unavailable."); return; }
@@ -173,19 +192,27 @@ window.VeilInvestigator = (() => {
           mldsa_public_key: C2.bytesToHex(mat.dsaPublicKey),
           x25519_public_key: C2.bytesToHex(mat.xPublicKey),
           wrapped_private_key: wrappedHex,
+          replace_existing: !!replace,
         }),
       });
       say("Registered. The org root signed your public keys (" + (res.algorithm || "") + ").");
-      const badge = document.querySelector("#recipient-key-badge");
-      if (badge) { badge.textContent = "Registered"; badge.className = "badge badge-success"; }
-      U.toast("Recipient PQ keys registered.", "success");
+      U.toast(replace ? "Recipient PQ keys replaced." : "Recipient PQ keys registered.", "success");
+      if (typeof onDone === "function") onDone();
     } catch (err) {
+      if (err.status === 401) { signOut(); return; }
+      if (err.status === 409) {
+        say(U.errText(err, "A recipient key is already registered."));
+        U.toast(U.errText(err, "A recipient key is already registered."), "warning");
+        if (typeof onDone === "function") onDone();
+        return;
+      }
       say("Registration failed. " + U.errText(err, "Try again."));
       U.toast(U.errText(err, "Recipient key registration failed."), "error");
     } finally { U.setLoading(btn, false); }
   }
   function concatBytes(a, b) { const o = new Uint8Array(a.length + b.length); o.set(a, 0); o.set(b, a.length); return o; }
   let sessionPasswordHint = "";
+  let refreshSettingsPasskeys = null;
 
   function fmtSize(n) {
     if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
@@ -231,11 +258,28 @@ window.VeilInvestigator = (() => {
     return !!session && PRIVILEGED_ROLES.includes(session.role);
   }
 
-  /* Only /api/v1/investigator/cases reports per-recipient envelope state; the
-     admin listing omits it, so don't claim "None issued" when we simply can't tell. */
+  /* Case listings report envelope state explicitly; fall back cleanly if a
+     listing omits it. */
   function envelopeCell(c) {
-    if (!c.envelope_known) return '<span title="Not reported by the admin case listing">—</span>';
-    return c.envelope ? "Sealed" : "None issued";
+    if (!c.envelope_known) return '<span title="Not reported by the case listing">-</span>';
+    if (c.envelope) return "Sealed";
+    return c.envelope_any ? "Not sealed to you" : "None issued";
+  }
+
+  function argon2Label(a) {
+    const kib = Number(a && a.memory_cost) || 0;
+    const mem = kib >= 1024 ? Math.round(kib / 1024) + " MiB" : kib + " KiB";
+    return "argon2id \u00b7 t=" + (a ? a.time_cost : "?") + " m=" + mem + " p=" + (a ? a.parallelism : "?");
+  }
+
+  const SUITE_BY_VERSION = {
+    1: "hpke-dhkem-x25519-hkdf-sha256-aes256gcm",
+    2: "hpke-hybrid-mlkem768-x25519-hkdf-sha256-aes256gcm",
+  };
+
+  function passkeyLabel(pk) {
+    const transports = (pk && pk.transports ? pk.transports : []).filter(Boolean).join(", ");
+    return "Device passkey" + (transports ? " (" + transports + ")" : "");
   }
 
   function esc(s) { return U.esc(s); }
@@ -420,7 +464,7 @@ window.VeilInvestigator = (() => {
             <span class="avatar">${esc(initials)}</span>
             <div>
               <div class="t-sm t-semibold">${esc(session.username || "Investigator")}</div>
-              <div class="t-xs muted">${esc((session.role || "investigator").replace(/_/g, " "))}</div>
+              <div class="t-xs muted">${esc((session.role || "investigator").replace(/_/g, " ") + (session.is_demo ? " \u00b7 demo, read-only" : ""))}</div>
             </div>
             <button class="btn-icon" data-logout aria-label="Sign out" title="Sign out">${U.icon("logout")}</button>
           </div>
@@ -432,7 +476,7 @@ window.VeilInvestigator = (() => {
             <button class="btn-icon search-toggle" type="button" data-search-toggle aria-label="Search cases" aria-controls="investigator-search-panel" aria-expanded="false">${U.icon("search")}</button>
             <div class="search-input topbar-search" id="investigator-search-panel">
               ${U.icon("search")}
-              <input class="input" type="text" placeholder="Filter cases by ID, title, or category…" aria-label="Filter cases" aria-controls="page-host" data-search />
+              <input class="input" type="search" name="case-search" placeholder="Filter cases by ID, title, or category." aria-label="Filter cases" aria-controls="page-host" data-search autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" />
             </div>
             <span class="search-count" data-search-count id="investigator-search-count" role="status" aria-live="polite"></span>
             <div class="flex-1"></div>
@@ -660,8 +704,7 @@ window.VeilInvestigator = (() => {
       if (isAdmin) {
         try {
           const res = await apiFetch("/api/v1/admin/cases");
-          // The admin listing does not carry per-recipient envelope state.
-          all = (res.cases || []).filter((c) => c.case_id).map((c) => ({ ...c, envelope_known: false }));
+          all = (res.cases || []).filter((c) => c.case_id).map((c) => ({ ...c, envelope_known: c.envelope_known === true }));
         } catch (err) {
           if (err.status !== 403) throw err;
           isAdmin = false;
@@ -984,10 +1027,27 @@ window.VeilInvestigator = (() => {
       data = await apiFetch("/api/v1/investigator/cases/" + encodeURIComponent(caseId));
     } catch (err) {
       if (err.status === 401) { signOut(); return; }
-      host.innerHTML = `
+      if (err.status === 410) {
+        const detail = String(err.detail || "").toLowerCase();
+        const why = detail.indexOf("closed") >= 0
+          ? "This case was closed."
+          : "This case has expired.";
+        host.innerHTML = html`
+          <div class="page">
+            <div class="card card-pad">
+              ${raw(emptyState(U.icon("clock"), "Case is no longer available", esc(why + " Closed and expired cases can no longer be opened. Ask for a new assignment or pick another case.")))}
+              <div class="row row-tight mt-4">
+                <a class="btn btn-secondary" href="#/investigator/cases" data-go="/investigator/cases">Back to cases</a>
+              </div>
+            </div>
+          </div>`;
+        return;
+      }
+      const title = err.status === 404 ? "Case not found" : "Couldn't load the case";
+      host.innerHTML = html`
         <div class="page">
           <div class="card card-pad">
-            ${emptyState(U.icon(err.status === 404 ? "alert" : "alert"), err.status === 404 ? "Case not found" : "Couldn't load the case", esc(U.errText(err, "The vault is unreachable. Try again.")))}
+            ${raw(emptyState(U.icon("alert"), title, esc(U.errText(err, "The vault is unreachable. Try again."))))}
           </div>
         </div>`;
       return;
@@ -1744,9 +1804,7 @@ window.VeilInvestigator = (() => {
       return;
     }
 
-    const cryptoName = p.crypto_active_version === 1
-      ? "hpke-dhkem-x25519-hkdf-sha256-aes256gcm"
-      : "v" + p.crypto_active_version + " (see vault registry)";
+    const cryptoName = p.crypto_active_suite || SUITE_BY_VERSION[p.crypto_active_version] || ("crypto suite v" + p.crypto_active_version);
 
     host.innerHTML = `
       <div class="page">
@@ -1783,7 +1841,7 @@ window.VeilInvestigator = (() => {
               <div class="kv">
                 <div class="kv-row"><span class="kv-label">Expiration</span><span class="kv-value">${p.session_expire_minutes} minutes</span></div>
                 <div class="kv-row"><span class="kv-label">Idle timeout</span><span class="kv-value">${p.session_idle_minutes} minutes</span></div>
-                <div class="kv-row"><span class="kv-label">Password hash</span><span class="kv-value mono">argon2id · t=${p.argon2.time_cost} m=${Math.round(p.argon2.memory_cost / 1024)}KiB p=${p.argon2.parallelism}</span></div>
+                <div class="kv-row"><span class="kv-label">Password hash</span><span class="kv-value mono">${esc(argon2Label(p.argon2))}</span></div>
               </div>
             </div>
           </div>
@@ -2011,11 +2069,26 @@ window.VeilInvestigator = (() => {
   }
 
   /* ---------- Settings ---------- */
-  function paintSettings(host) {
+  async function paintSettings(host) {
     const passkeyOk = passkeySupported();
+    const isDemo = !!session.is_demo;
+    let passkeys = [];
+    let passkeysLoaded = false;
+    let rkActive = false;
+
+    const demoNote = isDemo ? `
+      <div class="alert alert-info" id="demo-lock-note" role="status">
+        <span class="icon">${U.icon("lock")}</span>
+        <div class="alert-body">
+          <span class="alert-title">Demo account: settings are locked</span>
+          <span>This shared demo account is read-only. Passkeys, keys and account settings cannot be changed here.</span>
+        </div>
+      </div>` : "";
+
     host.innerHTML = `
       <div class="page">
         <div class="page-head"><div><h1>Settings</h1><p class="page-sub">Your session and profile.</p></div></div>
+        ${demoNote}
         <div class="grid g2">
           <div class="card">
             <div class="card-header"><h2>Profile</h2></div>
@@ -2033,8 +2106,10 @@ window.VeilInvestigator = (() => {
                 <div><strong>Passkey</strong><div class="field-hint">${U.icon("shield")} Sign in with your device</div></div>
                 <span class="badge ${passkeyOk ? "badge-success" : "badge-outline"}" id="passkey-support-badge">${passkeyOk ? "Available" : "Unavailable"}</span>
               </div>
-              <p class="field-hint">${passkeyOk ? "Add a passkey on this device. Your password stays as recovery." : "This browser does not support passkeys. Use your password to sign in."}</p>
-              <div><button class="btn btn-primary" type="button" id="passkey-enroll" ${passkeyOk ? "" : "disabled"}>Add passkey</button></div>
+              <p class="field-hint" id="passkey-hint">${passkeyOk ? "Add a passkey on this device. Your password stays as recovery." : "This browser does not support passkeys. Use your password to sign in."}</p>
+              <div class="passkey-list" id="passkey-list"></div>
+              <div><button class="btn btn-primary" type="button" id="passkey-enroll" ${passkeyOk && !isDemo ? "" : "disabled"}>Add passkey</button></div>
+              ${isDemo ? '<p class="field-hint" id="passkey-lock-reason">Locked on the shared demo account.</p>' : ""}
               <p class="field-hint" id="passkey-status" role="status" aria-live="polite"></p>
             </div>
           </div>
@@ -2043,36 +2118,124 @@ window.VeilInvestigator = (() => {
             <div class="card-body stack-sm">
               <div class="row-between">
                 <div><strong>Post-quantum identity</strong><div class="field-hint">${U.icon("shield")} ML-KEM-768 + ML-DSA-65</div></div>
-                <span class="badge badge-info" id="recipient-key-badge">Checking…</span>
+                <span class="badge badge-outline" id="recipient-key-badge">Checking.</span>
               </div>
               <p class="field-hint">Generate hybrid keys on this device. Private seeds stay wrapped in your browser; the vault stores public keys signed by the org root.</p>
               <div class="field">
                 <label for="s-recipient-password">Your password (wraps private seeds)</label>
-                <input class="input" id="s-recipient-password" type="password" autocomplete="current-password" aria-describedby="s-recipient-password-hint" />
+                <input class="input" id="s-recipient-password" type="password" autocomplete="current-password" aria-describedby="s-recipient-password-hint" ${isDemo ? "disabled" : ""} />
                 <p class="field-hint" id="s-recipient-password-hint">Used only in this browser to wrap your private seeds. It is not saved.</p>
               </div>
-              <div><button class="btn btn-primary" type="button" id="recipient-key-register">Register PQ keys</button></div>
+              <div><button class="btn btn-primary" type="button" id="recipient-key-register" ${isDemo ? "disabled" : ""}>Register PQ keys</button></div>
+              ${isDemo ? '<p class="field-hint" id="recipient-key-lock-reason">Locked on the shared demo account.</p>' : ""}
               <p class="field-hint" id="recipient-key-status" role="status" aria-live="polite"></p>
             </div>
           </div>
         </div>
       </div>`;
+
+    const renderPasskeys = () => {
+      const badge = host.querySelector("#passkey-support-badge");
+      const list = host.querySelector("#passkey-list");
+      const enrollBtn = host.querySelector("#passkey-enroll");
+      if (badge) {
+        if (passkeys.length) { badge.textContent = "Registered (" + passkeys.length + ")"; badge.className = "badge badge-success"; }
+        else if (!passkeyOk) { badge.textContent = "Unsupported"; badge.className = "badge badge-outline"; }
+        else if (passkeysLoaded) { badge.textContent = "None"; badge.className = "badge badge-outline"; }
+      }
+      if (enrollBtn) enrollBtn.textContent = passkeys.length ? "Add another passkey" : "Add passkey";
+      if (!list) return;
+      if (!passkeysLoaded) { list.innerHTML = ""; return; }
+      if (!passkeys.length) {
+        list.innerHTML = '<p class="field-hint">No passkeys registered for this account yet.</p>';
+        return;
+      }
+      list.innerHTML = html`
+        ${passkeys.map((pk) => html`
+        <div class="passkey-row" data-passkey-id="${pk.id}">
+          <div class="passkey-meta">
+            <strong>${passkeyLabel(pk)}</strong>
+            <span class="field-hint">Added ${pk.created_at ? U.formatDate(pk.created_at) : "-"} \u00b7 ${pk.last_used_at ? "last used " + U.timeAgo(pk.last_used_at) : "never used"}</span>
+          </div>
+          <button class="btn btn-ghost btn-sm" type="button" data-remove-passkey="${pk.id}" aria-label="Remove this passkey"${raw(isDemo ? ' disabled title="Locked on the shared demo account."' : "")}>${raw(U.icon("trash"))} Remove</button>
+        </div>`)}`;
+      list.querySelectorAll("[data-remove-passkey]").forEach((b) => b.addEventListener("click", () => confirmRemovePasskey(b.dataset.removePasskey)));
+    };
+
+    const loadPasskeys = async () => {
+      try {
+        const res = await apiFetch("/api/v1/investigator/passkeys");
+        passkeys = (res && res.passkeys) || [];
+        passkeysLoaded = true;
+        renderPasskeys();
+      } catch (err) {
+        if (err.status === 401) { signOut(); return; }
+      }
+    };
+
+    const confirmRemovePasskey = (id) => {
+      const { overlay, close } = U.openDialog(`
+        <div class="dialog-header"><h2>Remove this passkey?</h2><button class="btn-icon" data-dlg-close aria-label="Close">${U.icon("x")}</button></div>
+        <div class="dialog-body"><p>This passkey will no longer sign in to your account. Your password still works as recovery.</p></div>
+        <div class="dialog-footer">
+          <button class="btn btn-ghost" data-dlg-close>Cancel</button>
+          <button class="btn btn-danger" id="pk-remove-confirm">${U.icon("trash")} Remove passkey</button>
+        </div>`);
+      overlay.querySelectorAll("[data-dlg-close]").forEach((b) => b.addEventListener("click", () => close()));
+      overlay.querySelector("#pk-remove-confirm").addEventListener("click", async () => {
+        close();
+        try {
+          await apiFetch("/api/v1/investigator/passkeys/" + encodeURIComponent(id), { method: "DELETE" });
+          U.toast("Passkey removed.", "success");
+          await loadPasskeys();
+        } catch (err) {
+          if (err.status === 401) { signOut(); return; }
+          U.toast(U.errText(err, "Could not remove the passkey."), "error");
+        }
+      });
+    };
+
+    const renderRecipientKey = () => {
+      const badge = host.querySelector("#recipient-key-badge");
+      const btn = host.querySelector("#recipient-key-register");
+      if (badge) {
+        if (rkActive) { badge.textContent = "Registered"; badge.className = "badge badge-success"; }
+        else { badge.textContent = "Not registered"; badge.className = "badge badge-outline"; }
+      }
+      if (btn && !isDemo) {
+        btn.textContent = rkActive ? "Replace PQ keys" : "Register PQ keys";
+        btn.className = rkActive ? "btn btn-danger" : "btn btn-primary";
+      }
+    };
+
+    const loadRecipientKey = async () => {
+      try {
+        const res = await apiFetch("/api/v1/investigator/keys/recipient");
+        rkActive = !!(res && res.key);
+        renderRecipientKey();
+      } catch (err) {
+        if (err.status === 401) { signOut(); return; }
+        const badge = host.querySelector("#recipient-key-badge");
+        if (badge) { badge.textContent = "Unavailable"; badge.className = "badge badge-outline"; }
+      }
+    };
+
+    const markRegistered = () => { rkActive = true; renderRecipientKey(); };
+    refreshSettingsPasskeys = loadPasskeys;
+
     const enrollBtn = host.querySelector("#passkey-enroll");
     if (enrollBtn) enrollBtn.addEventListener("click", () => enrollPasskey(enrollBtn));
     const rkBtn = host.querySelector("#recipient-key-register");
-    const rkBadge = host.querySelector("#recipient-key-badge");
     if (rkBtn) rkBtn.addEventListener("click", () => {
+      if (isDemo) return;
       const pw = host.querySelector("#s-recipient-password");
       sessionPasswordHint = pw ? pw.value : "";
-      registerRecipientKeys(rkBtn);
+      if (rkActive) confirmReplaceRecipientKeys(rkBtn, markRegistered);
+      else registerRecipientKeys(rkBtn, false, markRegistered);
     });
-    apiFetch("/api/v1/investigator/keys/recipient").then((res) => {
-      if (!rkBadge) return;
-      if (res && res.key) { rkBadge.textContent = "Registered"; rkBadge.className = "badge badge-success"; }
-      else { rkBadge.textContent = "Not registered"; }
-    }).catch(() => {
-      if (rkBadge) { rkBadge.textContent = "Not registered"; }
-    });
+
+    renderPasskeys();
+    await Promise.all([loadPasskeys(), loadRecipientKey()]);
   }
 
   return { renderLogin, renderShell, renderPage };

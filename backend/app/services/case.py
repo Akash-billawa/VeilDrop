@@ -237,10 +237,27 @@ async def list_all_cases(investigator_id: str | None = None) -> list[dict]:
                        CASE WHEN ca.case_id IS NULL THEN false ELSE true END AS is_assigned,
                        (SELECT count(*) FROM case_assignments ca2
                         WHERE ca2.case_id = c.case_id
-                          AND ca2.revoked_at IS NULL)::int AS assignment_count
+                          AND ca2.revoked_at IS NULL)::int AS assignment_count,
+                       env.algorithm AS env_algorithm, env.key_version AS env_key_version,
+                       EXISTS (
+                           SELECT 1 FROM case_envelopes ce
+                           WHERE ce.case_id = c.case_id
+                             AND ce.recipient_type = 'investigator'
+                             AND ce.revoked_at IS NULL
+                       ) AS env_any
                 FROM cases c
                 LEFT JOIN case_assignments ca
                   ON ca.case_id = c.case_id AND ca.investigator_id = $1::uuid AND ca.revoked_at IS NULL
+                LEFT JOIN LATERAL (
+                    SELECT ce.algorithm, ce.key_version
+                    FROM case_envelopes ce
+                    WHERE ce.case_id = c.case_id
+                      AND ce.recipient_id = $1::text
+                      AND ce.recipient_type = 'investigator'
+                      AND ce.revoked_at IS NULL
+                    ORDER BY ce.created_at DESC
+                    LIMIT 1
+                ) env ON true
                 ORDER BY c.created_at DESC
                 """,
                 investigator_id,
@@ -254,7 +271,9 @@ async def list_all_cases(investigator_id: str | None = None) -> list[dict]:
                        false AS is_assigned,
                        (SELECT count(*) FROM case_assignments ca
                         WHERE ca.case_id = c.case_id
-                          AND ca.revoked_at IS NULL)::int AS assignment_count
+                          AND ca.revoked_at IS NULL)::int AS assignment_count,
+                       NULL::text AS env_algorithm, NULL::integer AS env_key_version,
+                       false AS env_any
                 FROM cases c
                 ORDER BY c.created_at DESC
                 """

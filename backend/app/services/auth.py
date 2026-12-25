@@ -75,11 +75,16 @@ async def create_investigator(
             raise ValueError("Investigator already exists") from None
 
 
+def effective_role(role: str | None, is_demo: bool | None) -> str:
+    """A demo account is always a plain investigator, whatever its stored role."""
+    return "investigator" if is_demo else (role or "investigator")
+
+
 async def authenticate_password(username: str, password: str) -> dict | None:
     pool = await get_pool()
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
-            "SELECT investigator_id, password_hash, role, active FROM investigators WHERE username = $1",
+            "SELECT investigator_id, password_hash, role, active, is_demo FROM investigators WHERE username = $1",
             username,
         )
         if not row or not row["password_hash"]:
@@ -92,7 +97,13 @@ async def authenticate_password(username: str, password: str) -> dict | None:
             return None
         if not verify_password(password, row["password_hash"]):
             return None
-        return {"investigator_id": str(row["investigator_id"]), "username": username, "role": row["role"]}
+        is_demo = bool(row.get("is_demo"))
+        return {
+            "investigator_id": str(row["investigator_id"]),
+            "username": username,
+            "role": effective_role(row["role"], row.get("is_demo")),
+            "is_demo": is_demo,
+        }
 
 
 async def create_session(investigator_id: str) -> dict:
@@ -131,7 +142,7 @@ async def validate_session(token: str) -> dict | None:
         row = await conn.fetchrow(
             """
             SELECT s.session_id, s.investigator_id, s.expires_at, s.idle_deadline,
-                   s.revoked_at, i.role, i.active, i.username
+                   s.revoked_at, i.role, i.active, i.username, i.is_demo
             FROM investigator_sessions s
             JOIN investigators i ON s.investigator_id = i.investigator_id
             WHERE s.token_hash = $1
@@ -155,8 +166,9 @@ async def validate_session(token: str) -> dict | None:
         return {
             "session_id": str(row["session_id"]),
             "investigator_id": str(row["investigator_id"]),
-            "role": row["role"],
+            "role": effective_role(row["role"], row.get("is_demo")),
             "username": row["username"],
+            "is_demo": bool(row.get("is_demo")),
         }
 
 
@@ -206,7 +218,7 @@ async def get_investigator(investigator_id: str) -> dict | None:
     pool = await get_pool()
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
-            "SELECT investigator_id, username, display_name, role, active "
+            "SELECT investigator_id, username, display_name, role, active, is_demo "
             "FROM investigators WHERE investigator_id = $1",
             investigator_id,
         )
@@ -290,10 +302,22 @@ async def list_webauthn_credentials(investigator_id: str) -> list[dict]:
     pool = await get_pool()
     async with pool.acquire() as conn:
         rows = await conn.fetch(
-            "SELECT credential_id, transports FROM webauthn_credentials WHERE investigator_id = $1",
+            "SELECT credential_id, transports, credential_type, created_at, last_used_at "
+            "FROM webauthn_credentials WHERE investigator_id = $1 ORDER BY created_at ASC",
             investigator_id,
         )
         return [dict(r) for r in rows]
+
+
+async def delete_webauthn_credential(investigator_id: str, credential_id: bytes) -> bool:
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        result = await conn.execute(
+            "DELETE FROM webauthn_credentials WHERE investigator_id = $1 AND credential_id = $2",
+            investigator_id,
+            credential_id,
+        )
+    return result != "DELETE 0"
 
 
 async def get_webauthn_credential(credential_id: bytes) -> dict | None:
