@@ -30,7 +30,7 @@ async def public_config() -> dict:
         "hosting_providers": settings.hosting_providers,
         "quick_exit_url": settings.quick_exit_url,
         "max_files_per_case": settings.max_files_per_case,
-        "max_upload_size": settings.max_upload_size,
+        "max_upload_size": settings.effective_max_upload_size,
         "crypto_version": settings.crypto_active_version,
         "crypto_suite": get_provider().get_suite().metadata(),
         "version": __version__,

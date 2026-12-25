@@ -1,6 +1,6 @@
 [project]
 name = "veildrop"
-version = "1.1.0"
+version = "1.1.1"
 description = "Post-Quantum-Ready Zero-Knowledge Anonymous Reporting & Secure Evidence Exchange Platform"
 requires-python = ">=3.11"
 dependencies = [

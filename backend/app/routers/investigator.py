@@ -551,7 +551,7 @@ async def get_policy(session: SessionDep):
             "max_case_ttl_days": s.max_case_ttl_days,
         },
         "limits": {
-            "max_upload_size": s.max_upload_size,
+            "max_upload_size": s.effective_max_upload_size,
             "max_files_per_case": s.max_files_per_case,
         },
         "rate_limits": {
@@ -624,6 +624,7 @@ async def get_case(case_id: str, session: SessionDep):
                 "original_size": e["original_size"],
                 "encrypted_size": e["encrypted_size"],
                 "content_type": e["content_type"],
+                "available": e["available"],
                 "created_at": e["created_at"].isoformat(),
             }
             for e in evidence
@@ -654,9 +655,9 @@ async def download_evidence(
     if not target:
         raise HTTPException(status_code=404, detail="Evidence not found")
 
-    data = await ev_svc.read_file(target["object_key"], case_id)
+    data = await ev_svc.read_file(target, case_id)
     if data is None:
-        raise HTTPException(status_code=404, detail="File not found on storage")
+        raise HTTPException(status_code=410, detail="This file is no longer stored on this server")
 
     return {
         "encrypted_data": data.hex(),

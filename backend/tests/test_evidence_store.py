@@ -57,7 +57,11 @@ async def test_over_limit_upload_does_not_write_a_file(monkeypatch, tmp_path) ->
     settings = SimpleNamespace(
         upload_dir=str(tmp_path),
         max_upload_size=1024,
+        effective_max_upload_size=1024,
         max_files_per_case=1,
+        evidence_storage="disk",
+        evidence_db_max_file_bytes=1024,
+        evidence_db_total_cap_bytes=4096,
     )
     monkeypatch.setattr(ev_svc, "get_settings", lambda: settings)
     monkeypatch.setattr(ev_svc, "get_pool", lambda: _async_value(_FakePool(_FakeConnection(1))))

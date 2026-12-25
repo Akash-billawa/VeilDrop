@@ -41,6 +41,23 @@ class Settings:
     max_case_ttl_days: int = field(default_factory=lambda: int(os.getenv("VEILDROP_MAX_TTL_DAYS", "90")))
     max_upload_size: int = field(default_factory=lambda: int(os.getenv("VEILDROP_MAX_UPLOAD_SIZE", "104857600")))
     max_files_per_case: int = field(default_factory=lambda: int(os.getenv("VEILDROP_MAX_FILES_PER_CASE", "20")))
+    # Where encrypted evidence bytes live. "disk" (default) writes
+    # upload_dir/<case_id>/<sha256>.enc files; "db" stores the ciphertext blob
+    # in the evidence_blobs table so evidence survives hosts with ephemeral
+    # disks (the Render demo). Ciphertext only, never plaintext, both modes.
+    evidence_storage: str = field(
+        default_factory=lambda: os.getenv("VEILDROP_EVIDENCE_STORAGE", "disk").strip().lower()
+    )
+    # db mode only: anyone can reach a public deployment, so a single blob is
+    # capped at 5 MiB and all stored ciphertext together at the total cap.
+    # Uploads over either limit are refused. Disk mode keeps only
+    # max_upload_size / max_files_per_case.
+    evidence_db_max_file_bytes: int = field(
+        default_factory=lambda: int(os.getenv("VEILDROP_EVIDENCE_DB_MAX_FILE_BYTES", str(5 * 1024 * 1024)))
+    )
+    evidence_db_total_cap_bytes: int = field(
+        default_factory=lambda: int(os.getenv("VEILDROP_EVIDENCE_DB_TOTAL_CAP_BYTES", str(100 * 1024 * 1024)))
+    )
 
     rate_limit_case_per_min: int = field(default_factory=lambda: int(os.getenv("VEILDROP_RATE_CASE", "5")))
     rate_limit_auth_per_min: int = field(default_factory=lambda: int(os.getenv("VEILDROP_RATE_AUTH", "10")))
@@ -153,6 +170,17 @@ class Settings:
     # with credentials, and `*` + credentials lets any site drive it.
     cors_origins: list[str] = field(default_factory=lambda: _parse_origins(os.getenv("VEILDROP_CORS_ORIGINS", "")))
 
+    @property
+    def effective_max_upload_size(self) -> int:
+        """Per-file upload cap the app actually enforces and publishes.
+
+        db mode shrinks the public upload surface to the blob cap; disk mode
+        keeps max_upload_size.
+        """
+        if self.evidence_storage == "db":
+            return min(self.max_upload_size, self.evidence_db_max_file_bytes)
+        return self.max_upload_size
+
 
 def _parse_origins(raw: str) -> list[str]:
     return [o.strip() for o in raw.split(",") if o.strip()]
@@ -171,4 +199,6 @@ def get_settings() -> Settings:
             "(e.g. https://veildrop.example), or leave it empty — the SPA is "
             "served same-origin and needs no CORS allowance."
         )
+    if s.evidence_storage not in ("disk", "db"):
+        raise RuntimeError('VEILDROP_EVIDENCE_STORAGE must be "disk" or "db"')
     return s

@@ -3,8 +3,11 @@
 # Free-tier limits that matter (https://render.com/docs/free):
 # - The web service sleeps after 15 idle minutes and wakes on the next request.
 # - The free PostgreSQL database expires 30 days after creation.
-# - The filesystem is ephemeral: uploads and the receipt signing key are lost
-#   on restart or redeploy. Use this only for a public demo link.
+# - The filesystem is ephemeral: the receipt signing key is lost on restart
+#   or redeploy unless loaded from Secret Files, and disk-stored evidence
+#   would be lost too - this demo stores encrypted evidence in the database
+#   (VEILDROP_EVIDENCE_STORAGE=db) so files survive restarts. Use this only
+#   for a public demo link.
 #
 # PORT is injected by Render. The Dockerfile expands ${PORT:-8000}, so do not
 # set VEILDROP_PORT here.
@@ -51,6 +54,10 @@ services:
       # Address shown in the public contact links. Empty hides the mail links.
       - key: VEILDROP_CONTACT_EMAIL
         value: poojaryakash55@gmail.com
+      # The Render disk is ephemeral: store encrypted evidence blobs in the
+      # database so uploaded files survive restarts and redeploys.
+      - key: VEILDROP_EVIDENCE_STORAGE
+        value: db
 
 databases:
   - name: veildrop-demo-db

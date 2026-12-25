@@ -3,6 +3,38 @@
 All notable changes to VeilDrop. Versions follow semantic versioning; the
 version is served by `GET /health`.
 
+## 1.1.1 — 2026-12-25
+
+Fixes the live demo's missing-evidence report: Render's ephemeral disk wiped
+uploaded evidence files while their database rows survived, so "Decrypt & view"
+answered with a misleading "may have expired" message.
+
+### Added
+
+- **Database storage for encrypted evidence (`VEILDROP_EVIDENCE_STORAGE=db`).**
+  Disk stays the default; the demo blueprint switches to `db`, storing each
+  evidence blob (ciphertext only) in a new `evidence_blobs` table with the
+  same row-level security and expiry rules, so files survive restarts and
+  redeploys. Because a public demo accepts uploads from anyone, db mode caps
+  a single file at 5 MiB (`VEILDROP_EVIDENCE_DB_MAX_FILE_BYTES`) and all
+  stored ciphertext at 100 MiB (`VEILDROP_EVIDENCE_DB_TOTAL_CAP_BYTES`);
+  `/api/v1/config` and `/api/v1/investigator/policy` publish the effective
+  per-file limit.
+
+### Fixed
+
+- **A missing evidence file is no longer reported as "may have expired".**
+  Evidence lists mark rows whose stored bytes are gone as unavailable,
+  downloads answer 410 with "This file is no longer stored on this server",
+  and the screens show exactly that message with Download and Decrypt & view
+  disabled.
+- **Truly expired cases only appear under "Closed / expired".** Case lists
+  report the effective status immediately (a case past its retention date
+  reads as expired without waiting for the sweeper), Overview's "Recently
+  created" excludes expired cases, and the Cases page opens on the "Active"
+  tab, so past-retention cases no longer surface on Overview or Needs
+  attention.
+
 ## 1.1.0 — 2026-12-25
 
 Everything merged since 1.0.0: hybrid post-quantum crypto behind pinned trust

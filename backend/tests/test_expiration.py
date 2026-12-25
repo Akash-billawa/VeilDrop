@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import os
+import secrets
 
 import asyncpg
 import pytest
 import pytest_asyncio
+from app.services import auth as auth_svc
 from app.services import case as case_svc
 from app.services import envelope as env_svc
 
@@ -114,6 +116,85 @@ class TestCaseExpiration:
             assert detail is not None and detail["status"] == "expired"
         finally:
             await self._cleanup(pool, case_id)
+
+    async def test_past_due_case_lists_as_expired_without_sweeper(self, pool):
+        inv = await auth_svc.create_investigator(
+            username="exp_test_" + secrets.token_hex(4),
+            password=secrets.token_urlsafe(18),
+            role="security_admin",
+        )
+        inv_id = inv["investigator_id"]
+        case = await _make_case()
+        case_id = case["case_id"]
+        try:
+            await case_svc.assign_case(case_id, inv_id, "read")
+            await _force_past_due(pool, case_id)
+
+            assigned = await case_svc.get_assigned_cases(inv_id)
+            assigned_row = next((c for c in assigned if c["case_id"] == case_id), None)
+            assert assigned_row is not None and assigned_row["status"] == "expired"
+
+            all_cases = await case_svc.list_all_cases()
+            all_row = next((c for c in all_cases if c["case_id"] == case_id), None)
+            assert all_row is not None and all_row["status"] == "expired"
+
+            async with pool.acquire() as conn:
+                raw_status = await conn.fetchval("SELECT status FROM cases WHERE case_id = $1", case_id)
+            assert raw_status == "open"
+        finally:
+            await self._cleanup(pool, case_id)
+            async with pool.acquire() as conn:
+                await conn.execute("DELETE FROM investigators WHERE investigator_id = $1", inv_id)
+
+    async def test_closed_case_with_future_expiry_lists_as_closed(self, pool):
+        inv = await auth_svc.create_investigator(
+            username="exp_test_" + secrets.token_hex(4),
+            password=secrets.token_urlsafe(18),
+            role="security_admin",
+        )
+        inv_id = inv["investigator_id"]
+        case = await _make_case()
+        case_id = case["case_id"]
+        try:
+            await case_svc.assign_case(case_id, inv_id, "read")
+            async with pool.acquire() as conn:
+                await conn.execute("UPDATE cases SET status = 'closed' WHERE case_id = $1", case_id)
+
+            assigned = await case_svc.get_assigned_cases(inv_id)
+            assigned_row = next((c for c in assigned if c["case_id"] == case_id), None)
+            assert assigned_row is not None and assigned_row["status"] == "closed"
+
+            all_cases = await case_svc.list_all_cases()
+            all_row = next((c for c in all_cases if c["case_id"] == case_id), None)
+            assert all_row is not None and all_row["status"] == "closed"
+        finally:
+            await self._cleanup(pool, case_id)
+            async with pool.acquire() as conn:
+                await conn.execute("DELETE FROM investigators WHERE investigator_id = $1", inv_id)
+
+    async def test_fresh_case_lists_as_open(self, pool):
+        inv = await auth_svc.create_investigator(
+            username="exp_test_" + secrets.token_hex(4),
+            password=secrets.token_urlsafe(18),
+            role="security_admin",
+        )
+        inv_id = inv["investigator_id"]
+        case = await _make_case()
+        case_id = case["case_id"]
+        try:
+            await case_svc.assign_case(case_id, inv_id, "read")
+
+            assigned = await case_svc.get_assigned_cases(inv_id)
+            assigned_row = next((c for c in assigned if c["case_id"] == case_id), None)
+            assert assigned_row is not None and assigned_row["status"] == "open"
+
+            all_cases = await case_svc.list_all_cases()
+            all_row = next((c for c in all_cases if c["case_id"] == case_id), None)
+            assert all_row is not None and all_row["status"] == "open"
+        finally:
+            await self._cleanup(pool, case_id)
+            async with pool.acquire() as conn:
+                await conn.execute("DELETE FROM investigators WHERE investigator_id = $1", inv_id)
 
     async def _cleanup(self, pool, case_id: str) -> None:
         async with pool.acquire() as conn:

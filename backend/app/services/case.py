@@ -202,7 +202,11 @@ async def get_assigned_cases(investigator_id: str) -> list[dict]:
         rows = await conn.fetch(
             """
             SELECT ca.case_id, ca.permission, ca.assigned_at,
-                   c.status, c.created_at, c.expires_at,
+                   CASE WHEN c.status NOT IN ('expired','closed')
+                             AND c.expires_at IS NOT NULL
+                             AND c.expires_at <= now()
+                        THEN 'expired' ELSE c.status END AS status,
+                   c.created_at, c.expires_at,
                    c.reporter_meta, c.crypto_version,
                    env.algorithm AS env_algorithm, env.key_version AS env_key_version
             FROM case_assignments ca
@@ -231,7 +235,12 @@ async def list_all_cases(investigator_id: str | None = None) -> list[dict]:
         if investigator_id:
             rows = await conn.fetch(
                 """
-                SELECT c.case_id, c.status, c.created_at, c.expires_at,
+                SELECT c.case_id,
+                       CASE WHEN c.status NOT IN ('expired','closed')
+                                 AND c.expires_at IS NOT NULL
+                                 AND c.expires_at <= now()
+                            THEN 'expired' ELSE c.status END AS status,
+                       c.created_at, c.expires_at,
                        c.reporter_meta, c.crypto_version,
                        ca.permission, ca.assigned_at,
                        CASE WHEN ca.case_id IS NULL THEN false ELSE true END AS is_assigned,
@@ -265,7 +274,12 @@ async def list_all_cases(investigator_id: str | None = None) -> list[dict]:
         else:
             rows = await conn.fetch(
                 """
-                SELECT c.case_id, c.status, c.created_at, c.expires_at,
+                SELECT c.case_id,
+                       CASE WHEN c.status NOT IN ('expired','closed')
+                                 AND c.expires_at IS NOT NULL
+                                 AND c.expires_at <= now()
+                            THEN 'expired' ELSE c.status END AS status,
+                       c.created_at, c.expires_at,
                        c.reporter_meta, c.crypto_version,
                        NULL::text AS permission, NULL::timestamptz AS assigned_at,
                        false AS is_assigned,

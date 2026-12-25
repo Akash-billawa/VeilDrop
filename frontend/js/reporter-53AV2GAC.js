@@ -540,13 +540,13 @@ Store this somewhere safe. It is the only way to return to your report. VeilDrop
                     <div class="file-meta">
                       <div class="file-name" id="ev-name-${i}">${pe(n.content_type)} · ${String(n.evidence_id||"").slice(0,8)}</div>
                       <div class="file-info">
-                        <span>${M(n.original_size)} original</span>
+                        ${n.available===!1?r`<span>This file is no longer stored on this server</span>`:r`<span>${M(n.original_size)} original</span>
                         <span>${M(n.encrypted_size)} sealed</span>
-                        <span>${k.formatDate(n.created_at)}</span>
+                        <span>${k.formatDate(n.created_at)}</span>`}
                       </div>
                     </div>
                     <div class="file-actions">
-                      <button class="btn btn-ghost btn-sm" type="button" data-download="${n.evidence_id}" aria-describedby="ev-name-${i}" ${o?"":E("disabled title='Unlock the case with your case code to download'")}>
+                      <button class="btn btn-ghost btn-sm" type="button" data-download="${n.evidence_id}" aria-describedby="ev-name-${i}" ${n.available===!1?E("disabled title='This file is no longer stored on this server'"):o?"":E("disabled title='Unlock the case with your case code to download'")}>
                         ${y("download")} Download
                       </button>
                     </div>
