@@ -191,10 +191,14 @@ jobs:
       - name: Check health, SPA, and closed docs
         run: |
           python3 - <<'PY'
-          import json, urllib.error, urllib.request
+          import json, subprocess, urllib.error, urllib.request
           health = json.load(urllib.request.urlopen("http://127.0.0.1:8000/health"))
-          assert health["build"] == "prev", health
-          assert health["docs"] is None, health
+          assert health == {"status": "ok"}, health
+          build = subprocess.run(
+              ["docker", "compose", "exec", "-T", "app", "printenv", "VEILDROP_BUILD"],
+              capture_output=True, text=True, check=True,
+          ).stdout.strip()
+          assert build == "prev", build
           spa = urllib.request.urlopen("http://127.0.0.1:8000/")
           assert spa.status == 200
           try:
@@ -238,13 +242,13 @@ jobs:
             curl -sf http://127.0.0.1:8000/ready >/dev/null 2>&1 && break
             sleep 2
           done
-          test "$(curl -fsS http://127.0.0.1:8000/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["build"])')" = next
+          test "$(docker compose exec -T app printenv VEILDROP_BUILD)" = next
           VEILDROP_TAG=prev VEILDROP_BUILD=prev docker compose up -d --no-build
           for i in $(seq 1 60); do
             curl -sf http://127.0.0.1:8000/ready >/dev/null 2>&1 && break
             sleep 2
           done
-          test "$(curl -fsS http://127.0.0.1:8000/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["build"])')" = prev
+          test "$(docker compose exec -T app printenv VEILDROP_BUILD)" = prev
           python3 - <<'PY'
           import json, os, urllib.request
           body = json.dumps({"username": "akash", "password": os.environ["ADMIN_PASSWORD"]}).encode()

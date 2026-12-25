@@ -120,6 +120,8 @@ if s.cors_origins:
     )
 else:
     logger.info("CORS disabled (VEILDROP_CORS_ORIGINS empty); same-origin only")
+
+
 class StripServerHeadersMiddleware:
     """Drop Server and X-Powered-By so responses name no software or version.
 
@@ -140,9 +142,7 @@ class StripServerHeadersMiddleware:
         async def _send(message) -> None:
             if message["type"] == "http.response.start":
                 message = dict(message)
-                message["headers"] = [
-                    (k, v) for k, v in message.get("headers", []) if k.lower() not in self._DROP
-                ]
+                message["headers"] = [(k, v) for k, v in message.get("headers", []) if k.lower() not in self._DROP]
             await send(message)
 
         await self.app(scope, receive, _send)
