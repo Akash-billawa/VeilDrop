@@ -108,6 +108,7 @@
         quickExitUrl: cfg.quick_exit_url || "",
         maxFilesPerCase: Number(cfg.max_files_per_case) || 0,
         maxUploadSize: Number(cfg.max_upload_size) || 0,
+        demoViewer: cfg.demo_viewer || null,
       };
     })
     .finally(() => router.start());

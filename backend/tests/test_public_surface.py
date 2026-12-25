@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import httpx
 import pytest_asyncio
+from app.config import get_settings
 from app.main import app
 
 
@@ -75,3 +76,70 @@ class TestRuntimeConfig:
             else:
                 assert key["algorithm"] == "Ed25519"
                 assert len(key["public_key"]) == 64
+
+
+class TestDemoViewerConfig:
+    _EXPECTED_DEFAULT_KEYS = {
+        "contact_email",
+        "hosting_providers",
+        "quick_exit_url",
+        "max_files_per_case",
+        "max_upload_size",
+        "crypto_version",
+        "crypto_suite",
+        "version",
+        "case_code_salt",
+    }
+
+    async def test_demo_viewer_exposed_when_both_set(self, client, monkeypatch) -> None:
+        try:
+            monkeypatch.setenv("VEILDROP_DEMO_VIEWER_USERNAME", "viewer-demo")
+            monkeypatch.setenv("VEILDROP_DEMO_VIEWER_PASSWORD", "dummy-viewer-pass-not-real")
+            get_settings.cache_clear()
+            resp = await client.get("/api/v1/config")
+            assert resp.status_code == 200
+            body = resp.json()
+            assert body["demo_viewer"] == {
+                "username": "viewer-demo",
+                "password": "dummy-viewer-pass-not-real",
+            }
+            assert set(body) >= self._EXPECTED_DEFAULT_KEYS
+        finally:
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_USERNAME", raising=False)
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_PASSWORD", raising=False)
+            get_settings.cache_clear()
+
+    async def test_demo_viewer_absent_when_only_one_set(self, client, monkeypatch) -> None:
+        try:
+            monkeypatch.setenv("VEILDROP_DEMO_VIEWER_USERNAME", "viewer-demo")
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_PASSWORD", raising=False)
+            get_settings.cache_clear()
+            resp = await client.get("/api/v1/config")
+            assert resp.status_code == 200
+            assert "demo_viewer" not in resp.json()
+
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_USERNAME", raising=False)
+            monkeypatch.setenv("VEILDROP_DEMO_VIEWER_PASSWORD", "dummy-viewer-pass-not-real")
+            get_settings.cache_clear()
+            resp = await client.get("/api/v1/config")
+            assert resp.status_code == 200
+            assert "demo_viewer" not in resp.json()
+        finally:
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_USERNAME", raising=False)
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_PASSWORD", raising=False)
+            get_settings.cache_clear()
+
+    async def test_demo_viewer_absent_by_default(self, client, monkeypatch) -> None:
+        try:
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_USERNAME", raising=False)
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_PASSWORD", raising=False)
+            get_settings.cache_clear()
+            resp = await client.get("/api/v1/config")
+            assert resp.status_code == 200
+            body = resp.json()
+            assert "demo_viewer" not in body
+            assert set(body) == self._EXPECTED_DEFAULT_KEYS
+        finally:
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_USERNAME", raising=False)
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_PASSWORD", raising=False)
+            get_settings.cache_clear()

@@ -154,3 +154,64 @@ class TestRenderBlueprint:
         text = DOCKERFILE.read_text(encoding="utf-8")
         assert "${PORT:-8000}" in text
         assert "--no-proxy-headers" in text
+
+
+class TestImageSecrets:
+    """The published image carries code and assets, never credentials."""
+
+    ALLOWED_COPY_SOURCES = {
+        "backend/requirements.txt",
+        "backend/app",
+        "backend/migrations",
+        "frontend",
+        "scripts/create_admin.py",
+    }
+
+    def _copy_sources(self) -> set[str]:
+        sources: set[str] = set()
+        for line in DOCKERFILE.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if not stripped.upper().startswith("COPY "):
+                continue
+            parts = stripped.split()
+            sources.update(part for part in parts[1:-1])
+        return sources
+
+    def test_dockerfile_copies_only_the_allowlist(self) -> None:
+        sources = self._copy_sources()
+        assert sources <= self.ALLOWED_COPY_SOURCES, sources - self.ALLOWED_COPY_SOURCES
+
+    def test_dockerfile_never_copies_the_build_context_root(self) -> None:
+        for line in DOCKERFILE.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            assert not stripped.upper().startswith("ADD "), "use COPY, not ADD"
+            if stripped.upper().startswith("COPY "):
+                assert stripped.split()[-1] != ".", "COPY must name explicit paths"
+                assert " .." not in stripped and stripped.split()[1] != ".."
+
+    def test_dockerignore_excludes_env_keys_and_tests(self) -> None:
+        entries = {
+            line.strip()
+            for line in (REPO_ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.startswith("#")
+        }
+        required = {
+            ".env",
+            ".env.*",
+            "backend/config",
+            "backend/data",
+            "backend/tests",
+            "frontend/tests",
+            "*.pem",
+            "*.key",
+        }
+        assert required <= entries, required - entries
+
+    def test_image_bakes_no_secret_values(self) -> None:
+        text = DOCKERFILE.read_text(encoding="utf-8")
+        assert "ARG " not in text, "the image must take no build arguments"
+        env_lines = [line for line in text.splitlines() if line.strip().startswith(("ENV ", "LABEL "))]
+        for line in env_lines:
+            upper = line.upper()
+            for word in ("SECRET", "PASSWORD", "TOKEN"):
+                assert word not in upper, f"{word} must not be baked into the image: {line}"

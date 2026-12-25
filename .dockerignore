@@ -12,6 +12,8 @@ venv
 .env
 .env.*
 *.log
+*.pem
+*.key
 *.dump
 *.dump.gpg
 backups

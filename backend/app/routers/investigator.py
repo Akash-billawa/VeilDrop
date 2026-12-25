@@ -125,6 +125,16 @@ def require_not_demo(session: dict) -> None:
         raise HTTPException(status_code=403, detail=DEMO_LOCK_DETAIL)
 
 
+DEMO_VIEW_ONLY_DETAIL = (
+    "The shared demo account is view-only: sending messages and consuming burn-on-read messages are disabled."
+)
+
+
+def require_not_demo_view_only(session: dict) -> None:
+    if session.get("is_demo"):
+        raise HTTPException(status_code=403, detail=DEMO_VIEW_ONLY_DETAIL)
+
+
 LOGIN_LOCKED_DETAIL = "Too many sign-in attempts. Please wait and try again."
 
 
@@ -698,6 +708,7 @@ async def send_message(
     crypto_version: int = Form(1),
     burn_after_read: bool = Form(False),
 ):
+    require_not_demo_view_only(session)
     perm = await case_svc.check_access(case_id, session["investigator_id"])
     if not perm and session["role"] != "security_admin":
         raise HTTPException(status_code=403, detail="Case not assigned")
@@ -753,6 +764,7 @@ async def consume_burn(
     request: Request,
     session: SessionDep,
 ):
+    require_not_demo_view_only(session)
     perm = await case_svc.check_access(case_id, session["investigator_id"])
     if not perm and session["role"] != "security_admin":
         raise HTTPException(status_code=403, detail="Case not assigned")

@@ -1,0 +1,191 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  VEILDROP_SESSION_SECRET: ci-only-session-secret-not-for-production
+  VEILDROP_DATABASE_URL: postgresql://veildrop:veildrop@127.0.0.1:5432/veildrop
+  VEILDROP_POSTGRES_ADMIN_URL: postgresql://veildrop:veildrop@127.0.0.1:5432/veildrop
+  VEILDROP_LOG_LEVEL: WARNING
+  IMAGE_NAME: ghcr.io/akash-billawa/veildrop
+
+jobs:
+  version:
+    name: Tag matches app version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Tag equals the version the app reports
+        run: |
+          python - <<'PY'
+          import os, pathlib, re, sys
+          tag = os.environ["GITHUB_REF_NAME"]
+          init = pathlib.Path("backend/app/__init__.py").read_text(encoding="utf-8")
+          meta = pathlib.Path("backend/pyproject.toml").read_text(encoding="utf-8")
+          app = re.search(r'__version__\s*=\s*"([^"]+)"', init)
+          packaged = re.search(r'^version\s*=\s*"([^"]+)"', meta, re.MULTILINE)
+          if not app or not packaged:
+              sys.exit("cannot read the app version from backend/app/__init__.py or backend/pyproject.toml")
+          version, packaged_version = app.group(1), packaged.group(1)
+          if version != packaged_version:
+              sys.exit(f"backend/app/__init__.py says {version} but backend/pyproject.toml says {packaged_version}")
+          if tag != f"v{version}":
+              sys.exit(f"tag {tag} does not match app version v{version}")
+          print(f"tag {tag} matches app version {version}")
+          PY
+
+  tests:
+    name: Tests (backend + frontend)
+    runs-on: ubuntu-24.04
+    needs: version
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: veildrop
+          POSTGRES_PASSWORD: veildrop
+          POSTGRES_DB: veildrop
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U veildrop"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: pip install -r backend/requirements-dev.txt
+
+      - name: Prepare PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          export PGPASSWORD="veildrop"
+          psql -h 127.0.0.1 -U veildrop -d veildrop -c "SELECT 1;"
+
+      - name: Lint (ruff)
+        working-directory: backend
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Type check (mypy)
+        working-directory: backend
+        run: mypy app
+
+      - name: SAST (bandit)
+        working-directory: backend
+        run: bandit -r app
+
+      - name: Dependency audit (pip-audit)
+        run: pip-audit -r backend/requirements.txt
+
+      - name: Backend tests
+        working-directory: backend
+        run: python -m pytest -q
+
+      - name: Frontend syntax check
+        run: |
+          set -e
+          for f in frontend/js-src/*.js; do node --check "${f}"; done
+
+      - name: Frontend build is current
+        run: |
+          npm ci --prefix frontend
+          node scripts/build-frontend.cjs
+          git diff --exit-code -- frontend/js frontend/css frontend/fonts frontend/img frontend/index.html frontend/assets-manifest.json
+
+      - name: Frontend crypto and receipt tests
+        run: |
+          node frontend/tests/gen-vectors.cjs
+          node frontend/tests/crypto.test.cjs
+          node frontend/tests/receipt-verify.test.cjs
+
+      - name: WCAG 2.2 AA static audit
+        run: node frontend/tests/wcag-audit.cjs
+
+      - name: SRI hashes up to date
+        run: node scripts/refresh-sri.cjs --check
+
+  image:
+    name: Build and push image (GHCR)
+    runs-on: ubuntu-24.04
+    needs: [version, tests]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build and push the tagged image
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          SOURCE="https://github.com/Akash-billawa/VeilDrop"
+          docker build \
+            --label "org.opencontainers.image.source=$SOURCE" \
+            --label "org.opencontainers.image.title=VeilDrop" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.url=$SOURCE" \
+            -t "$IMAGE_NAME:$VERSION" \
+            -t "$IMAGE_NAME:latest" \
+            .
+          docker push "$IMAGE_NAME:$VERSION"
+          docker push "$IMAGE_NAME:latest"
+
+  release:
+    name: GitHub Release from CHANGELOG
+    runs-on: ubuntu-24.04
+    needs: image
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Create the release from the CHANGELOG entry
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python - <<'PY' > release-notes.md
+          import os, pathlib, re
+          version = os.environ["GITHUB_REF_NAME"].lstrip("v")
+          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          match = re.search(rf"^## {re.escape(version)}(?:\s|$).*$", text, re.MULTILINE)
+          if not match:
+              raise SystemExit(f"CHANGELOG.md has no entry for {version}")
+          rest = text[match.end():]
+          following = re.search(r"^## ", rest, re.MULTILINE)
+          print(rest[: following.start()] if following else rest)
+          PY
+          test -s release-notes.md
+          gh release create "$GITHUB_REF_NAME" --title "VeilDrop $GITHUB_REF_NAME" --notes-file release-notes.md

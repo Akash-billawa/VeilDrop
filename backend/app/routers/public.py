@@ -16,10 +16,13 @@ async def public_config() -> dict:
     """Non-secret settings the SPA needs at runtime.
 
     The contact address is deployment data, not source code: one instance may
-    publish a real desk address and another may publish none.
+    publish a real desk address and another may publish none. When
+    VEILDROP_DEMO_VIEWER_USERNAME and VEILDROP_DEMO_VIEWER_PASSWORD are both
+    set, /config also publishes them as demo_viewer so the login page can show
+    the shared view-only viewer demo box.
     """
     settings = get_settings()
-    return {
+    payload: dict = {
         "contact_email": settings.contact_email,
         "hosting_providers": settings.hosting_providers,
         "quick_exit_url": settings.quick_exit_url,
@@ -30,6 +33,12 @@ async def public_config() -> dict:
         "version": __version__,
         "case_code_salt": settings.case_code_salt,
     }
+    if settings.demo_viewer_username and settings.demo_viewer_password:
+        payload["demo_viewer"] = {
+            "username": settings.demo_viewer_username,
+            "password": settings.demo_viewer_password,
+        }
+    return payload
 
 
 @router.get("/recipient-keys")
