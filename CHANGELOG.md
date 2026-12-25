@@ -3,6 +3,29 @@
 All notable changes to VeilDrop. Versions follow semantic versioning; the
 version is served by `GET /health`.
 
+## 1.1.2 — 2026-12-25
+
+Fixes evidence uploads near the published size limit and decryption of large
+files. **1.1.1 and earlier are affected.**
+
+### Fixed
+
+- **Files up to the published limit now upload.** Size buckets above 1 MiB
+  stepped in 256 KiB increments, and padding never grows past the published
+  upload limit. A 4.5 MiB file now stays at 4.5 MiB instead of being padded to
+  8 MiB against a 5 MiB db cap. The server also allows the small chunk framing
+  overhead on top of the configured file limit, so every file up to the
+  published limit, including a file exactly at the cap, can upload.
+- **Files over 8 MiB (256+ chunks) now decrypt.** New client envelopes use a
+  v4 header with a 32-bit chunk count instead of the v3 one-byte count that
+  wrapped. Older v3 blobs stay readable, including affected blobs whose count
+  wrapped past 255: the decoder walks the chunk records, checks the stored
+  byte against the true count, and keeps all tamper, reorder and truncation
+  checks.
+- **Upload body and form limits match hex-encoded ciphertext.** Evidence is
+  sent as hex (twice the ciphertext size), so the request body and multipart
+  part limits now allow the full encoded payload plus framing.
+
 ## 1.1.1 — 2026-12-25
 
 Fixes the live demo's missing-evidence report: Render's ephemeral disk wiped

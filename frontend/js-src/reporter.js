@@ -838,6 +838,7 @@ window.VeilReporter = (() => {
       });
     };
     const filesWithRaw = () => wizardState.files.filter((f) => f.raw);
+    const maxSize = reporterConfig().maxUploadSize;
     const paintFiles = () => {
       const files = filesWithRaw();
       if (!files.length) { fileListEl.classList.add("hidden"); return; }
@@ -992,7 +993,8 @@ window.VeilReporter = (() => {
               announce(live, `Encrypting file ${i + 1} of ${files.length}.`);
               const objectId = "file-" + C.uuid();
               const bytes = new Uint8Array(await f.raw.arrayBuffer());
-              const blob = await C.encryptFileV3(dek, objectId, bytes);
+              const paddedLen = C.bucketSize(bytes.length, maxSize);
+              const blob = await C.encryptFileV4(dek, objectId, bytes, maxSize);
               setFileState(i, "Uploading…", "uploading");
               setSub("upload", `Uploading file ${i + 1} of ${files.length}`);
               announce(live, `Uploading file ${i + 1} of ${files.length}.`);
@@ -1000,11 +1002,11 @@ window.VeilReporter = (() => {
               efd.append("encrypted_data", C.bytesToHex(blob));
               efd.append("crypto_metadata", JSON.stringify({
                 algorithm: "AES-256-GCM",
-                version: 3,
+                version: 4,
                 file_id: objectId,
-                size_bucket: C.bucketSize(bytes.length),
+                size_bucket: paddedLen,
               }));
-              efd.append("original_size", String(C.bucketSize(bytes.length)));
+              efd.append("original_size", String(paddedLen));
               efd.append("content_type", "application/octet-stream");
               await apiFetch(`/api/v1/reporter/cases/${encodeURIComponent(res.case_id)}/evidence`, { method: "POST", body: efd });
               setFileState(i, "Uploaded", "uploaded");
