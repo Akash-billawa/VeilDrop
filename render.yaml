@@ -31,6 +31,15 @@ services:
         fromDatabase:
           name: veildrop-demo-db
           property: connectionString
+      # Production mode: the app refuses a database link that is not TLS.
+      - key: VEILDROP_ENV
+        value: production
+      # The internal Render database URL uses a self-signed certificate, so
+      # Render does not allow verify-ca or verify-full on it. "require"
+      # encrypts the link and refuses a plaintext fallback. Use verify-full
+      # only with a database whose CA chain the app can check.
+      - key: VEILDROP_DB_SSL_MODE
+        value: require
       - key: VEILDROP_SESSION_SECRET
         generateValue: true
       # Render terminates TLS in front of the app, so trust its proxy header.

@@ -178,13 +178,61 @@ class TestLoginVerify:
         )
         assert resp.status_code == 200, resp.text
         body = resp.json()
-        assert body["session_token"] == "tok-1"
+        # The token travels only in the HttpOnly cookie, never in the body.
+        assert "session_token" not in body
+        assert "tok-1" not in resp.text
+        assert "veildrop_session=tok-1" in resp.headers.get("set-cookie", "")
         assert body["investigator_id"] == INV
         assert body["username"] == "alice"
         assert seen["lookup"] == b"cred-1"
         assert seen["verify_public_key"] == b"stored-public-key"
         assert seen["verify_current"] == 3
         assert seen["updated"] == (b"cred-1", 4)
+
+    async def test_demo_account_cannot_sign_in_with_a_passkey(self, client, monkeypatch) -> None:
+        """A demo viewer uses the published credentials only, never a passkey."""
+        calls: dict[str, object] = {}
+
+        async def fake_consume(challenge, purpose, investigator_id=None):
+            return challenge
+
+        async def fake_get(credential_id):
+            return _stored(sign_count=3)
+
+        async def fake_get_investigator(investigator_id):
+            return {
+                "investigator_id": investigator_id,
+                "username": "livecheck",
+                "role": "investigator",
+                "active": True,
+                "is_demo": True,
+            }
+
+        async def fake_create_session(investigator_id):
+            calls["session"] = investigator_id
+            return {"session_token": "tok-demo", "session_id": "s9", "expires_at": "2099-01-01T00:00:00Z"}
+
+        async def fake_update(credential_id, sign_count):
+            calls["updated"] = (credential_id, sign_count)
+
+        def fake_verify(**kwargs):
+            return SimpleNamespace(new_sign_count=4, credential_id=b"cred-1")
+
+        monkeypatch.setattr(auth_svc, "consume_webauthn_challenge", fake_consume)
+        monkeypatch.setattr(auth_svc, "get_webauthn_credential", fake_get)
+        monkeypatch.setattr(auth_svc, "get_investigator", fake_get_investigator)
+        monkeypatch.setattr(auth_svc, "create_session", fake_create_session)
+        monkeypatch.setattr(auth_svc, "update_webauthn_sign_count", fake_update)
+        monkeypatch.setattr(webauthn, "verify_authentication_response", fake_verify)
+
+        resp = await client.post(
+            "/api/v1/investigator/auth/passkey/login/verify",
+            json={"credential": _credential()},
+        )
+        assert resp.status_code == 401, resp.text
+        assert "session_token" not in resp.text
+        assert "veildrop_session" not in resp.headers.get("set-cookie", "")
+        assert calls == {}
 
     async def test_unknown_credential_rejected(self, client, monkeypatch) -> None:
         async def fake_consume(challenge, purpose, investigator_id=None):

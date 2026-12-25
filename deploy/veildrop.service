@@ -24,7 +24,7 @@ EnvironmentFile=/opt/veildrop/backend/.env
 # the app reads that header itself only when VEILDROP_TRUST_PROXY=1.
 ExecStart=/opt/veildrop/.venv/bin/uvicorn app.main:app \
     --host 127.0.0.1 --port 8000 \
-    --no-proxy-headers --timeout-graceful-shutdown 20
+    --no-proxy-headers --no-server-header --timeout-graceful-shutdown 20
 Restart=on-failure
 RestartSec=5
 KillSignal=SIGTERM

@@ -71,6 +71,10 @@ async def test_login_sets_httponly_cookie_and_cookie_authenticates(monkeypatch):
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         res = await client.post("/api/v1/investigator/auth/login", json={"username": "alice", "password": "pw"})
         assert res.status_code == 200
+        # The raw token is cookie-only: script code cannot read it from the body.
+        assert "session_token" not in res.json()
+        assert "tok-123" not in res.text
+        assert res.json()["investigator_id"] == "inv-1"
         set_cookie = res.headers.get("set-cookie", "")
         assert "veildrop_session=tok-123" in set_cookie
         assert "HttpOnly" in set_cookie
@@ -93,3 +97,47 @@ async def test_no_header_and_no_cookie_is_rejected():
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         res = await client.get("/api/v1/investigator/session")
         assert res.status_code == 401
+
+
+def _cookie_for(monkeypatch, *, trust_proxy: bool, forwarded_proto: str | None) -> str:
+    """Run the cookie setter against a fake request and return Set-Cookie."""
+    from types import SimpleNamespace
+
+    import app.routers.investigator as inv_router
+    from starlette.requests import Request
+    from starlette.responses import Response
+
+    monkeypatch.setattr(
+        inv_router,
+        "get_settings",
+        lambda: SimpleNamespace(trust_proxy=trust_proxy, session_expire_minutes=60),
+    )
+    headers = [] if forwarded_proto is None else [(b"x-forwarded-proto", forwarded_proto.encode())]
+    request = Request(
+        {
+            "type": "http",
+            "scheme": "http",
+            "method": "GET",
+            "path": "/",
+            "query_string": b"",
+            "headers": headers,
+            "server": ("test", 80),
+            "client": ("127.0.0.1", 1234),
+        }
+    )
+    response = Response()
+    inv_router._set_session_cookie(response, request, "tok-secure")
+    return response.headers["set-cookie"]
+
+
+def test_cookie_is_secure_behind_a_trusted_https_proxy(monkeypatch) -> None:
+    cookie = _cookie_for(monkeypatch, trust_proxy=True, forwarded_proto="https")
+    assert "Secure" in cookie
+    assert "HttpOnly" in cookie
+    assert "Path=/" in cookie
+    assert "samesite=strict" in cookie.lower()
+
+
+def test_forwarded_proto_is_ignored_when_proxy_is_not_trusted(monkeypatch) -> None:
+    cookie = _cookie_for(monkeypatch, trust_proxy=False, forwarded_proto="https")
+    assert "Secure" not in cookie

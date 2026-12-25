@@ -26,6 +26,15 @@ class Settings:
         )
     )
     database_max_connections: int = field(default_factory=lambda: int(os.getenv("VEILDROP_DB_MAX_CONN", "10")))
+    # Deployment mode. "production" (or any Render host, which sets RENDER=true)
+    # turns on strict transport rules: the database link must use TLS with
+    # certificate verification.
+    environment: str = field(default_factory=lambda: os.getenv("VEILDROP_ENV", "").strip().lower())
+    # Database TLS mode: disable, allow, prefer, require, verify-ca, verify-full.
+    # Empty means verify-full in production and prefer for local development.
+    db_ssl_mode: str = field(default_factory=lambda: os.getenv("VEILDROP_DB_SSL_MODE", "").strip().lower())
+    # Optional CA bundle (PEM file path) used to verify the database server.
+    db_ssl_root_cert: str = field(default_factory=lambda: os.getenv("VEILDROP_DB_SSL_ROOT_CERT", "").strip())
     log_level: str = field(default_factory=lambda: os.getenv("VEILDROP_LOG_LEVEL", "INFO"))
     log_format: str = field(default_factory=lambda: os.getenv("VEILDROP_LOG_FORMAT", "text"))
     # /metrics is disabled unless a token is set: an open metrics endpoint leaks
@@ -140,7 +149,8 @@ class Settings:
     # supplies it, so a caller cannot pick its own rate-limit bucket.
     trusted_client_ip_header: str = field(default_factory=lambda: os.getenv("VEILDROP_TRUSTED_CLIENT_IP_HEADER", ""))
 
-    # Build stamp shown by /health (git sha or release id). Set at build time.
+    # Build stamp for logs and release tags (git sha or release id). Set at
+    # build time. /health does not report it.
     build_stamp: str = field(default_factory=lambda: os.getenv("VEILDROP_BUILD", ""))
 
     # WebAuthn (passkeys). RP ID must equal the host the SPA is served from:
@@ -171,6 +181,16 @@ class Settings:
     cors_origins: list[str] = field(default_factory=lambda: _parse_origins(os.getenv("VEILDROP_CORS_ORIGINS", "")))
 
     @property
+    def is_production(self) -> bool:
+        """True on a real deployment. Render sets RENDER=true for every service."""
+        return self.environment in ("production", "prod") or bool(os.getenv("RENDER"))
+
+    @property
+    def effective_db_ssl_mode(self) -> str:
+        """Configured database TLS mode, or the safe default for this deployment."""
+        return self.db_ssl_mode or ("verify-full" if self.is_production else "prefer")
+
+    @property
     def effective_max_upload_size(self) -> int:
         """Per-file upload cap the app actually enforces and publishes.
 
@@ -180,6 +200,26 @@ class Settings:
         if self.evidence_storage == "db":
             return min(self.max_upload_size, self.evidence_db_max_file_bytes)
         return self.max_upload_size
+
+
+DB_SSL_MODES = ("disable", "allow", "prefer", "require", "verify-ca", "verify-full")
+# Modes that do not prove the server's identity. A public deployment must not
+# use them: anyone able to intercept the link could read the traffic.
+DB_SSL_INSECURE_MODES = frozenset({"disable", "allow", "prefer"})
+
+
+def validate_db_ssl_settings(s: Settings) -> str:
+    """Return the effective database TLS mode, or refuse an unsafe setup."""
+    mode = s.effective_db_ssl_mode
+    if mode not in DB_SSL_MODES:
+        raise RuntimeError(f"VEILDROP_DB_SSL_MODE must be one of {', '.join(DB_SSL_MODES)} (got {mode!r})")
+    if s.is_production and mode in DB_SSL_INSECURE_MODES:
+        raise RuntimeError(
+            f"VEILDROP_DB_SSL_MODE={mode!r} is not allowed in production: the database link "
+            "would not be encrypted or the server would not be verified. Use "
+            "'require', 'verify-ca' or 'verify-full' (the default)."
+        )
+    return mode
 
 
 def _parse_origins(raw: str) -> list[str]:
@@ -201,4 +241,5 @@ def get_settings() -> Settings:
         )
     if s.evidence_storage not in ("disk", "db"):
         raise RuntimeError('VEILDROP_EVIDENCE_STORAGE must be "disk" or "db"')
+    validate_db_ssl_settings(s)
     return s

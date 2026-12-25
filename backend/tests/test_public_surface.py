@@ -56,19 +56,35 @@ async def _drop_account(pool, username: str) -> None:
 
 
 class TestHealth:
-    async def test_liveness_reports_version_and_build(self, client) -> None:
+    async def test_liveness_is_minimal(self, client) -> None:
         resp = await client.get("/health")
         assert resp.status_code == 200
-        body = resp.json()
-        assert body["status"] == "ok"
-        assert body["service"] == "veildrop"
-        assert body["version"]
-        assert body["build"]
+        assert resp.json() == {"status": "ok"}
+        assert resp.headers["cache-control"] == "no-store"
+        # No build stamp, docs path, version string, or server banner.
+        for leaked in ("build", "docs", "version", "service"):
+            assert leaked not in resp.text.lower(), leaked
+        assert "server" not in {k.lower() for k in resp.headers}
+        assert "x-powered-by" not in {k.lower() for k in resp.headers}
 
     async def test_readiness_checks_the_database(self, client) -> None:
         resp = await client.get("/ready")
         assert resp.status_code == 200
-        assert resp.json()["database"] == "up"
+        assert resp.json() == {"status": "ok", "db": "ok"}
+        assert resp.headers["cache-control"] == "no-store"
+
+    async def test_readiness_returns_503_with_no_error_detail(self, client, monkeypatch) -> None:
+        import app.main as main_module
+
+        async def unreachable():
+            raise RuntimeError("secret dsn hostname leaked here")
+
+        monkeypatch.setattr(main_module, "get_pool", unreachable)
+        resp = await client.get("/ready")
+        assert resp.status_code == 503
+        assert resp.json() == {"status": "degraded", "db": "error"}
+        assert "secret" not in resp.text
+        assert resp.headers["cache-control"] == "no-store"
 
 
 class TestDocsGating:

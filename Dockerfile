@@ -50,4 +50,4 @@ HEALTHCHECK --interval=30s --timeout=4s --start-period=25s --retries=3 \
 # reads that header itself, and only when the operator turns trust on.
 # Shell form so $PORT (Render) is expanded at start; exec keeps PID 1 signals.
 CMD sh -c 'exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} \
-     --no-proxy-headers --timeout-graceful-shutdown 20'
+     --no-proxy-headers --no-server-header --timeout-graceful-shutdown 20'

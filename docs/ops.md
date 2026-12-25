@@ -12,6 +12,9 @@ All configuration is env-driven via `backend/.env` (see `app/config.py`):
 | `VEILDROP_HOST` / `VEILDROP_PORT` | `127.0.0.1` / `8000` | Bind address |
 | `VEILDROP_DATABASE_URL` | `postgresql://veildrop:veildrop@localhost:5432/veildrop` | App DB role (table owner) |
 | `VEILDROP_POSTGRES_ADMIN_URL` | — | Superuser URL used by RLS tests and ops tooling |
+| `VEILDROP_ENV` | — (empty ⇒ local development) | `production` turns on strict transport rules. A Render host counts as production because Render sets `RENDER=true` |
+| `VEILDROP_DB_SSL_MODE` | `verify-full` in production, `prefer` locally | Database TLS: `disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full`. The app refuses to start in production with `disable`, `allow` or `prefer`. Render's internal database URL uses a self-signed certificate, so use `require` there |
+| `VEILDROP_DB_SSL_ROOT_CERT` | — (system trust store) | PEM CA bundle used by `verify-ca` and `verify-full` |
 | `VEILDROP_SESSION_SECRET` | — (required in prod) | Session signing secret; **rotate on incident** |
 | `VEILDROP_RECEIPT_KEY_PATH` / `VEILDROP_RECEIPT_VERIFY_KEY_PATH` | `config/receipt_signing_key.pem` / `config/receipt_verify_key.pem` | Hybrid receipt signing keypair (Ed25519, plus ML-DSA-65 in the sibling `*_mldsa.pem` files). Created once on first use; **keep and back up both halves** |
 | `VEILDROP_ORG_ROOT_KEY_PATH` / `VEILDROP_ORG_ROOT_PUBLIC_KEY` | `config/org_root_mldsa.pem` / — | ML-DSA-65 org root that signs investigator recipient keys. When the public key (hex) is set, the server refuses a root that differs. Keep it matching the pin in `frontend/js-src/trust-anchor.js` |
@@ -23,7 +26,7 @@ All configuration is env-driven via `backend/.env` (see `app/config.py`):
 | `VEILDROP_TRUST_PROXY` | `0` | `1` reads forwarded client-IP headers for rate-limit bucketing. Only behind a proxy you control. The shipped Dockerfile and systemd unit run uvicorn with `--no-proxy-headers`, so this setting is the only switch; start uvicorn the same way by hand |
 | `VEILDROP_TRUSTED_CLIENT_IP_HEADER` | — (uses rightmost `X-Forwarded-For`) | Single-value header a trusted proxy sets to the real client IP. Set to `CF-Connecting-IP` behind Cloudflare. The app ignores values that are not valid IPs. Never trust a header your proxy does not overwrite |
 | `VEILDROP_LOGIN_FAILURE_LIMIT` / `VEILDROP_LOGIN_LOCKOUT_MIN` | `10` / `15` | Per-username lockout after this many failed sign-ins, for this many minutes. Independent of IP; counted for unknown usernames too so it does not reveal which accounts exist. The configured `VEILDROP_DEMO_VIEWER_USERNAME`, when it names an active `is_demo` account, is exempt so strangers cannot lock visitors out of the demo; the per-IP auth limit still applies |
-| `VEILDROP_BUILD` | — (reports `dev`) | Build stamp returned by `/health` (git sha or release id) |
+| `VEILDROP_BUILD` | — | Build stamp for logs and release tagging (git sha or release id). `/health` no longer returns it |
 | `VEILDROP_CRYPTO_VERSION` | `2` | Active crypto suite (`1` = HPKE-X25519 legacy, `2` = hybrid ML-KEM-768 default; v1 data stays readable) |
 | `VEILDROP_WEBAUTHN_RP_ID` | `localhost` | Passkey RP ID; must equal the public host name (demo: `veildrop.dpdns.org`, set in `render.yaml`) |
 | `VEILDROP_WEBAUTHN_RP_NAME` | `VeilDrop` | Passkey relying-party display name |
@@ -240,11 +243,17 @@ Set `VEILDROP_LOG_FORMAT=json`. Each record is one JSON object:
 
 ### Health / readiness
 
-- `GET /health` — liveness. Reports `status`, `version`, `build`, and the docs path
-  when docs are enabled. It does **not** touch the database, so a database
-  outage does not restart a healthy process.
-- `GET /ready` — readiness. Runs `SELECT 1`; returns `503` with
-  `{"database":"down"}` when the pool cannot answer.
+- `GET /health` — liveness. Returns `{"status":"ok"}` and nothing else, so
+  build stamps and version strings do not tell an attacker what to try. It does
+  **not** touch the database, so a database outage does not restart a healthy
+  process. Both routes send `Cache-Control: no-store`.
+- `GET /ready` — readiness. Runs `SELECT 1` with a 2-second limit. Healthy:
+  `200 {"status":"ok","db":"ok"}`. Otherwise `503
+  {"status":"degraded","db":"error"}`; the cause goes to the log, never to
+  the caller.
+
+The app also removes `Server` and `X-Powered-By` from responses, and the
+shipped Dockerfile and systemd unit run uvicorn with `--no-server-header`.
 - `GET /api/v1/config` — the non-secret settings the SPA needs (contact
   address, crypto version, release version).
 - `GET /api/v1/receipts/keys` — every public key we have signed a receipt with (Ed25519 and ML-DSA-65)
@@ -535,7 +544,7 @@ Never edit a migration that has been applied. Add `NNN_description.sql`.
    `docker compose up -d --no-build`. The app returns to the old code.
 3. Schema changes are forward-only. Restoring the database is the rollback for
    a migration; take a dump before every deploy that includes one (§2).
-4. Confirm: `/ready` returns 200, `/health` shows the expected `build` stamp,
+4. Confirm: `/ready` returns 200, `/health` returns `{"status":"ok"}`,
    and one investigator can log in.
 
 ### systemd (VM or bare metal)

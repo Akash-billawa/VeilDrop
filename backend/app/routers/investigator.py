@@ -174,8 +174,9 @@ async def login(req: LoginRequest, request: Request, response: Response):
     session = await auth_svc.create_session(investigator["investigator_id"])
     _set_session_cookie(response, request, session["session_token"])
     await _audit_safe("auth_success", severity="info", investigator_id=investigator["investigator_id"])
+    # The session token travels only in the HttpOnly cookie. The body carries
+    # display metadata, never the token, so script code cannot read it.
     return {
-        "session_token": session["session_token"],
         "expires_at": session["expires_at"],
         "investigator_id": investigator["investigator_id"],
         "role": investigator["role"],
@@ -346,13 +347,25 @@ async def passkey_login_verify(req: PasskeyCredentialRequest, request: Request, 
             "auth_failure", severity="warning", investigator_id=investigator_id, details={"method": "passkey"}
         )
         raise generic
+    # A demo viewer signs in with the published demo credentials only. A
+    # personal passkey can never be bound to a demo account (registration is
+    # blocked), and this guard covers any credential left over from before
+    # the account was marked demo. scripts/sanitize_demo_account.py removes
+    # such rows.
+    if investigator.get("is_demo"):
+        await _audit_safe(
+            "auth_failure",
+            severity="warning",
+            investigator_id=investigator_id,
+            details={"method": "passkey", "reason": "demo_account"},
+        )
+        raise generic
     await auth_svc.update_webauthn_sign_count(bytes(stored["credential_id"]), int(verified.new_sign_count))
     session = await auth_svc.create_session(investigator_id)
     _set_session_cookie(response, request, session["session_token"])
     await _audit_safe("auth_success", severity="info", investigator_id=investigator_id, details={"method": "passkey"})
     role = auth_svc.effective_role(investigator["role"], investigator.get("is_demo"))
     return {
-        "session_token": session["session_token"],
         "expires_at": session["expires_at"],
         "investigator_id": investigator_id,
         "role": role,

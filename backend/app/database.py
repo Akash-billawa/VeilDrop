@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import ssl
 from contextlib import asynccontextmanager, suppress
 from contextvars import ContextVar
 from pathlib import Path
@@ -86,6 +87,29 @@ async def _init_conn(conn: asyncpg.Connection) -> None:
     )
 
 
+def ssl_arg_for(mode: str, root_cert: str = "") -> bool | str | ssl.SSLContext:
+    """Map VEILDROP_DB_SSL_MODE to the value asyncpg expects.
+
+    verify-ca and verify-full build an SSLContext, so a configuration mistake
+    fails at startup instead of silently degrading to an unverified link.
+    The caller validates the mode (see config.validate_db_ssl_settings).
+    """
+    if mode == "disable":
+        return False
+    if mode in ("allow", "prefer", "require"):
+        # No certificate is checked, so a CA bundle would be misleading.
+        return mode
+    if mode == "verify-ca":
+        ctx = ssl.create_default_context(cafile=root_cert or None)
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_REQUIRED
+        return ctx
+    if mode == "verify-full":
+        # create_default_context sets check_hostname=True and CERT_REQUIRED.
+        return ssl.create_default_context(cafile=root_cert or None)
+    raise ValueError(f"unsupported database ssl mode: {mode!r}")
+
+
 async def create_pool() -> Pool:
     s = get_settings()
     return await asyncpg.create_pool(
@@ -95,6 +119,7 @@ async def create_pool() -> Pool:
         statement_cache_size=200,
         command_timeout=30,
         init=_init_conn,
+        ssl=ssl_arg_for(s.effective_db_ssl_mode, s.db_ssl_root_cert),
     )
 
 
