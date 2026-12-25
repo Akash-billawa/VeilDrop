@@ -144,7 +144,7 @@ def setup_investigator(case_id: str) -> str:
     return db(prep)
 
 
-def register_inv_keys(url: str) -> bool:
+def register_inv_keys(url: str) -> tuple[bool, bool]:
     """Register the investigator's hybrid recipient key through the UI."""
     from playwright.sync_api import sync_playwright
 
@@ -156,7 +156,28 @@ def register_inv_keys(url: str) -> bool:
             page.goto(f"{url}/#/investigator/settings", wait_until="networkidle")
             page.wait_for_timeout(1200)
             if page.query_selector("#s-recipient-password") is None:
-                return False
+                return False, False
+            settings_form_ok = bool(
+                page.evaluate(
+                    """(user) => {
+                      const pw = document.querySelector('#s-recipient-password');
+                      const form = pw ? pw.closest('form') : null;
+                      const un = form ? form.querySelector('input[type="text"][autocomplete="username"]') : null;
+                      const search = document.querySelector('[data-search]');
+                      return !!pw
+                        && pw.getAttribute('autocomplete') === 'current-password'
+                        && !!form
+                        && !!un
+                        && un.readOnly === true
+                        && un.classList.contains('sr-only')
+                        && un.value === user
+                        && ((un.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)
+                        && !!search
+                        && !form.contains(search);
+                    }""",
+                    INV_USER,
+                )
+            )
             page.fill("#s-recipient-password", INV_PASS)
             page.click("#recipient-key-register")
             for _ in range(12):
@@ -168,9 +189,9 @@ def register_inv_keys(url: str) -> bool:
             for _ in range(30):
                 status = page.query_selector("#recipient-key-status")
                 if status and "Registered" in (status.inner_text() or ""):
-                    return True
+                    return True, settings_form_ok
                 page.wait_for_timeout(1000)
-            return False
+            return False, settings_form_ok
         finally:
             browser.close()
 
@@ -264,8 +285,9 @@ def main() -> int:
     checks: list[tuple[str, bool]] = []
     try:
         ensure_investigator()
-        keys_ok = register_inv_keys(args.url)
+        keys_ok, settings_form_ok = register_inv_keys(args.url)
         checks.append(("recipient key registered", keys_ok))
+        checks.append(("settings password form has username field", settings_form_ok))
         with sync_playwright() as p:
             browser = p.chromium.launch()
             page = browser.new_context().new_page()
