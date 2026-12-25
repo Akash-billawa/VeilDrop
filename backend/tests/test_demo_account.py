@@ -123,7 +123,9 @@ async def test_demo_admin_clamped_and_locked(pool) -> None:
             assert login_body["role"] == "investigator"
             assert login_body["is_demo"] is True
 
-            headers = {"Authorization": f"Bearer {login_body['session_token']}"}
+            # The login body carries no token: the HttpOnly cookie authenticates.
+            assert "session_token" not in login_body
+            headers = {}
             sess = await client.get("/api/v1/investigator/session", headers=headers)
             assert sess.status_code == 200, sess.text
             assert sess.json()["role"] == "investigator"
@@ -191,7 +193,8 @@ async def test_owner_control_keeps_admin_privileges(pool) -> None:
             assert login_body["role"] == "security_admin"
             assert login_body["is_demo"] is False
 
-            headers = {"Authorization": f"Bearer {login_body['session_token']}"}
+            assert "session_token" not in login_body
+            headers = {}
             admin_cases = await client.get("/api/v1/admin/cases", headers=headers)
             assert admin_cases.status_code == 200, admin_cases.text
 
@@ -325,13 +328,15 @@ async def test_demo_is_view_only_for_messages_and_burn(pool) -> None:
         initial_msgs = await msg_svc.list_for_case(case_id)
         assert any(str(m["message_id"]) == burn_message_id for m in initial_msgs)
 
+        # One client per account: each one keeps its own session cookie.
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             demo_login = await client.post(
                 "/api/v1/investigator/auth/login",
                 json={"username": demo_user, "password": demo_pw},
             )
             assert demo_login.status_code == 200, demo_login.text
-            demo_headers = {"Authorization": f"Bearer {demo_login.json()['session_token']}"}
+            assert "session_token" not in demo_login.json()
+            demo_headers: dict[str, str] = {}
 
             case_resp = await client.get(f"/api/v1/investigator/cases/{case_id}", headers=demo_headers)
             assert case_resp.status_code == 200, case_resp.text
@@ -358,21 +363,22 @@ async def test_demo_is_view_only_for_messages_and_burn(pool) -> None:
             assert burn_row is not None
             assert burn_row["consumed_at"] is None
 
-            other_login = await client.post(
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as other:
+            other_login = await other.post(
                 "/api/v1/investigator/auth/login",
                 json={"username": other_user, "password": other_pw},
             )
             assert other_login.status_code == 200, other_login.text
-            other_headers = {"Authorization": f"Bearer {other_login.json()['session_token']}"}
+            other_headers: dict[str, str] = {}
 
-            ok_send = await client.post(
+            ok_send = await other.post(
                 f"/api/v1/investigator/cases/{case_id}/messages",
                 headers=other_headers,
                 data={"envelope": envelope_json},
             )
             assert ok_send.status_code == 200, ok_send.text
 
-            ok_burn = await client.post(
+            ok_burn = await other.post(
                 f"/api/v1/investigator/cases/{case_id}/messages/{burn_message_id}/consume",
                 headers=other_headers,
             )

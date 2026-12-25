@@ -4,7 +4,7 @@ version = "1.1.2"
 description = "Post-Quantum-Ready Zero-Knowledge Anonymous Reporting & Secure Evidence Exchange Platform"
 requires-python = ">=3.11"
 dependencies = [
-    "fastapi==0.115.0",
+    "fastapi==0.136.3",
     "uvicorn[standard]==0.52.1",
     "asyncpg==0.31.0",
     "cryptography==50.0.0",

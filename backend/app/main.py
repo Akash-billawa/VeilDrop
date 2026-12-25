@@ -120,6 +120,34 @@ if s.cors_origins:
     )
 else:
     logger.info("CORS disabled (VEILDROP_CORS_ORIGINS empty); same-origin only")
+class StripServerHeadersMiddleware:
+    """Drop Server and X-Powered-By so responses name no software or version.
+
+    uvicorn is also started with --no-server-header; this covers any header
+    added by a library or a proxy in front of the app.
+    """
+
+    _DROP = frozenset({b"server", b"x-powered-by"})
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def _send(message) -> None:
+            if message["type"] == "http.response.start":
+                message = dict(message)
+                message["headers"] = [
+                    (k, v) for k, v in message.get("headers", []) if k.lower() not in self._DROP
+                ]
+            await send(message)
+
+        await self.app(scope, receive, _send)
+
+
 app.add_middleware(RequestLogMiddleware)
 app.add_middleware(CorrelationMiddleware)
 app.add_middleware(BodySizeLimitMiddleware, upload_max_bytes=s.effective_max_upload_size)
@@ -127,6 +155,8 @@ app.add_middleware(SecurityHeadersMiddleware)
 # gzip static assets and the HTML shell on the wire. Caddy also encodes zstd/gzip
 # in front of the app; Render serves directly through Cloudflare.
 app.add_middleware(GZipMiddleware, minimum_size=1024)
+# Outermost, so it sees the final header set from every other middleware.
+app.add_middleware(StripServerHeadersMiddleware)
 
 app.include_router(public.router)
 app.include_router(reporter.router)
@@ -166,30 +196,43 @@ async def global_handler(request: Request, exc: Exception):
     return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 
+READY_TIMEOUT_SECONDS = 2.0
+
+
+def _no_store(payload: dict, status_code: int = 200) -> JSONResponse:
+    return JSONResponse(status_code=status_code, content=payload, headers={"Cache-Control": "no-store"})
+
+
 @app.get("/health")
 async def health():
     """Liveness only: the process is up. It does not touch the database, so a
-    broken database does not restart a healthy process."""
-    return {
-        "status": "ok",
-        "service": "veildrop",
-        "version": __version__,
-        "build": get_settings().build_stamp or "dev",
-        "docs": "/docs" if get_settings().docs_enabled else None,
-    }
+    broken database does not restart a healthy process.
+
+    The body is intentionally minimal. Build stamps and version strings help
+    an attacker match known issues to this deployment, and nothing needs them.
+    """
+    return _no_store({"status": "ok"})
 
 
 @app.get("/ready")
 async def ready():
-    """Readiness: the app can reach the database and serve requests."""
+    """Readiness: the app can reach the database and serve requests.
+
+    The check is bounded so a hung database cannot hold the probe open. Errors
+    are logged server-side and never echoed to the caller.
+    """
     try:
         pool = await get_pool()
-        async with pool.acquire() as conn:
-            await conn.fetchval("SELECT 1")
-    except Exception:
-        logger.exception("Readiness check failed: database unreachable")
-        return JSONResponse(status_code=503, content={"status": "unavailable", "database": "down"})
-    return {"status": "ready", "database": "up", "version": __version__}
+
+        async def _probe() -> None:
+            async with pool.acquire() as conn:
+                await conn.fetchval("SELECT 1")
+
+        await asyncio.wait_for(_probe(), timeout=READY_TIMEOUT_SECONDS)
+    except Exception as exc:
+        logger.warning("Readiness check failed: %s", type(exc).__name__)
+        return _no_store({"status": "degraded", "db": "error"}, status_code=503)
+    return _no_store({"status": "ok", "db": "ok"})
 
 
 @app.get("/metrics", include_in_schema=False)
