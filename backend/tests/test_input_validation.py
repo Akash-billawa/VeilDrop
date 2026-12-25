@@ -312,6 +312,54 @@ async def test_evidence_upload_rejects_bad_or_large_metadata(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_evidence_upload_allows_hex_expansion_and_chunk_overhead(monkeypatch):
+    """A capped file's ciphertext is hex (2x) plus small chunk framing."""
+    from app.config import get_settings as config_get_settings
+
+    monkeypatch.setenv("VEILDROP_MAX_UPLOAD_SIZE", "1024")
+    config_get_settings.cache_clear()
+    max_encrypted = reporter_router.ev_svc.max_encrypted_size(1024)
+    captured = {}
+
+    async def fake_get_case(case_id):
+        return {"case_id": case_id, "status": "active", "reporter_proof_hash": proof_hash("a" * 64)}
+
+    async def fake_store(**kwargs):
+        captured.update(kwargs)
+        return {"evidence_id": "ev-1", "object_key": "x.enc", "encrypted_size": len(kwargs["encrypted_data"])}
+
+    monkeypatch.setattr(reporter_router.case_svc, "get_case", fake_get_case)
+    monkeypatch.setattr(reporter_router.ev_svc, "store", fake_store)
+    try:
+        transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            res = await client.post(
+                "/api/v1/reporter/cases/VEIL-TEST/evidence",
+                headers={"X-Reporter-Proof": "a" * 64},
+                data={
+                    "encrypted_data": "ab" * max_encrypted,
+                    "crypto_metadata": '{"version": 4}',
+                    "original_size": "1024",
+                },
+            )
+            assert res.status_code == 200
+            assert len(captured["encrypted_data"]) == max_encrypted
+
+            res = await client.post(
+                "/api/v1/reporter/cases/VEIL-TEST/evidence",
+                headers={"X-Reporter-Proof": "a" * 64},
+                data={
+                    "encrypted_data": "ab" * (max_encrypted + 1),
+                    "crypto_metadata": '{"version": 4}',
+                    "original_size": "1024",
+                },
+            )
+            assert res.status_code == 413
+    finally:
+        config_get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
 async def test_database_text_error_becomes_400(monkeypatch):
     import asyncpg
 

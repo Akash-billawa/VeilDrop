@@ -368,7 +368,11 @@ async def upload_evidence(
     if case["status"] in ("closed", "expired"):
         raise HTTPException(status_code=410, detail=f"Case is {case['status']}")
 
-    form = await request.form(max_part_size=get_settings().effective_max_upload_size)
+    upload_limit = get_settings().effective_max_upload_size
+    # encrypted_data is hex text: two characters per ciphertext byte, plus the
+    # small chunk framing overhead allowed by the storage service.
+    part_limit = max(ev_svc.max_encrypted_size(upload_limit) * 2, MAX_CRYPTO_METADATA_CHARS)
+    form = await request.form(max_part_size=part_limit)
     encrypted_data = form.get("encrypted_data")
     crypto_metadata = form.get("crypto_metadata")
     original_size = form.get("original_size")
@@ -391,9 +395,9 @@ async def upload_evidence(
 
     if not isinstance(meta, dict) or not json_is_storable(meta):
         raise HTTPException(status_code=400, detail="Invalid data format")
-    if len(enc) > get_settings().effective_max_upload_size:
+    if len(enc) > ev_svc.max_encrypted_size(upload_limit):
         raise HTTPException(status_code=413, detail="Evidence exceeds maximum size")
-    if size < 0 or size > get_settings().effective_max_upload_size:
+    if size < 0 or size > upload_limit:
         raise HTTPException(status_code=400, detail="Invalid original size")
 
     try:

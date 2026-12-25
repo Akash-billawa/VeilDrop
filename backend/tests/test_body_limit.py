@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import httpx
 from app.main import app
-from app.middleware.security import DEFAULT_BODY_LIMIT_BYTES
+from app.middleware.security import DEFAULT_BODY_LIMIT_BYTES, BodySizeLimitMiddleware
 
 
 class TestBodyLimit:
@@ -51,6 +51,40 @@ class TestBodyLimit:
 
         # No Content-Length header: only byte counting can catch this.
         assert await raw_post(1024 * 1024, DEFAULT_BODY_LIMIT_BYTES // (1024 * 1024) + 2) == 413
+
+    async def test_upload_body_limit_allows_hex_expansion(self) -> None:
+        """A 5 MiB file becomes ~10 MiB of hex plus multipart framing."""
+        called = {"inner": False}
+
+        async def inner(scope, receive, send) -> None:
+            called["inner"] = True
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+        middleware = BodySizeLimitMiddleware(inner, upload_max_bytes=5 * 1024 * 1024)
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": "/api/v1/reporter/cases/VEIL-TEST/evidence",
+            "raw_path": b"/api/v1/reporter/cases/VEIL-TEST/evidence",
+            "query_string": b"",
+            "root_path": "",
+            "headers": [(b"content-length", str(8 * 1024 * 1024).encode())],
+            "server": ("test", 80),
+            "client": ("127.0.0.1", 12345),
+        }
+
+        async def receive() -> dict:
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message: dict) -> None:
+            return None
+
+        await middleware(scope, receive, send)
+        assert called["inner"] is True
 
     async def test_small_request_still_works(self) -> None:
         transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)

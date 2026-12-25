@@ -132,6 +132,100 @@ async function testV3Codec() {
   ok("v3 chunked codec: roundtrip, bucket, tamper, reorder, wrong-id, empty");
 }
 
+function u32be(n) {
+  return new Uint8Array([(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]);
+}
+
+async function testBucketCap() {
+  const max5 = 5 * 1024 * 1024;
+  const fourHalf = 4.5 * 1024 * 1024;
+  assert.strictEqual(C.bucketSize(fourHalf, max5), fourHalf);
+  assert.strictEqual(C.bucketSize(4.9 * 1024 * 1024, max5), max5);
+  assert.strictEqual(C.bucketSize(max5, max5), max5);
+  const dek = C.randomBytes(32);
+  const data = C.randomBytes(fourHalf);
+  const blob = await C.encryptFileV4(dek, "file-cap-4.5m", data, max5);
+  assert.ok(blob.length <= max5, `4.5 MiB file must fit a 5 MiB cap (blob ${blob.length})`);
+  const out = await C.decryptFileAny(dek, "file-cap-4.5m", blob);
+  assert.strictEqual(Buffer.compare(Buffer.from(out), Buffer.from(data)), 0);
+  ok("size buckets respect the upload cap and 4.5 MiB fits 5 MiB");
+}
+
+async function testLargeChunkCount() {
+  const dek = C.randomBytes(32);
+  const data = new Uint8Array(17 * 1024 * 1024);
+  for (let i = 0; i < data.length; i++) data[i] = i % 251;
+  const blob = await C.encryptFileV4(dek, "file-large-v4", data);
+  assert.strictEqual(C.isV3Blob(blob), true);
+  assert.strictEqual(C.bytesToHex(blob.slice(0, 4)), "56445634"); // VDV4
+  const expectedChunks = 17 * 1024 * 1024 / C.CHUNK_SIZE;
+  assert.strictEqual(((blob[8] << 24) | (blob[9] << 16) | (blob[10] << 8) | blob[11]) >>> 0, expectedChunks);
+  assert.ok(expectedChunks > 255);
+  const out = await C.decryptFileAny(dek, "file-large-v4", blob);
+  assert.strictEqual(Buffer.compare(Buffer.from(out), Buffer.from(data)), 0);
+  await assert.rejects(() => C.decryptFileAny(dek, "file-large-v4", blob.slice(0, blob.length - 1)));
+  const lastRecord = 4 + 12 + C.CHUNK_SIZE + 16;
+  await assert.rejects(() => C.decryptFileAny(dek, "file-large-v4", blob.slice(0, blob.length - lastRecord)));
+  const tampered = new Uint8Array(blob);
+  tampered[blob.length - 1] ^= 1;
+  await assert.rejects(() => C.decryptFileAny(dek, "file-large-v4", tampered));
+  await assert.rejects(() => C.decryptFileAny(dek, "file-other", blob));
+  ok("v4 header handles >255 chunks; truncation and tamper rejected");
+}
+
+async function buildLegacyV3Blob(dek, objectId, chunks, headerByte) {
+  const total = chunks.length;
+  const plainLen = chunks.reduce((sum, c) => sum + c.length, 0);
+  const header = new Uint8Array(9);
+  header.set([0x56, 0x44, 0x56, 0x33], 0); // VDV3
+  header.set(u32be(plainLen), 4);
+  header[8] = headerByte;
+  const parts = [header];
+  for (let i = 0; i < total; i++) {
+    const key = await C.hkdf(dek, C.toBytes(`chunk|${objectId}|${i}|v3`), 32, new Uint8Array(32));
+    const aad = C.toBytes(`veildrop:chunk:${objectId}:${i}/${total}:v3`);
+    const r = await C.aesGcmEncrypt(key, chunks[i], aad);
+    const rec = new Uint8Array(4 + 12 + r.ciphertext.length + 16);
+    rec.set(u32be(r.ciphertext.length + 16), 0);
+    rec.set(r.nonce, 4);
+    rec.set(r.ciphertext, 16);
+    rec.set(r.tag, 16 + r.ciphertext.length);
+    parts.push(rec);
+  }
+  const totalLen = parts.reduce((sum, p) => sum + p.length, 0);
+  const out = new Uint8Array(totalLen);
+  let off = 0;
+  for (const part of parts) { out.set(part, off); off += part.length; }
+  return out;
+}
+
+async function testLegacyV3WrappedChunkCount() {
+  const dek = C.randomBytes(32);
+  const objectId = "file-legacy-wrapped";
+  const chunks = Array.from({ length: 256 }, (_, i) =>
+    Uint8Array.from({ length: 16 }, (_, j) => (i * 31 + j) & 255)
+  );
+  const blob = await buildLegacyV3Blob(dek, objectId, chunks, 0);
+  assert.strictEqual(blob[8], 0); // 256 chunks wrapped in the legacy byte
+  const expected = Buffer.concat(chunks.map((c) => Buffer.from(c)));
+  const out = await C.decryptFileAny(dek, objectId, blob);
+  assert.strictEqual(Buffer.compare(Buffer.from(out), expected), 0);
+
+  const badHeader = new Uint8Array(blob);
+  badHeader[8] = 1;
+  await assert.rejects(() => C.decryptFileAny(dek, objectId, badHeader), "header count must match layout");
+  const recordLen = 4 + 12 + 16 + 16;
+  await assert.rejects(() => C.decryptFileAny(dek, objectId, blob.slice(0, blob.length - recordLen)));
+  await assert.rejects(() => C.decryptFileAny(dek, objectId, blob.slice(0, blob.length - 1)));
+  const trailing = new Uint8Array(blob.length + 4);
+  trailing.set(blob, 0);
+  await assert.rejects(() => C.decryptFileAny(dek, objectId, trailing));
+  const corrupt = new Uint8Array(blob);
+  corrupt[blob.length - 1] ^= 1;
+  await assert.rejects(() => C.decryptFileAny(dek, objectId, corrupt));
+  ok("legacy v3 blobs with wrapped chunk counts still decrypt; checks enforced");
+}
+
 (async () => {
   await testRandomAndHex();
   await testWrapUnwrap();
@@ -143,5 +237,8 @@ async function testV3Codec() {
   await testVectorObjects();
   await testAadParsing();
   await testV3Codec();
+  await testBucketCap();
+  await testLargeChunkCount();
+  await testLegacyV3WrappedChunkCount();
   console.log("\n" + passed + " checks passed.");
 })().catch((e) => { console.error("FAILED:", e); process.exit(1); });

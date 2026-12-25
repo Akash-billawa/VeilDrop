@@ -37,7 +37,9 @@ class BodySizeLimitMiddleware:
         default_max_bytes: int = DEFAULT_BODY_LIMIT_BYTES,
     ) -> None:
         self.app = app
-        self.upload_limit = upload_max_bytes + UPLOAD_OVERHEAD_BYTES
+        # The upload form carries encrypted_data as a hex string, which is
+        # twice the ciphertext byte length. Allow that plus multipart framing.
+        self.upload_limit = upload_max_bytes * 2 + UPLOAD_OVERHEAD_BYTES
         self.default_limit = default_max_bytes
 
     def _is_upload(self, scope) -> bool:

@@ -14,13 +14,26 @@ from ..validation import json_is_storable
 logger = logging.getLogger(__name__)
 
 SIZE_BUCKETS = (1024, 4096, 16384, 65536, 262144, 1048576)
+LARGE_BUCKET_STEP = 262144
+# Chunked client envelopes add a small fixed framing per 64 KiB chunk.
+CRYPTO_CHUNK_SIZE = 65536
+CRYPTO_CHUNK_OVERHEAD = 32
+CRYPTO_HEADER_OVERHEAD = 12
 BUCKET_CONTENT_TYPE = "application/octet-stream"
+
+
+def max_encrypted_size(limit: int) -> int:
+    """Largest encrypted blob for a file whose padded plaintext is <= limit."""
+    if limit <= 0:
+        return limit
+    chunks = max(1, (limit + CRYPTO_CHUNK_SIZE - 1) // CRYPTO_CHUNK_SIZE)
+    return limit + CRYPTO_HEADER_OVERHEAD + chunks * CRYPTO_CHUNK_OVERHEAD
 
 
 def size_bucket(n: int) -> int:
     """Round a client-claimed size up to the next padded bucket.
 
-    The vault stores bucket sizes only, never a true file size: for v3
+    The vault stores bucket sizes only, never a true file size: for v3/v4
     evidence the browser already sends the bucket, and for legacy uploads
     this normalisation keeps the column bucket-shaped either way.
     """
@@ -29,10 +42,7 @@ def size_bucket(n: int) -> int:
     for bucket in SIZE_BUCKETS:
         if n <= bucket:
             return bucket
-    size = SIZE_BUCKETS[-1]
-    while size < n:
-        size *= 2
-    return size
+    return ((n + LARGE_BUCKET_STEP - 1) // LARGE_BUCKET_STEP) * LARGE_BUCKET_STEP
 
 
 async def store(
@@ -50,10 +60,10 @@ async def store(
     if not json_is_storable(crypto_metadata):
         raise ValueError("crypto_metadata contains invalid text")
     upload_limit = settings.effective_max_upload_size
-    if len(encrypted_data) > upload_limit:
+    if len(encrypted_data) > max_encrypted_size(upload_limit):
         raise ValueError(f"Evidence exceeds maximum size of {upload_limit} bytes")
     if original_size < 0 or original_size > upload_limit:
-        raise ValueError("original_size is out of range")
+        raise ValueError(f"original_size is out of range (maximum {upload_limit} bytes)")
 
     content_hash = hashlib.sha256(encrypted_data).hexdigest()
     object_key = f"{content_hash}.enc"
