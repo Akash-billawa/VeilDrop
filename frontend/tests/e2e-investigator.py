@@ -22,10 +22,14 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
+import os
 import re
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -33,6 +37,10 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT.parent / "backend"
 INV_USER = "e2e.inv"
 INV_PASS = "E2e-Inv!Pass#2026"
+ADMIN_USER = "e2e.admin"
+ADMIN_PASS = "E2e-Admin!Pass#2026"
+DEMO_USER = "e2e.demo"
+DEMO_PASS = "E2e-Demo!Pass#2026"
 TITLE = "E2E interactive report"
 
 
@@ -252,12 +260,110 @@ def open_reporter_case(page, url: str, case_id: str, secret: str) -> None:
     page.wait_for_timeout(3500)
 
 
-def inv_login(page, url: str) -> None:
+def _http_request(
+    url: str,
+    method: str = "GET",
+    token: str | None = None,
+    json_body: dict | None = None,
+    form_body: dict | None = None,
+) -> tuple[int, dict]:
+    headers: dict[str, str] = {"Accept": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    data = None
+    if json_body is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(json_body).encode("utf-8")
+    elif form_body is not None:
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+        data = urllib.parse.urlencode(form_body).encode("utf-8")
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            return resp.status, json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as exc:
+        raw = exc.read().decode("utf-8", errors="replace")
+        try:
+            body = json.loads(raw) if raw else {}
+        except json.JSONDecodeError:
+            body = {"detail": raw}
+        return exc.code, body
+
+
+def setup_demo_user(case_id: str, base_url: str) -> tuple[str, str, str, str, str]:
+    async def _ensure_account(pool, auth, username: str, password: str, role: str, display: str) -> str:
+        async with pool.acquire() as conn:
+            uid = await conn.fetchval(
+                "SELECT investigator_id FROM investigators WHERE username = $1",
+                username,
+            )
+        if uid is None:
+            uid = (
+                await auth.create_investigator(username, password, role, display)
+            )["investigator_id"]
+        else:
+            uid = str(uid)
+            async with pool.acquire() as conn:
+                await conn.execute(
+                    "UPDATE investigators SET password_hash = $1, active = true, role = $3 WHERE username = $2",
+                    auth.hash_password(password),
+                    username,
+                    role,
+                )
+        return uid
+
+    async def prep(pool, auth, case_svc, env_svc):
+        admin_id = await _ensure_account(pool, auth, ADMIN_USER, ADMIN_PASS, "security_admin", "E2E Admin")
+        demo_id = await _ensure_account(pool, auth, DEMO_USER, DEMO_PASS, "investigator", "E2E Demo")
+        async with pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE investigators SET is_demo = true WHERE username = $1",
+                DEMO_USER,
+            )
+        admin_session = await auth.create_session(admin_id)
+        demo_session = await auth.create_session(demo_id)
+        return (
+            admin_session["session_token"],
+            demo_id,
+            DEMO_USER,
+            DEMO_PASS,
+            demo_session["session_token"],
+        )
+
+    admin_token, demo_id, demo_user, demo_pass, demo_token = db(prep)
+
+    status, body = _http_request(
+        f"{base_url}/api/v1/admin/assignments",
+        method="POST",
+        token=admin_token,
+        json_body={"case_id": case_id, "investigator_id": demo_id, "permission": "write"},
+    )
+    if status not in (200, 409):
+        raise RuntimeError(f"demo assignment failed: {status} {body}")
+
+    status, body = _http_request(
+        f"{base_url}/api/v1/admin/envelopes",
+        method="POST",
+        token=admin_token,
+        json_body={"case_id": case_id, "investigator_id": demo_id, "wrapped_dek": "aa" * 32},
+    )
+    if status not in (200, 409):
+        raise RuntimeError(f"demo envelope failed: {status} {body}")
+
+    return admin_token, demo_id, demo_user, demo_pass, demo_token
+
+
+def inv_login_creds(page, url: str, user: str, pw: str) -> None:
     page.goto(f"{url}/#/investigator/login", wait_until="networkidle")
-    page.fill("#i-username", INV_USER)
-    page.fill("#i-password", INV_PASS)
+    page.fill("#i-username", user)
+    page.fill("#i-password", pw)
     page.click("#login-form button[type='submit']")
     page.wait_for_timeout(3000)
+
+
+def inv_login(page, url: str) -> None:
+    inv_login_creds(page, url, INV_USER, INV_PASS)
 
 
 def inv_open(page, url: str, case_id: str, secret: str) -> None:
@@ -313,6 +419,17 @@ def main() -> int:
             ipage = browser.new_context().new_page()
             ierrors: list[str] = []
             ipage.on("pageerror", lambda exc: ierrors.append(str(exc)))
+            dv_user = os.environ.get("VEILDROP_DEMO_VIEWER_USERNAME", "")
+            dv_pass = os.environ.get("VEILDROP_DEMO_VIEWER_PASSWORD", "")
+            ipage.goto(f"{args.url}/#/investigator/login", wait_until="networkidle")
+            ipage.wait_for_timeout(800)
+            viewer_box = ipage.query_selector("#viewer-demo-box")
+            if dv_user and dv_pass:
+                box_text = viewer_box.inner_text() if viewer_box else ""
+                viewer_ok = viewer_box is not None and dv_user in box_text and dv_pass in box_text
+            else:
+                viewer_ok = viewer_box is None
+            checks.append(("viewer demo box matches config", viewer_ok))
             inv_login(ipage, args.url)
             checks.append(("investigator logged in", "login" not in ipage.url))
             ipage.goto(f"{args.url}/#/investigator/overview", wait_until="networkidle")
@@ -320,6 +437,52 @@ def main() -> int:
             checks.append(
                 ("expiry shows a future time", "Expires just now" not in ipage.inner_text("body"))
             )
+            search_ok = bool(
+                ipage.evaluate(
+                    """(caseId) => {
+                      const input = document.querySelector('[data-search]');
+                      const countEl = document.querySelector('[data-search-count]');
+                      const host = document.querySelector('#page-host');
+                      if (!input || !countEl || !host) return false;
+                      const keyOf = (el, i) => el.dataset.caseId || el.dataset.href || el.getAttribute('href') || ('row-' + i);
+                      const visible = (el) => getComputedStyle(el).display !== 'none' && el.getClientRects().length > 0;
+                      const rows = () => Array.from(host.querySelectorAll('.case-row[data-searchable], tr[data-searchable]'));
+                      const fire = (val) => {
+                        input.value = val;
+                        input.dispatchEvent(new Event('input', { bubbles: true }));
+                      };
+                      const allRows = rows();
+                      if (!allRows.length) return false;
+                      const total = new Set(allRows.map((el, i) => keyOf(el, i))).size;
+                      const q = caseId.toLowerCase();
+                      fire(caseId);
+                      const matchedKeys = new Set();
+                      for (let i = 0; i < allRows.length; i++) {
+                        const el = allRows[i];
+                        const hit = el.textContent.toLowerCase().includes(q);
+                        const vis = visible(el);
+                        if (hit) {
+                          if (!vis) return false;
+                          matchedKeys.add(keyOf(el, i));
+                        } else if (vis) {
+                          return false;
+                        }
+                      }
+                      const expectedCount = matchedKeys.size + ' of ' + total + ' cases';
+                      if (matchedKeys.size !== 1) return false;
+                      if ((countEl.textContent || '').trim() !== expectedCount) return false;
+                      fire('zz-no-such-case-zz');
+                      if (allRows.some((el) => visible(el))) return false;
+                      if (!host.querySelector('.search-empty')) return false;
+                      fire('');
+                      if (allRows.some((el) => !visible(el))) return false;
+                      if ((countEl.textContent || '').trim() !== '') return false;
+                      return true;
+                    }""",
+                    case_id,
+                )
+            )
+            checks.append(("overview search hides rows and counts distinct cases", search_ok))
             ipage.goto(
                 f"{args.url}/#/investigator/case/{case_id}", wait_until="networkidle"
             )
@@ -363,6 +526,8 @@ def main() -> int:
 
         perm = grant_write(case_id)
         print(f"[e2e] permission granted: {perm}")
+        _admin_tok, _demo_id, demo_user, demo_pass, demo_token = setup_demo_user(case_id, args.url)
+        print(f"[e2e] demo user {demo_user} assigned write to {case_id}")
 
         with sync_playwright() as p:
             browser = p.chromium.launch()
@@ -400,6 +565,89 @@ def main() -> int:
             rpage.click("#composer-burn")
             rpage.click("[data-confirm-burn]")
             rpage.wait_for_timeout(2500)
+
+            dctx = browser.new_context()
+            dpage = dctx.new_page()
+            derrors: list[str] = []
+            dpage.on("pageerror", lambda exc: derrors.append(str(exc)))
+            inv_login_creds(dpage, args.url, demo_user, demo_pass)
+            inv_open(dpage, args.url, case_id, secret)
+            dtext = dpage.inner_text("body")
+            checks.append(("demo decrypts the report", TITLE in dtext))
+            demo_composer_ok = bool(
+                dpage.evaluate(
+                    """() => {
+                      const msg = document.querySelector('#inv-msg');
+                      const send = document.querySelector('#inv-send');
+                      const burn = document.querySelector('#inv-burn');
+                      const note = document.querySelector('#inv-composer-note');
+                      return !!msg && !!send && !!burn && !!note
+                        && msg.disabled === true
+                        && send.disabled === true
+                        && burn.disabled === true
+                        && /view-only/i.test(note.textContent || '');
+                    }"""
+                )
+            )
+            checks.append(("demo composer controls disabled with reason", demo_composer_ok))
+            demo_burn_ok = bool(
+                dpage.evaluate(
+                    """() => {
+                      const btn = document.querySelector('[data-reveal]');
+                      const bodyText = document.body.innerText || '';
+                      return !!btn && btn.disabled === true && /view-only/i.test(bodyText + ' ' + (btn.title || ''));
+                    }"""
+                )
+            )
+            checks.append(("demo burn reveal disabled with reason", demo_burn_ok))
+            dummy_env = json.dumps({
+                "version": 1,
+                "suite_id": "veildrop-message-aes256gcm-v1",
+                "nonce": "00" * 12,
+                "tag": "00" * 16,
+                "aad": "00" * 16,
+                "ciphertext": "00" * 16,
+                "crypto_version": 1,
+            })
+            send_status, send_body = _http_request(
+                f"{args.url}/api/v1/investigator/cases/{case_id}/messages",
+                method="POST",
+                token=demo_token,
+                form_body={"envelope": dummy_env, "burn_after_read": "false"},
+            )
+            checks.append(
+                (
+                    "demo API refuses message send",
+                    send_status == 403 and "view-only" in str(send_body.get("detail", "")).lower(),
+                )
+            )
+            case_status, case_body = _http_request(
+                f"{args.url}/api/v1/investigator/cases/{case_id}",
+                method="GET",
+                token=demo_token,
+            )
+            burn_id = None
+            if case_status == 200:
+                for m in case_body.get("messages") or []:
+                    if m.get("burn_after_read") and not m.get("consumed_at"):
+                        burn_id = m.get("message_id")
+                        break
+            if burn_id:
+                consume_status, consume_body = _http_request(
+                    f"{args.url}/api/v1/investigator/cases/{case_id}/messages/{burn_id}/consume",
+                    method="POST",
+                    token=demo_token,
+                )
+                demo_consume_ok = (
+                    consume_status == 403
+                    and "view-only" in str(consume_body.get("detail", "")).lower()
+                )
+            else:
+                demo_consume_ok = False
+            checks.append(("demo API refuses burn consume", demo_consume_ok))
+            checks.append(("no page errors (demo)", not derrors))
+            dpage.close()
+            dctx.close()
 
             ipage.reload(wait_until="networkidle")
             inv_open(ipage, args.url, case_id, INV_PASS)

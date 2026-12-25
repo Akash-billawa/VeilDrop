@@ -1,15 +1,15 @@
 {
   "generated_by": "scripts/build-frontend.cjs",
   "entry": {
-    "app": "js/app-AJL2DZ7P.js"
+    "app": "js/app-OUU6NFDF.js"
   },
   "routes": {
     "reporter": "js/reporter-AFLDOFYU.js",
-    "investigator": "js/investigator-OE46A5HD.js"
+    "investigator": "js/investigator-PE2DFFOR.js"
   },
   "styles": [
     "css/tokens.8f5e3cfc.css",
-    "css/base.9f356810.css",
+    "css/base.54f490b8.css",
     "css/components.5e61bd91.css",
     "css/pages.18ea2f51.css",
     "css/site.7a98024c.css"
@@ -19,7 +19,7 @@
     "jetbrains-mono": "fonts/jetbrains-mono.83c005d4.woff2"
   },
   "files": {
-    "css/base.9f356810.css": "sha384-i5nrOaqwutwyc1Y0hj3lrVXIjjUfJ6WPu40IsGMPDi04nWUx2sSOe0+zpfxyxPht",
+    "css/base.54f490b8.css": "sha384-RMCkWVD+Xle6cGrzmGjh7Pky9nooGzSZ0bI1W/6wU9L5aNwAlsILK/o/hfgcFczq",
     "css/components.5e61bd91.css": "sha384-dyRlLTBGux2A7K8SlurlO/lmwVfUIWOb6Tz3Ohea/f5+bOCrHcuzqFxOhS3WxXlZ",
     "css/pages.18ea2f51.css": "sha384-OEbY2INSnxbJFqs0wVHcrCdn7WcpTlE2bQH7nsca5/iV224xrym+Pkxi1brhGlCJ",
     "css/site.7a98024c.css": "sha384-7DhtmwErw6itcBlmYt7FXZ7n9tcoSJDDiygaUjXjnxSKqd0UqcN/IX/mPLtxRheU",
@@ -29,9 +29,9 @@
     "fonts/jetbrains-mono-ext.db5ff4db.woff2": "sha384-md7lI+WpzcaSgfuu+hCajR6cBH9KQiGR2BEnokGhah1MOLT+PY8Tb5r5PUYGeiuQ",
     "fonts/jetbrains-mono.83c005d4.woff2": "sha384-9wWypBPwJyfsOnJFplExHD+Wz+6/I6+rtL7ITgA/6wSPgpj+tnQovOLWM9j2rhOF",
     "img/logo.713d7622.png": "sha384-+tqLjjpRYuPWFzBqHPXrGpNtTuiaqH+227oLqBtAu1MQrp3kafAaP7sYk94vbP+t",
-    "js/app-AJL2DZ7P.js": "sha384-1+shjZo/TxeHY7ADxeneNGvGgRfRshaECd2Q6xjj6W1MhaS9W1pTHgc6QdZUBfaX",
+    "js/app-OUU6NFDF.js": "sha384-lkyRMeNBQoUGXLrZTyX2xsDGXko3zIAIjjHyZ1vhLt2iA7F9UdpCwFpRETvR0ZEQ",
     "js/chunk-3N7355UW.js": "sha384-LTxB7MgNWfY1OfGgCyG3pS7igXVzio3tjNVQzbe940B+SJV1SGe9flTdLEA6My5J",
-    "js/investigator-OE46A5HD.js": "sha384-J9vuQneJhBz8MQhIrvb8v75++zCBUKay2RR9hqeH2LsIhMSPLEuFSS90ejxDe7P3",
+    "js/investigator-PE2DFFOR.js": "sha384-+9MNK9QANIJakgPOWsjcG8iW6U1grqb6bnEwWZHMjXkmKmZ4k+HykQH28ciFjgLg",
     "js/reporter-AFLDOFYU.js": "sha384-JlXh0B8lxUu9iOHejBJLMKNu59ku8d39ARula4QSvquX79/26xEwAXepwnd0RR8C"
   }
 }

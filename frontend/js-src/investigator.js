@@ -300,6 +300,8 @@ window.VeilInvestigator = (() => {
   /* ---------- Login ---------- */
   function renderLogin(mount) {
     session = loadSession();
+    const cfg = window.VeilConfig || {};
+    const demoViewer = cfg.demoViewer && cfg.demoViewer.username && cfg.demoViewer.password ? cfg.demoViewer : null;
     mount.innerHTML = `
       <div class="site inv-login">
         <header class="site-nav" role="banner">
@@ -352,7 +354,19 @@ window.VeilInvestigator = (() => {
               </form>
               <button class="btn btn-ghost btn-block" type="button" id="passkey-login">Sign in with passkey</button>
               <p class="field-hint" id="passkey-hint">No passkey yet? Add one in Settings after password sign-in.</p>
-            </div>
+            </div>${demoViewer ? `
+              <section class="card card-pad mt-4" id="viewer-demo-box" aria-labelledby="viewer-demo-title">
+                <h2 id="viewer-demo-title">Viewer demo</h2>
+                <p class="field-hint">Shared read-only demo account. You can open and decrypt assigned cases; sending messages and burn-on-read are disabled.</p>
+                <div class="field">
+                  <span class="field-hint">Handle</span>
+                  <div class="mono">${esc(demoViewer.username)}</div>
+                </div>
+                <div class="field">
+                  <span class="field-hint">Password</span>
+                  <div class="mono">${esc(demoViewer.password)}</div>
+                </div>
+              </section>` : ""}
           </div>
         </main>
       </div>`;
@@ -527,12 +541,15 @@ window.VeilInvestigator = (() => {
       const queryText = searchInput.value.trim();
       const q = queryText.toLowerCase();
       const rows = Array.from(host.querySelectorAll(".case-row[data-searchable], tr[data-searchable]"));
-      let shown = 0;
-      rows.forEach((el) => {
+      const keyOf = (el, i) => el.dataset.caseId || el.dataset.href || el.getAttribute("href") || ("row-" + i);
+      const totalCases = new Set(rows.map((el, i) => keyOf(el, i))).size;
+      const shownCases = new Set();
+      rows.forEach((el, i) => {
         const hit = !q || el.textContent.toLowerCase().includes(q);
         el.hidden = !hit;
-        if (hit) shown++;
+        if (hit) shownCases.add(keyOf(el, i));
       });
+      const shown = shownCases.size;
       let empty = host.querySelector(".search-empty");
       if (q && rows.length && shown === 0) {
         if (!empty) {
@@ -545,7 +562,7 @@ window.VeilInvestigator = (() => {
         empty.remove();
       }
       if (q && rows.length) {
-        searchCount.textContent = shown + " of " + rows.length + " cases";
+        searchCount.textContent = shown + " of " + totalCases + " cases";
         searchCount.classList.add("show");
       } else {
         searchCount.textContent = "";
@@ -638,7 +655,7 @@ window.VeilInvestigator = (() => {
     const name = session.username || "Investigator";
 
     const row = (c) => `
-      <a class="case-row" href="#/investigator/case/${encodeURIComponent(c.case_id)}" data-searchable>
+      <a class="case-row" href="#/investigator/case/${encodeURIComponent(c.case_id)}" data-case-id="${esc(c.case_id)}" data-searchable>
         <div>
           <div class="row row-tight">
             <span class="badge ${statusClass(c.status)}"><span class="dot"></span> ${esc(statusLabel(c.status))}</span>
@@ -791,7 +808,7 @@ window.VeilInvestigator = (() => {
         return;
       }
       tbody.innerHTML = slice.map((c) => `
-        <tr data-href="/investigator/case/${encodeURIComponent(c.case_id)}" data-searchable>
+        <tr data-href="/investigator/case/${encodeURIComponent(c.case_id)}" data-case-id="${esc(c.case_id)}" data-searchable>
           <td data-label="Case">
             <div class="case-title">${esc(categoryOf(c))}</div>
             <div class="mono muted">${esc(c.case_id)}</div>
@@ -967,7 +984,7 @@ window.VeilInvestigator = (() => {
 
     const body = rows.length
       ? rows.map((c) => `
-        <tr data-href="/investigator/case/${encodeURIComponent(c.case_id)}" data-searchable>
+        <tr data-href="/investigator/case/${encodeURIComponent(c.case_id)}" data-case-id="${esc(c.case_id)}" data-searchable>
           <td data-label="Case">
             <div class="case-title">${esc(categoryOf(c))}</div>
             <div class="mono muted">${esc(c.case_id)}</div>
@@ -1179,6 +1196,21 @@ window.VeilInvestigator = (() => {
         </div>`;
     }
     if (isUnlocked && m.burn_after_read && m.sender_type === "reporter" && !m.consumed_at) {
+      const demoViewOnly = !!(session && session.is_demo);
+      if (demoViewOnly) {
+        return `
+        <div class="burn-card sealed-card" data-burn="${esc(m.message_id)}">
+          <span class="file-icon icon-warning">${U.icon("flame")}</span>
+          <div class="flex-1">
+            <div class="row row-tight">
+              <strong class="text-warning">Burn-on-read message</strong>
+            </div>
+            <div class="file-info mt-1">${U.timeAgo(m.created_at)} · Sealed under the case envelope</div>
+            <div class="file-info">A one-time message from the reporter is waiting. The demo account is view-only, so it cannot be revealed here.</div>
+          </div>
+          <button class="btn btn-danger" data-reveal="${esc(m.message_id)}" title="View-only demo: revealing burn-on-read messages is disabled" disabled>Reveal message</button>
+        </div>`;
+      }
       return `
         <div class="burn-card sealed-card" data-burn="${esc(m.message_id)}">
           <span class="file-icon icon-warning">${U.icon("flame")}</span>
@@ -1224,7 +1256,8 @@ window.VeilInvestigator = (() => {
     if (!Array.isArray(data.messages)) data.messages = [];
     const messages = data.messages;
     const hasEnvelope = data.envelope && data.envelope.wrapped_dek;
-    const canWrite = data.permission !== "read";
+    const demoReadOnly = !!(session && session.is_demo);
+    const canWrite = data.permission !== "read" && !demoReadOnly;
     let dek = data._dek || null;
     const unlockedAtStart = !!dek;
 
@@ -1234,8 +1267,9 @@ window.VeilInvestigator = (() => {
       const isUnlocked = !!dek;
       thread.innerHTML = messages.length
         ? messages.map((m) => sealedMsgCard(m, isUnlocked)).join("")
-        : emptyState(U.icon("edit"), "No messages yet", "Send a message below to start the conversation.");
+        : emptyState(U.icon("edit"), "No messages yet", demoReadOnly ? "" : "Send a message below to start the conversation.");
       thread.querySelectorAll("[data-reveal]").forEach((btn) => btn.addEventListener("click", async () => {
+        if (session && session.is_demo) { U.toast("The demo account is view-only.", "error"); return; }
         const id = btn.dataset.reveal;
         const msg = messages.find((m) => m.message_id === id);
         if (!msg || !dek) return;
@@ -1310,7 +1344,7 @@ window.VeilInvestigator = (() => {
           </div>
         </div>`}
         <div class="thread" id="inv-thread">
-          ${messages.length ? messages.map((m) => sealedMsgCard(m, unlockedAtStart)).join("") : emptyState(U.icon("edit"), "No messages yet", "Send a message below to start the conversation.")}
+          ${messages.length ? messages.map((m) => sealedMsgCard(m, unlockedAtStart)).join("") : emptyState(U.icon("edit"), "No messages yet", demoReadOnly ? "" : "Send a message below to start the conversation.")}
         </div>
         ${hasEnvelope ? (canWrite ? `
         <div class="composer mt-4">
@@ -1320,6 +1354,17 @@ window.VeilInvestigator = (() => {
             <div class="composer-note" id="inv-composer-note">${U.icon("lock")} <span>${unlockedAtStart ? "Sealed locally · Ctrl+Enter to send" : "Unlock the conversation to write a message"}</span></div>
             <div class="row-tight">
               <button class="btn btn-secondary" id="inv-burn" type="button" title="Send as burn-on-read" disabled>${U.icon("flame")} Burn-on-read</button>
+              <button class="btn btn-primary" id="inv-send" type="button" disabled>${U.icon("edit")} Send</button>
+            </div>
+          </div>
+        </div>` : demoReadOnly ? `
+        <div class="composer mt-4" data-demo-locked="true">
+          <label for="inv-msg" class="sr-only">Message to reporter</label>
+          <textarea class="input" id="inv-msg" rows="2" placeholder="View-only demo account" aria-describedby="inv-composer-note" disabled></textarea>
+          <div class="composer-toolbar">
+            <div class="composer-note" id="inv-composer-note">${U.icon("lock")} <span>View-only demo: sending messages and burn-on-read are disabled.</span></div>
+            <div class="row-tight">
+              <button class="btn btn-secondary" id="inv-burn" type="button" title="View-only demo: burn-on-read is disabled" disabled>${U.icon("flame")} Burn-on-read</button>
               <button class="btn btn-primary" id="inv-send" type="button" disabled>${U.icon("edit")} Send</button>
             </div>
           </div>
@@ -1348,12 +1393,18 @@ window.VeilInvestigator = (() => {
       const unlockBtnHtml = unlockBtn ? unlockBtn.innerHTML : "";
       const setComposerState = (unlocked) => {
         if (!msgInput) return;
-        msgInput.disabled = !unlocked;
-        if (sendBtn) sendBtn.disabled = !unlocked;
+        const allow = unlocked && !demoReadOnly;
+        msgInput.disabled = !allow;
+        if (sendBtn) sendBtn.disabled = !allow;
         const b = ws.querySelector("#inv-burn");
-        if (b) b.disabled = !unlocked;
-        msgInput.placeholder = unlocked ? "Write a message… (sealed on your device before sending)" : "Unlock the conversation to write a message";
-        if (composerNote) composerNote.textContent = unlocked ? "Sealed locally · Ctrl+Enter to send" : "Unlock the conversation to write a message";
+        if (b) b.disabled = !allow;
+        if (demoReadOnly) {
+          msgInput.placeholder = "View-only demo account";
+          if (composerNote) composerNote.textContent = "View-only demo: sending messages and burn-on-read are disabled.";
+        } else {
+          msgInput.placeholder = unlocked ? "Write a message… (sealed on your device before sending)" : "Unlock the conversation to write a message";
+          if (composerNote) composerNote.textContent = unlocked ? "Sealed locally · Ctrl+Enter to send" : "Unlock the conversation to write a message";
+        }
       };
       setComposerState(unlockedAtStart);
       const clearUnlockErrors = () => {
@@ -1494,6 +1545,7 @@ window.VeilInvestigator = (() => {
 
       if (sendBtn) {
         const finishSend = async (burn) => {
+          if (demoReadOnly) { U.toast("The demo account is view-only.", "error"); return; }
           if (!dek) { U.toast("Unlock the conversation first.", "error"); return; }
           const text = (msgInput.value || "").trim();
           if (!text) return;
@@ -1555,6 +1607,7 @@ window.VeilInvestigator = (() => {
         const burnBtn = ws.querySelector("#inv-burn");
         if (burnBtn) {
           burnBtn.addEventListener("click", () => {
+            if (demoReadOnly) { U.toast("The demo account is view-only.", "error"); return; }
             if (!dek) { U.toast("Unlock the conversation first.", "error"); return; }
             const text = (msgInput.value || "").trim();
             if (!text) { U.toast("Write a message first.", "error"); return; }

@@ -3,13 +3,118 @@
 All notable changes to VeilDrop. Versions follow semantic versioning; the
 version is served by `GET /health`.
 
-## Unreleased
+## 1.1.0 — 2026-12-25
 
+Everything merged since 1.0.0: hybrid post-quantum crypto behind pinned trust
+anchors, passkey sign-in, seven-word case codes, a rebuilt frontend, a
+view-only shared demo account, and a tagged release pipeline that publishes the
+container image.
+
+### Added
+
+- **Hybrid post-quantum crypto (default).** New envelopes seal to ML-KEM-768
+  combined with X25519; new receipts and audit events carry Ed25519 +
+  ML-DSA-65 signatures and both must verify. Pre-upgrade v1 data and Ed25519
+  receipts still verify. Browser-side ML-KEM sealing waits until WebCrypto
+  ships ML-KEM.
+- **Investigator recipient keys signed by an ML-DSA-65 org root.** The browser
+  registers its recipient key in Settings and the server signs it with the org
+  root; the public side is served by the recipient-keys endpoint.
+- **Pinned trust anchors and on-device receipt verification.** The browser no
+  longer trusts the root or receipt keys a response hands it: they are pinned
+  in `frontend/js-src/trust-anchor.js`, written by
+  `python scripts/export-trust-anchor.py`. A self-hoster regenerates them for
+  their own keys (see `docs/ops.md` section 4).
 - **Passkey sign-in for investigators (WebAuthn).** Enroll a passkey after
-  password sign-in in Settings; sign in with the passkey, with the password
-  kept as recovery. Challenges are one-use and expire in 5 minutes, and a
-  sign-count check blocks cloned credentials. A real-device ceremony still
-  needs a person at a browser; automated tests cover the endpoint logic.
+  password sign-in in Settings and sign in with it; the password stays as
+  recovery. Challenges are one-use and expire after 5 minutes, and a sign-count
+  check blocks cloned credentials. A real-device ceremony still needs a person
+  at a browser; automated tests cover the endpoint logic.
+- **Seven-word case codes.** New cases use a 7-word recovery code stretched
+  with Argon2id; codes issued before the change still open their cases.
+- **Envelope v3.** Large files are chunked, sizes are bucketed, and JPEG EXIF
+  metadata is stripped before the browser seals the file.
+- **Hashed, minified bundles loaded on demand.** The SPA loads the reporter or
+  investigator bundle only on the views that need it, serves hashed files with
+  immutable caching, and compresses responses.
+- **A viewer demo box on the investigator login page**, shown only when the
+  server has both `VEILDROP_DEMO_VIEWER_USERNAME` and
+  `VEILDROP_DEMO_VIEWER_PASSWORD` set and the username names an active
+  `is_demo` account. `GET /api/v1/config` publishes them only in that case,
+  so the account behind them must be read-only, and it is exempt from the
+  per-username sign-in lockout so strangers cannot lock visitors out of the
+  demo (the per-IP sign-in limit still applies).
+- **Release workflow (`.github/workflows/release.yml`).** Pushing a `v*` tag
+  checks that the tag matches the app version, runs the backend and frontend
+  tests, pushes `ghcr.io/akash-billawa/veildrop:<version>` and `:latest` with
+  OCI labels, and opens a GitHub Release from this file.
+- **Free Render demo blueprint** and container support for pinned keys on hosts
+  with ephemeral disks: the image user joins group 1000 so it can read Render
+  secret files.
+- **Design system documentation, a component sheet with a contrast report, and
+  the OFL licences for the self-hosted fonts.**
+
+### Changed
+
+- **The frontend was rebuilt around design tokens and calmer flows:** the
+  landing page, the submit flow and case-created screen, the public sub-pages
+  and the investigator console, with self-hosted fonts and a CSP `style-src`
+  that no longer needs `unsafe-inline`. Copy on logging, retention and the
+  demo matches what the code keeps, and the retention timeline is interactive.
+- **Investigator sessions live in an `HttpOnly`, `Secure` (on HTTPS),
+  `SameSite=Strict` cookie** named `veildrop_session`; `sessionStorage` keeps
+  display metadata only, and API clients can still send a Bearer token.
+- **`GET /api/v1/config` publishes the quick-exit URL, upload limits and
+  hosting provider names** from deployment settings; the provider names are
+  empty unless `VEILDROP_HOSTING_PROVIDERS` is set.
+- **The shared demo account is view-only.** The server refuses sending
+  messages and consuming burn-on-read messages from it regardless of the case
+  permission, while opening and decrypting cases still works; the investigator
+  console disables those controls and says why.
+- **Proof tests and coverage grew:** post-quantum known-answer tests, tests
+  that no IP address or secret is logged, a landing-layout contract in CI, and
+  browser walks for the report flow, the investigator console, the passkey
+  endpoints and the dashboard audit.
+- The internal planning documents are no longer part of the public repo; the
+  README carries fresh screenshots and a social preview.
+
+### Fixed
+
+- **Overview search really hides rows.** The filter set `hidden` on
+  `.case-row` rows, but their `display: flex` rule overrode the browser's
+  `[hidden]` style, so non-matching rows stayed on screen, and the counter
+  counted a case twice when it appeared in both "Recently created" and
+  "Expiring soonest". A global `[hidden]` rule hides them and the counter
+  counts distinct cases.
+- **The Settings search box no longer autofills with the signed-in handle.**
+  A hidden username field above the input keeps the browser from treating the
+  search box as a login form.
+- **A case with an investigator envelope can still be opened with the
+  reporter's case code**, and the console explains when that fallback is the
+  only way in.
+- **Layout and wording fixes:** the audit table no longer overflows at 768px,
+  the landing hero aligns at tablet widths, the mobile component sheet fits,
+  the investigator console holds together on desktop and mobile, evidence
+  downloads work, long key wrapping wraps, and mixed-character case codes are
+  handled.
+- **The skip link focuses the main landmark without rewriting the route
+  hash.**
+
+### Security
+
+- **No IP addresses or case paths in logs, and rate-limit keys are hashed.**
+- **Hardened input handling:** request body limits, strict JSON parsing, admin
+  input validation and evidence storage bounds; NUL and surrogate characters
+  are rejected instead of raising 500s; validation errors no longer echo the
+  input; malformed passkey credential IDs are refused without a server error.
+- **Case assignment and admin case access are restricted to security admins.**
+- **HTML escaping became the default.** Dynamic values in the reporter and
+  investigator views are escaped through an auto-escaping helper, and a guard
+  test fails if new code bypasses it.
+- **A test fails if inline styles appear** in frontend HTML or JavaScript,
+  keeping the CSP free of `unsafe-inline` for styles.
+- **Sign-in hardening:** login timing and lockout behaviour were tightened,
+  alongside input limits and safer static-file handling.
 
 ## 1.0.0 — 2026-12-15
 

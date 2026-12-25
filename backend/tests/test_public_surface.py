@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+import os
+import secrets
+
+import asyncpg
 import httpx
+import pytest
 import pytest_asyncio
+from app.config import get_settings
 from app.main import app
+from app.services import auth as auth_svc
 
 
 @pytest_asyncio.fixture(scope="session")
@@ -12,6 +19,40 @@ async def client():
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as http_client:
         yield http_client
+
+
+DB_URL = os.getenv(
+    "VEILDROP_DATABASE_URL",
+    "postgresql://veildrop:veildrop@localhost:5432/veildrop",
+)
+
+
+@pytest_asyncio.fixture(scope="module")
+async def pool():
+    try:
+        p = await asyncpg.create_pool(DB_URL, min_size=1, max_size=4)
+    except (OSError, asyncpg.PostgresError) as e:
+        pytest.skip(f"PostgreSQL not reachable: {e}")
+    yield p
+    await p.close()
+
+
+async def _make_account(pool, *, is_demo: bool, active: bool = True) -> str:
+    """Create a throwaway investigator; return its username."""
+    username = "viewer-demo-" + secrets.token_hex(4)
+    passphrase = "dummy-password-not-real"
+    inv = await auth_svc.create_investigator(username=username, password=passphrase, role="investigator")
+    await pool.execute(
+        "UPDATE investigators SET is_demo = $2, active = $3 WHERE investigator_id = $1",
+        inv["investigator_id"],
+        is_demo,
+        active,
+    )
+    return username
+
+
+async def _drop_account(pool, username: str) -> None:
+    await pool.execute("DELETE FROM investigators WHERE username = $1", username)
 
 
 class TestHealth:
@@ -75,3 +116,119 @@ class TestRuntimeConfig:
             else:
                 assert key["algorithm"] == "Ed25519"
                 assert len(key["public_key"]) == 64
+
+
+class TestDemoViewerConfig:
+    _EXPECTED_DEFAULT_KEYS = {
+        "contact_email",
+        "hosting_providers",
+        "quick_exit_url",
+        "max_files_per_case",
+        "max_upload_size",
+        "crypto_version",
+        "crypto_suite",
+        "version",
+        "case_code_salt",
+    }
+
+    async def test_demo_viewer_exposed_for_an_active_demo_account(self, client, pool, monkeypatch) -> None:
+        username = await _make_account(pool, is_demo=True)
+        try:
+            monkeypatch.setenv("VEILDROP_DEMO_VIEWER_USERNAME", username)
+            monkeypatch.setenv("VEILDROP_DEMO_VIEWER_PASSWORD", "dummy-viewer-pass-not-real")
+            get_settings.cache_clear()
+            resp = await client.get("/api/v1/config")
+            assert resp.status_code == 200
+            body = resp.json()
+            assert body["demo_viewer"] == {
+                "username": username,
+                "password": "dummy-viewer-pass-not-real",
+            }
+            assert set(body) >= self._EXPECTED_DEFAULT_KEYS
+        finally:
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_USERNAME", raising=False)
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_PASSWORD", raising=False)
+            get_settings.cache_clear()
+            await _drop_account(pool, username)
+
+    async def test_demo_viewer_absent_for_a_non_demo_account(self, client, pool, monkeypatch) -> None:
+        username = await _make_account(pool, is_demo=False)
+        try:
+            monkeypatch.setenv("VEILDROP_DEMO_VIEWER_USERNAME", username)
+            monkeypatch.setenv("VEILDROP_DEMO_VIEWER_PASSWORD", "dummy-viewer-pass-not-real")
+            get_settings.cache_clear()
+            resp = await client.get("/api/v1/config")
+            assert resp.status_code == 200
+            body = resp.json()
+            assert "demo_viewer" not in body
+            assert set(body) == self._EXPECTED_DEFAULT_KEYS
+        finally:
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_USERNAME", raising=False)
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_PASSWORD", raising=False)
+            get_settings.cache_clear()
+            await _drop_account(pool, username)
+
+    async def test_demo_viewer_absent_for_an_inactive_demo_account(self, client, pool, monkeypatch) -> None:
+        username = await _make_account(pool, is_demo=True, active=False)
+        try:
+            monkeypatch.setenv("VEILDROP_DEMO_VIEWER_USERNAME", username)
+            monkeypatch.setenv("VEILDROP_DEMO_VIEWER_PASSWORD", "dummy-viewer-pass-not-real")
+            get_settings.cache_clear()
+            resp = await client.get("/api/v1/config")
+            assert resp.status_code == 200
+            assert "demo_viewer" not in resp.json()
+        finally:
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_USERNAME", raising=False)
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_PASSWORD", raising=False)
+            get_settings.cache_clear()
+            await _drop_account(pool, username)
+
+    async def test_demo_viewer_absent_when_the_account_does_not_exist(self, client, monkeypatch) -> None:
+        try:
+            monkeypatch.setenv("VEILDROP_DEMO_VIEWER_USERNAME", "viewer-demo-missing-" + secrets.token_hex(4))
+            monkeypatch.setenv("VEILDROP_DEMO_VIEWER_PASSWORD", "dummy-viewer-pass-not-real")
+            get_settings.cache_clear()
+            resp = await client.get("/api/v1/config")
+            assert resp.status_code == 200
+            assert "demo_viewer" not in resp.json()
+        finally:
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_USERNAME", raising=False)
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_PASSWORD", raising=False)
+            get_settings.cache_clear()
+
+    async def test_demo_viewer_absent_when_only_one_set(self, client, pool, monkeypatch) -> None:
+        username = await _make_account(pool, is_demo=True)
+        try:
+            monkeypatch.setenv("VEILDROP_DEMO_VIEWER_USERNAME", username)
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_PASSWORD", raising=False)
+            get_settings.cache_clear()
+            resp = await client.get("/api/v1/config")
+            assert resp.status_code == 200
+            assert "demo_viewer" not in resp.json()
+
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_USERNAME", raising=False)
+            monkeypatch.setenv("VEILDROP_DEMO_VIEWER_PASSWORD", "dummy-viewer-pass-not-real")
+            get_settings.cache_clear()
+            resp = await client.get("/api/v1/config")
+            assert resp.status_code == 200
+            assert "demo_viewer" not in resp.json()
+        finally:
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_USERNAME", raising=False)
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_PASSWORD", raising=False)
+            get_settings.cache_clear()
+            await _drop_account(pool, username)
+
+    async def test_demo_viewer_absent_by_default(self, client, monkeypatch) -> None:
+        try:
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_USERNAME", raising=False)
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_PASSWORD", raising=False)
+            get_settings.cache_clear()
+            resp = await client.get("/api/v1/config")
+            assert resp.status_code == 200
+            body = resp.json()
+            assert "demo_viewer" not in body
+            assert set(body) == self._EXPECTED_DEFAULT_KEYS
+        finally:
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_USERNAME", raising=False)
+            monkeypatch.delenv("VEILDROP_DEMO_VIEWER_PASSWORD", raising=False)
+            get_settings.cache_clear()

@@ -18,10 +18,11 @@ All configuration is env-driven via `backend/.env` (see `app/config.py`):
 | `VEILDROP_CONTACT_EMAIL` | — (empty ⇒ no mail links) | Address published by the SPA from `GET /api/v1/config` |
 | `VEILDROP_HOSTING_PROVIDERS` | — (empty ⇒ generic copy) | Hosting providers named in public privacy copy (demo: `Cloudflare and Render`, set in `render.yaml`). Empty says "the hosting provider for this site" |
 | `VEILDROP_QUICK_EXIT_URL` | `https://www.wikipedia.org/` | Neutral page opened by the reporter flow's Quick exit button. Quick exit replaces the current history entry but does not erase earlier browser history |
+| `VEILDROP_DEMO_VIEWER_USERNAME` / `VEILDROP_DEMO_VIEWER_PASSWORD` | — (both empty ⇒ no box) | Shared demo account shown in a "Viewer demo" box on the investigator login page only when BOTH are set and the username names an active `is_demo` account. `GET /api/v1/config` publishes them only in that case, so use a read-only demo account. The configured account is exempt from the per-username sign-in lockout (the per-IP auth limit still applies) |
 | `VEILDROP_DOCS_ENABLED` | `0` | `1` opens `/docs`, `/redoc`, `/openapi.json`. Keep off in production |
 | `VEILDROP_TRUST_PROXY` | `0` | `1` reads forwarded client-IP headers for rate-limit bucketing. Only behind a proxy you control. The shipped Dockerfile and systemd unit run uvicorn with `--no-proxy-headers`, so this setting is the only switch; start uvicorn the same way by hand |
 | `VEILDROP_TRUSTED_CLIENT_IP_HEADER` | — (uses rightmost `X-Forwarded-For`) | Single-value header a trusted proxy sets to the real client IP. Set to `CF-Connecting-IP` behind Cloudflare. The app ignores values that are not valid IPs. Never trust a header your proxy does not overwrite |
-| `VEILDROP_LOGIN_FAILURE_LIMIT` / `VEILDROP_LOGIN_LOCKOUT_MIN` | `10` / `15` | Per-username lockout after this many failed sign-ins, for this many minutes. Independent of IP; counted for unknown usernames too so it does not reveal which accounts exist |
+| `VEILDROP_LOGIN_FAILURE_LIMIT` / `VEILDROP_LOGIN_LOCKOUT_MIN` | `10` / `15` | Per-username lockout after this many failed sign-ins, for this many minutes. Independent of IP; counted for unknown usernames too so it does not reveal which accounts exist. The configured `VEILDROP_DEMO_VIEWER_USERNAME`, when it names an active `is_demo` account, is exempt so strangers cannot lock visitors out of the demo; the per-IP auth limit still applies |
 | `VEILDROP_BUILD` | — (reports `dev`) | Build stamp returned by `/health` (git sha or release id) |
 | `VEILDROP_CRYPTO_VERSION` | `2` | Active crypto suite (`1` = HPKE-X25519 legacy, `2` = hybrid ML-KEM-768 default; v1 data stays readable) |
 | `VEILDROP_WEBAUTHN_RP_ID` | `localhost` | Passkey RP ID; must equal the public host name (demo: `veildrop.dpdns.org`, set in `render.yaml`) |
@@ -401,6 +402,40 @@ carries SRI hashes on every asset (enforced by `backend/tests/test_sri.py`).
 - **Never** log, store, or transmit private keys, session secrets, or recovery
   secrets in clear text outside the encrypted backup.
 
+### Self-hosters: replace the pinned trust keys
+
+The browser pins this deployment's public keys in
+`frontend/js-src/trust-anchor.js` at build time. The file in this repo holds
+the maintainer demo's keys, so a self-hosted deployment must pin its own or
+every receipt and recipient key fails verification in the browser.
+
+1. Keep the deployment keys on persistent storage and note their paths:
+   `VEILDROP_ORG_ROOT_KEY_PATH` (default `config/org_root_mldsa.pem`) and
+   `VEILDROP_RECEIPT_KEY_PATH` (default `config/receipt_signing_key.pem`,
+   with the `*_mldsa.pem` sibling). The server creates them on first start if
+   they are missing; in the compose stack `/app/config` is a volume.
+2. From the repo root, with the same environment (or mounted key files) the
+   server uses, run:
+
+   ```bash
+   python scripts/export-trust-anchor.py
+   node scripts/build-frontend.cjs
+   ```
+
+   The first command reads only the public halves and writes
+   `frontend/js-src/trust-anchor.js`; the second rebuilds the hashed bundles
+   and `index.html` that embed it.
+3. Rebuild or redeploy so the new bundle ships (`docker compose up -d --build`,
+   or copy `frontend/` over the installed tree and restart the systemd unit).
+4. Set `VEILDROP_ORG_ROOT_PUBLIC_KEY` to that root's public hex so the server
+   refuses a root that differs from the pin.
+5. Verify: `cd backend && python -m pytest -q tests/test_trust_anchor.py`
+   compares the pins with the server keys wherever the key files exist; then
+   register an investigator recipient key in Settings and confirm the browser
+   shows it as verified.
+
+Rerun steps 1-3 after rotating the org root or the receipt signing keys.
+
 ## 5. Deploy checklist
 
 - [ ] `.env` has a strong, rotated `VEILDROP_SESSION_SECRET`
@@ -509,6 +544,18 @@ sudo systemctl status veildrop
 sudo journalctl -u veildrop -f
 sudo systemctl restart veildrop   # graceful: SIGTERM, 20s drain
 ```
+
+### What the image contains
+
+`Dockerfile` copies only `backend/requirements.txt`, `backend/app`,
+`backend/migrations`, `frontend` and `scripts/create_admin.py`, and
+`.dockerignore` keeps `.env`, `.env.*`, `backend/config`, `backend/data`,
+`backend/tests`, `frontend/tests`, `*.pem`, `*.key`, dumps and docs out of
+the build context. No secret is baked into the image: signing keys and the org
+root are created at the configured paths on first start or mounted as secrets,
+and `backend/config` is a named volume in compose. `TestImageSecrets` in
+`backend/tests/test_deploy_assets.py` fails if the allowlist, the ignore list
+or the absence of build arguments drifts.
 
 ## 5c. Linux operations scripts
 
