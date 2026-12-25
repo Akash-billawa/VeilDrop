@@ -2121,11 +2121,14 @@ window.VeilInvestigator = (() => {
                 <span class="badge badge-outline" id="recipient-key-badge">Checking.</span>
               </div>
               <p class="field-hint">Generate hybrid keys on this device. Private seeds stay wrapped in your browser; the vault stores public keys signed by the org root.</p>
-              <div class="field">
-                <label for="s-recipient-password">Your password (wraps private seeds)</label>
-                <input class="input" id="s-recipient-password" type="password" autocomplete="current-password" aria-describedby="s-recipient-password-hint" ${isDemo ? "disabled" : ""} />
-                <p class="field-hint" id="s-recipient-password-hint">Used only in this browser to wrap your private seeds. It is not saved.</p>
-              </div>
+              <form id="s-recipient-key-form" novalidate>
+                <input class="sr-only" type="text" id="s-recipient-username" name="username" autocomplete="username" value="${esc(session.username || "")}" readonly tabindex="-1" aria-label="Handle" />
+                <div class="field">
+                  <label for="s-recipient-password">Your password (wraps private seeds)</label>
+                  <input class="input" id="s-recipient-password" type="password" autocomplete="current-password" aria-describedby="s-recipient-password-hint" ${isDemo ? "disabled" : ""} />
+                  <p class="field-hint" id="s-recipient-password-hint">Used only in this browser to wrap your private seeds. It is not saved.</p>
+                </div>
+              </form>
               <div><button class="btn btn-primary" type="button" id="recipient-key-register" ${isDemo ? "disabled" : ""}>Register PQ keys</button></div>
               ${isDemo ? '<p class="field-hint" id="recipient-key-lock-reason">Locked on the shared demo account.</p>' : ""}
               <p class="field-hint" id="recipient-key-status" role="status" aria-live="polite"></p>
@@ -2225,6 +2228,8 @@ window.VeilInvestigator = (() => {
 
     const enrollBtn = host.querySelector("#passkey-enroll");
     if (enrollBtn) enrollBtn.addEventListener("click", () => enrollPasskey(enrollBtn));
+    const rkForm = host.querySelector("#s-recipient-key-form");
+    if (rkForm) rkForm.addEventListener("submit", (e) => e.preventDefault());
     const rkBtn = host.querySelector("#recipient-key-register");
     if (rkBtn) rkBtn.addEventListener("click", () => {
       if (isDemo) return;
