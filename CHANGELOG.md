@@ -3,6 +3,16 @@
 All notable changes to VeilDrop. Versions follow semantic versioning; the
 version is served by `GET /api/v1/config`.
 
+## Unreleased
+
+### Added
+
+- **Social preview tags.** `frontend/index.template.html` now carries
+  Open Graph and Twitter card tags, with a 1200x630 card rendered from the
+  brand logo by `scripts/make-og-card.py`. The build copies the card to a
+  content-hashed name and writes the absolute URL into `index.html`, so link
+  previews show the VeilDrop card instead of a bare URL.
+
 ## 1.2.0 — 2026-12-26
 
 Hardening and post-quantum registration milestone. Existing accounts, v1

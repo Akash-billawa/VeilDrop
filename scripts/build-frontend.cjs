@@ -27,6 +27,8 @@ const esbuild = require(path.join(frontend, "node_modules", "esbuild"));
 
 const CSS_ORDER = ["tokens", "base", "components", "pages", "site"];
 const PRELOAD_FONTS = ["inter.woff2", "jetbrains-mono.woff2"];
+// Social preview tags need an absolute URL, so the public origin is fixed here.
+const SITE_ORIGIN = "https://veildrop.dpdns.org";
 
 const hash8 = (buf) => crypto.createHash("sha256").update(buf).digest("hex").slice(0, 8);
 const sri384 = (buf) => "sha384-" + crypto.createHash("sha384").update(buf).digest("base64");
@@ -84,6 +86,12 @@ async function main() {
   const logoRel = `img/logo.${hash8(logoBuf)}.png`;
   writeAsset(logoRel, logoBuf);
   builtFiles.push({ rel: logoRel, buf: logoBuf });
+
+  // 2b. Social preview card (1200x630): copy with a content-hashed name.
+  const ogBuf = fs.readFileSync(path.join(frontend, "img-src", "og-card.png"));
+  const ogRel = `img/og-card.${hash8(ogBuf)}.png`;
+  writeAsset(ogRel, ogBuf);
+  builtFiles.push({ rel: ogRel, buf: ogBuf });
 
   // 3. CSS: rewrite font URLs, minify, hash.
   const styles = [];
@@ -200,10 +208,13 @@ async function main() {
     .join("\n  ");
   const scriptTag = `<script src="${appRel}?v=1" integrity="${sri384(appBuf)}" crossorigin="anonymous"></script>`;
   let html = fs.readFileSync(path.join(frontend, "index.template.html"), "utf8");
+  if (!html.includes("__OG_IMAGE_URL__")) throw new Error("index.template.html has no og:image placeholder");
   html = html
     .replace("<!-- PRELOAD_FONTS -->", preloads)
     .replace("<!-- STYLES -->", styleTags)
-    .replace("<!-- SCRIPTS -->", scriptTag);
+    .replace("<!-- SCRIPTS -->", scriptTag)
+    .split("__OG_IMAGE_URL__")
+    .join(`${SITE_ORIGIN}/${ogRel}`);
   writeAsset("index.html", Buffer.from(html, "utf8"));
 
   console.log("build-frontend: wrote");
@@ -212,6 +223,7 @@ async function main() {
   console.log(`  styles: ${styles.map((s) => s.rel).join(", ")}`);
   console.log(`  fonts: ${Object.values(fontMap).join(", ")}`);
   console.log(`  logo: ${logoRel}`);
+  console.log(`  og card: ${SITE_ORIGIN}/${ogRel}`);
 }
 
 main().catch((err) => {

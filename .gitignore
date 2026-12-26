@@ -38,6 +38,7 @@ node_modules/
 .perch/
 *.png
 !frontend/img/*.png
+!frontend/img-src/*.png
 !docs/screenshots/*.png
 !docs/assets/*.png
 .playwright-mcp/
