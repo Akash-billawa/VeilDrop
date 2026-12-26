@@ -1,7 +1,80 @@
 # Changelog
 
 All notable changes to VeilDrop. Versions follow semantic versioning; the
-version is served by `GET /health`.
+version is served by `GET /api/v1/config`.
+
+## 1.2.0 — 2026-12-26
+
+Hardening and post-quantum registration milestone. Existing accounts, v1
+envelopes, and every earlier migration keep working.
+
+### Added
+
+- **Invite-gated self-registration.** `VEILDROP_REGISTRATION_MODE` takes
+  `closed`, `invite` (default) or `open` and is published by
+  `GET /api/v1/config`. A security admin mints a single-use link in Settings;
+  the token is stored as a SHA-256 hash only, is claimed by one atomic SQL
+  statement, and never appears in a log. The invite fixes the role:
+  `investigator` or `senior_investigator`, never `security_admin`.
+- **Client-side key vault with an offline recovery key.** Sign-up asks for a
+  vault passphrase that is separate from the sign-in password, wraps the
+  private seeds with Argon2id in the browser, and shows a 256-bit recovery key
+  once (Crockford Base32, 13 groups of 4). Settings can re-open the stored
+  recovery vault with that key and set a new passphrase. Raw `VDK2` seeds and
+  the recovery key never reach the server and never enter browser storage.
+- **IETF X-Wing v2 recipient envelopes (`VDK2`).** New cases wrap the case key
+  with `ML-KEM-768 + X25519` through `@noble/post-quantum` 0.8.0, and the
+  browser refuses a v2 case when the hybrid path is unavailable instead of
+  falling back to v1. Older v1 envelopes still open.
+- **`scripts/verify_pqc_transport.py`** checks a live host for TLS 1.3 and the
+  hybrid `X25519MLKEM768` key exchange.
+- **`scripts/sanitize_demo_account.py`** clears real content from a demo
+  account and its cases before a public demo goes live.
+- **RLS posture checks at startup (`check_rls_role_posture`).** The app reads
+  `rolsuper` and `rolbypassrls` for its own database role, so a role that
+  bypasses Row-Level Security is reported instead of silently trusted.
+
+### Changed
+
+- **Sessions are cookie-only.** `veildrop_session` is `HttpOnly`, `Secure` on
+  HTTPS and `SameSite=Strict`, and no JSON response carries a raw token.
+- **Database TLS follows `VEILDROP_DB_SSL_MODE`** with a production guard, and
+  `verify-full` plus a `NOBYPASSRLS` application role is documented for
+  self-hosted PostgreSQL.
+- **`GET /health` and `GET /ready` are minimal.** `/health` answers
+  `{"status":"ok"}`, `/ready` adds `"db":"ok"`, and neither publishes a
+  version, build stamp or error detail. Every response carries
+  `Cache-Control: no-store` and the server version header is stripped.
+- **Public copy states exact algorithms and boundaries.** The landing page, the
+  security page, the demo notice and the README now name the real
+  construction (X-Wing, AES-256-GCM, ML-DSA-65 + Ed25519) and list the limits:
+  classical WebPKI certificates and device sign-in keys, plaintext triage
+  category and priority, the managed-database TLS mode, and the difference
+  between the sign-in password, the vault passphrase and the offline recovery
+  key. The README gains a live-demo section and a security architecture table.
+
+### Security
+
+- **The demo viewer account is locked at the API.** It cannot change its
+  password or profile, enrol passkeys, rotate keys, send or reveal messages,
+  or reach any admin route; those paths answer `403` regardless of case
+  permission, while opening and decrypting assigned cases still works.
+- **A v2 case never falls back to a classical-only path.** Missing hybrid
+  support fails closed.
+
+### Fixed
+
+- **The "Recover vault with recovery key" button overflowed a 320 px viewport**
+  in Settings. The long label now wraps on narrow screens.
+- **Recovery errors are visible.** The vault recovery dialog wrote its error
+  into a hidden field-error element; the message now appears in an alert box.
+
+### Verified
+
+- 403 backend tests pass (5 replication tests skip without a standby pair),
+  22 frontend crypto checks, the PQ smoke test, and the browser walks:
+  the report flow, 31 investigator checks, 12 registration and vault-recovery
+  checks, and the layout contract from 320 to 1920 px in both themes.
 
 ## 1.1.2 — 2026-12-25
 
