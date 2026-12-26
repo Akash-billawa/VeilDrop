@@ -47,6 +47,45 @@ a wildcard plus credentials would let any website issue authenticated requests
 on a logged-in investigator's behalf. CORS middleware is only mounted when at
 least one origin is configured.
 
+### Row level security and the database role
+
+PostgreSQL does not apply row level security to a role with `rolsuper` or
+`rolbypassrls`, even when a table has `FORCE ROW LEVEL SECURITY`. Those flags
+defeat the isolation the policies provide, so startup reads them and the
+`relrowsecurity` / `relforcerowsecurity` flags of `cases`,
+`encrypted_messages`, `encrypted_evidence`, `case_envelopes` and
+`evidence_blobs`:
+
+- A finding logs a structured `WARNING`. The app keeps running.
+- Set `VEILDROP_REQUIRE_STRICT_RLS=1` to make a finding stop the start.
+
+Render's default database user owns the tables and can often bypass RLS, so
+the warning is expected there. For a self-hosted database, provision a
+dedicated app role instead of connecting as the owner or as `postgres`:
+
+```sql
+CREATE ROLE veildrop_app LOGIN PASSWORD '<strong-password>'
+  NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+
+GRANT USAGE ON SCHEMA public TO veildrop_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO veildrop_app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO veildrop_app;
+
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO veildrop_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT USAGE, SELECT ON SEQUENCES TO veildrop_app;
+```
+
+Run migrations as the owner role, then point `VEILDROP_DATABASE_URL` at
+`veildrop_app`. Check the result with
+`python scripts/verify_pqc_transport.py` (Leg 3b) or directly:
+
+```sql
+SELECT current_user, rolsuper, rolbypassrls
+FROM pg_roles WHERE rolname = current_user;
+```
+
 ## 2. Database backups
 
 VeilDrop's confidentiality model keeps plaintext out of the DB: rows hold

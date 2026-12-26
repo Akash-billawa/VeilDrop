@@ -685,6 +685,8 @@ class RegisterRecipientKeyRequest(BaseModel):
     x25519_public_key: str = Field(max_length=256)
     wrapped_private_key: str = Field(max_length=8192)
     replace_existing: bool = False
+    # Empty means the v1 combiner, which is what older clients generate.
+    algorithm: str = Field(default="", max_length=64)
 
 
 @router.post("/keys/recipient")
@@ -709,6 +711,7 @@ async def register_recipient_key(req: RegisterRecipientKeyRequest, request: Requ
             x25519,
             wrapped,
             allow_replace=req.replace_existing,
+            algorithm=req.algorithm or rk_svc.ALGORITHM_V1,
         )
     except rk_svc.RecipientKeyAlreadyRegistered as e:
         raise HTTPException(status_code=409, detail=str(e)) from None

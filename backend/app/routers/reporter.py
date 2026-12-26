@@ -22,6 +22,15 @@ router = APIRouter(prefix="/api/v1/reporter", tags=["reporter"])
 
 MAX_RECIPIENT_ENVELOPES = 500
 MAX_ENVELOPE_ALGORITHM_LENGTH = 128
+# Only algorithms the shipped browser code can produce are accepted. Anything
+# else is a downgrade or a client the server does not know: refuse it instead
+# of storing an envelope no investigator build can open.
+RECIPIENT_ENVELOPE_ALGORITHMS = frozenset(
+    {
+        "hybrid-mlkem768-x25519-aes256gcm-v1",
+        "hybrid-xwing-mlkem768-x25519-aes256gcm-v2",
+    }
+)
 MAX_CRYPTO_METADATA_CHARS = 16_384
 # 500 envelopes with the maximum algorithm, id and wrapped-key sizes, plus JSON
 # syntax. Checked before parsing so a huge form field is refused cheaply.
@@ -80,8 +89,7 @@ def _parse_recipient_envelopes(raw: str | None) -> list[dict] | None:
             or len(inv_id) > 64
             or not is_storable_text(inv_id)
             or not isinstance(algorithm, str)
-            or not algorithm.startswith("hybrid-")
-            or len(algorithm) > MAX_ENVELOPE_ALGORITHM_LENGTH
+            or algorithm not in RECIPIENT_ENVELOPE_ALGORITHMS
             or not is_storable_text(algorithm)
             or not isinstance(wrapped, str)
         ):

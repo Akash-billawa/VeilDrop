@@ -141,53 +141,98 @@ window.VeilReporter = (() => {
     }
   }
 
+  function securityError(message) {
+    const err = new Error(message);
+    err.security = true;
+    return err;
+  }
+
   /* Build one hybrid envelope per active investigator recipient key. The
      server only ever stores these wrapped copies; it cannot open them.
 
      The root key that vouches for these investigator keys is PINNED in the
      client bundle (trust-anchor.js), never taken from the response: a
      compromised server would otherwise serve its own root, sign its own
-     keys, and every reporter would seal to them. A key whose signature does
-     not verify against the pinned root is skipped, not trusted. */
+     keys, and every reporter would seal to them.
+
+     This path fails closed on trust: a key that fails signature
+     verification, has the wrong length, or names an unknown algorithm
+     ABORTS the submission. It never seals to an unverified key and never
+     falls back to the reporter's case code without telling the reporter.
+
+     A key that verifies but cannot be used (for example a length-valid but
+     unusable ML-KEM point) is skipped and the reporter sees a warning. If no
+     recipient key can be used while the server lists keys, the submission
+     is aborted: an empty recipient set is never silent. Key material is
+     validated by the sender only, so one broken key must not block every
+     report. */
   async function buildRecipientEnvelopes(dek) {
+    if (!PQ) throw securityError("The post-quantum encryption module did not load. The report was not sent.");
+    let res;
     try {
-      const res = await apiFetch("/api/v1/recipient-keys");
-      const keys = res && Array.isArray(res.keys) ? res.keys : [];
-      if (!keys.length || !PQ) return [];
-      const anchor = window.VeilTrustAnchor || {};
-      const pinnedRootHex = anchor.orgRootPublicKeyHex || "";
-      if (!pinnedRootHex) return [];
-      const rootPub = C.hexToBytes(pinnedRootHex);
-      /* If the server publishes a different root, that is a substitution
-         attempt: refuse to seal to anything rather than trust it. */
-      if (res.root_public_key && String(res.root_public_key).toLowerCase() !== pinnedRootHex.toLowerCase()) {
-        return [];
-      }
-      const out = [];
-      for (const k of keys) {
-        try {
-          const kemPub = C.hexToBytes(k.mlkem_public_key);
-          const dsaPub = C.hexToBytes(k.mldsa_public_key);
-          const xPub = C.hexToBytes(k.x25519_public_key);
-          const sig = C.hexToBytes(k.root_signature);
-          if (!PQ.verifyRecipientKey(rootPub, sig, k.investigator_id, kemPub, dsaPub, xPub)) continue;
-          const enc = PQ.hybridEncapsulate(kemPub, xPub);
-          const wrapped = await C.wrapDek(enc.sharedSecret, dek);
-          const blob = new Uint8Array(enc.xCipherText.length + enc.kemCipherText.length + wrapped.length);
-          blob.set(enc.xCipherText, 0);
-          blob.set(enc.kemCipherText, enc.xCipherText.length);
-          blob.set(wrapped, enc.xCipherText.length + enc.kemCipherText.length);
-          out.push({
-            investigator_id: k.investigator_id,
-            algorithm: "hybrid-mlkem768-x25519-aes256gcm-v1",
-            wrapped_dek: C.bytesToHex(blob),
-          });
-        } catch (_) { /* skip a key that does not verify */ }
-      }
-      return out;
+      res = await apiFetch("/api/v1/recipient-keys");
     } catch (_) {
-      return [];
+      throw securityError("Recipient keys could not be loaded. The report was not sent.");
     }
+    const keys = res && Array.isArray(res.keys) ? res.keys : null;
+    if (!keys) throw securityError("The vault sent an invalid recipient key list. The report was not sent.");
+    // No active investigator key exists yet. There is no recipient to seal
+    // to, so the case still gets its reporter envelope and nothing is skipped.
+    if (!keys.length) return { envelopes: [], skipped: 0 };
+    const anchor = window.VeilTrustAnchor || {};
+    const pinnedRootHex = anchor.orgRootPublicKeyHex || "";
+    if (!pinnedRootHex) throw securityError("This build has no pinned org root key. The report was not sent.");
+    const rootPub = C.hexToBytes(pinnedRootHex);
+    /* If the server publishes a different root, that is a substitution
+       attempt: refuse to seal to anything rather than trust it. */
+    if (res.root_public_key && String(res.root_public_key).toLowerCase() !== pinnedRootHex.toLowerCase()) {
+      throw securityError("The vault published an unexpected root key. The report was not sent.");
+    }
+    const out = [];
+    let skipped = 0;
+    for (const k of keys) {
+      const keyAlg = String((k && k.algorithm) || "");
+      let envAlg = "";
+      if (keyAlg === PQ.RECIPIENT_ALGORITHM_V1) envAlg = PQ.ENVELOPE_ALGORITHM_V1;
+      else if (keyAlg === PQ.RECIPIENT_ALGORITHM_V2) envAlg = PQ.ENVELOPE_ALGORITHM_V2;
+      else throw securityError("The vault sent a recipient key with an unsupported algorithm. The report was not sent.");
+      let kemPub, dsaPub, xPub, sig;
+      try {
+        kemPub = C.hexToBytes(k.mlkem_public_key);
+        dsaPub = C.hexToBytes(k.mldsa_public_key);
+        xPub = C.hexToBytes(k.x25519_public_key);
+        sig = C.hexToBytes(k.root_signature);
+      } catch (_) {
+        throw securityError("The vault sent a malformed recipient key. The report was not sent.");
+      }
+      if (!PQ.verifyRecipientKey(rootPub, sig, k.investigator_id, kemPub, dsaPub, xPub, keyAlg)) {
+        throw securityError("A recipient key failed signature verification. The report was not sent.");
+      }
+      let enc;
+      let wrapped;
+      try {
+        enc = PQ.hybridEncapsulateFor(envAlg, kemPub, xPub);
+        wrapped = await C.wrapDek(enc.sharedSecret, dek);
+      } catch (_) {
+        // The root signed this key, so it is not a substitution. It is
+        // unusable key material. Skip this recipient and tell the reporter.
+        skipped += 1;
+        continue;
+      }
+      const blob = new Uint8Array(enc.xCipherText.length + enc.kemCipherText.length + wrapped.length);
+      blob.set(enc.xCipherText, 0);
+      blob.set(enc.kemCipherText, enc.xCipherText.length);
+      blob.set(wrapped, enc.xCipherText.length + enc.kemCipherText.length);
+      out.push({
+        investigator_id: k.investigator_id,
+        algorithm: envAlg,
+        wrapped_dek: C.bytesToHex(blob),
+      });
+    }
+    if (!out.length) {
+      throw securityError("No recipient key could be used, so the report was not sent. Ask an investigator to register their keys again.");
+    }
+    return { envelopes: out, skipped: skipped };
   }
 
   /* Unwrap the case DEK and decrypt every message we hold the key for.
@@ -907,6 +952,7 @@ window.VeilReporter = (() => {
       if (alertEl) { alertEl.focus({ preventScroll: true }); alertEl.scrollIntoView({ block: "center" }); }
     };
     const sealErrorText = (err) => {
+      if (err && err.security) return err.message;
       const status = err && err.status;
       if (!status) return "The vault could not be reached. Check your connection.";
       if (status === 413) return "One of your files is larger than the vault accepts.";
@@ -939,7 +985,8 @@ window.VeilReporter = (() => {
         const caseKeys = await PQ.deriveCaseKeys(codeWords, await deploymentSalt());
         const kek = caseKeys.kek;
         const proof = await C.deriveReporterProof(kek);
-        const recipientEnvelopes = await buildRecipientEnvelopes(dek);
+        const recipientResult = await buildRecipientEnvelopes(dek);
+        const recipientEnvelopes = recipientResult.envelopes;
         const wrappedDek = await C.wrapDek(kek, dek);
         setSub("encrypt", "Encrypting the report on this device");
         const rep = await C.encryptObject(dek, "report", reportObjectId, C.toBytes(reportPlain));
@@ -1018,6 +1065,9 @@ window.VeilReporter = (() => {
         }
 
         allDone();
+        if (recipientResult.skipped) {
+          U.toast("One or more recipient keys could not be used; the other recipients still received your report.", "warning");
+        }
         storeReporter(res.case_id, recovery, proof);
         storeCaseId(res.case_id);
         renderCaseCreated(mount, res, { recovery, failedFiles, cancelled });

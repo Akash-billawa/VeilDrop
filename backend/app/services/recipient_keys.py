@@ -22,10 +22,18 @@ logger = logging.getLogger(__name__)
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
 
-ALGORITHM = "hybrid-mlkem768-x25519-mldsa65-v1"
+# v1 is the original custom combiner. v2 is IETF X-Wing (ML-KEM-768 +
+# X25519) from @noble/post-quantum/hybrid.js, which binds the X25519
+# ciphertext and public key into the final hash. Existing v1 keys and cases
+# keep working: the browser dispatches on the algorithm stored with the key.
+ALGORITHM_V1 = "hybrid-mlkem768-x25519-mldsa65-v1"
+ALGORITHM_V2 = "hybrid-xwing-mlkem768-x25519-mldsa65-v2"
+ALGORITHM = ALGORITHM_V1
+SUPPORTED_ALGORITHMS = frozenset({ALGORITHM_V1, ALGORITHM_V2})
 MLKEM_PUBLIC_SIZE = 1184
 X25519_PUBLIC_SIZE = 32
 ROOT_DOMAIN = "veildrop-recipient-key|v1"
+ROOT_DOMAIN_V2 = "veildrop-recipient-key|v2"
 
 _root_key: tuple[bytes, bytes] | None = None
 
@@ -100,10 +108,19 @@ def _check_pinned_root(public_key: bytes) -> None:
         )
 
 
-def canonical_key_bytes(investigator_id: str, mlkem_pub: bytes, mldsa_pub: bytes, x25519_pub: bytes) -> bytes:
+def canonical_key_bytes(
+    investigator_id: str,
+    mlkem_pub: bytes,
+    mldsa_pub: bytes,
+    x25519_pub: bytes,
+    algorithm: str = ALGORITHM_V1,
+) -> bytes:
+    if algorithm not in SUPPORTED_ALGORITHMS:
+        raise ValueError(f"unsupported recipient key algorithm: {algorithm!r}")
+    domain = ROOT_DOMAIN_V2 if algorithm == ALGORITHM_V2 else ROOT_DOMAIN
     return b"|".join(
         [
-            ROOT_DOMAIN.encode(),
+            domain.encode(),
             investigator_id.encode(),
             mlkem_pub,
             mldsa_pub,
@@ -112,10 +129,18 @@ def canonical_key_bytes(investigator_id: str, mlkem_pub: bytes, mldsa_pub: bytes
     )
 
 
-def sign_recipient_key(investigator_id: str, mlkem_pub: bytes, mldsa_pub: bytes, x25519_pub: bytes) -> bytes:
+def sign_recipient_key(
+    investigator_id: str,
+    mlkem_pub: bytes,
+    mldsa_pub: bytes,
+    x25519_pub: bytes,
+    algorithm: str = ALGORITHM_V1,
+) -> bytes:
+    if algorithm not in SUPPORTED_ALGORITHMS:
+        raise ValueError(f"unsupported recipient key algorithm: {algorithm!r}")
     seed, _ = load_root_key()
     root = MLDSA65PrivateKey.from_seed_bytes(seed)
-    return root.sign(canonical_key_bytes(investigator_id, mlkem_pub, mldsa_pub, x25519_pub))
+    return root.sign(canonical_key_bytes(investigator_id, mlkem_pub, mldsa_pub, x25519_pub, algorithm))
 
 
 def root_public_key_hex() -> str:
@@ -143,13 +168,16 @@ async def register_recipient_key(
     x25519_pub: bytes,
     wrapped_private_key: bytes,
     allow_replace: bool = False,
+    algorithm: str = ALGORITHM_V1,
 ) -> dict:
     validate_key_material(mlkem_pub, mldsa_pub, x25519_pub)
+    if algorithm not in SUPPORTED_ALGORITHMS:
+        raise ValueError("unsupported recipient key algorithm")
     if not wrapped_private_key:
         raise ValueError("wrapped private key blob is required")
     if len(wrapped_private_key) > 4096:
         raise ValueError("wrapped private key blob is too large")
-    signature = sign_recipient_key(investigator_id, mlkem_pub, mldsa_pub, x25519_pub)
+    signature = sign_recipient_key(investigator_id, mlkem_pub, mldsa_pub, x25519_pub, algorithm)
     if len(signature) != MLDSA65_SIG_SIZE:
         raise ValueError("unexpected root signature size")
     pool = await get_pool()
@@ -184,7 +212,7 @@ async def register_recipient_key(
                 x25519_pub,
                 wrapped_private_key,
                 signature,
-                ALGORITHM,
+                algorithm,
             ),
             "insert recipient key",
         )
@@ -192,12 +220,12 @@ async def register_recipient_key(
         "recipient_key_registered",
         severity="info",
         investigator_id=investigator_id,
-        details={"algorithm": ALGORITHM, "key_id": str(row["key_id"])},
+        details={"algorithm": algorithm, "key_id": str(row["key_id"])},
     )
     return {
         "key_id": str(row["key_id"]),
         "created_at": row["created_at"].isoformat(),
-        "algorithm": ALGORITHM,
+        "algorithm": algorithm,
         "root_public_key": root_public_key_hex(),
         "root_signature": signature.hex(),
     }

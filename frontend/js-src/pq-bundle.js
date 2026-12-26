@@ -3068,6 +3068,40 @@
       abytes(normalized.extraEntropy, void 0, "opts.extraEntropy");
     return normalized;
   }
+  function splitCoder(label, ...lengths) {
+    const getLength = (c) => typeof c === "number" ? c : c.bytesLen;
+    for (let i = 0; i < lengths.length; i++)
+      anumber(getLength(lengths[i]), `lengths[${i}]`);
+    const bytesLen = lengths.reduce((sum, a) => sum + getLength(a), 0);
+    return {
+      bytesLen,
+      encode: (bufs) => {
+        const res = new Uint8Array(bytesLen);
+        for (let i = 0, pos = 0; i < lengths.length; i++) {
+          const c = lengths[i];
+          const l = getLength(c);
+          const b = typeof c === "number" ? bufs[i] : c.encode(bufs[i]);
+          abytes(b, l, label);
+          res.set(b, pos);
+          if (typeof c !== "number")
+            b.fill(0);
+          pos += l;
+        }
+        return res;
+      },
+      decode: (buf) => {
+        abytes(buf, bytesLen, label);
+        const res = [];
+        for (const c of lengths) {
+          const l = getLength(c);
+          const b = buf.subarray(0, l);
+          res.push(typeof c === "number" ? b : c.decode(b));
+          buf = buf.subarray(l);
+        }
+        return res;
+      }
+    };
+  }
   function cleanBytes(...list) {
     for (const t of list) {
       if (Array.isArray(t))
@@ -5026,6 +5060,17 @@
   function copyBytes3(bytes) {
     return Uint8Array.from(abytes2(bytes));
   }
+  function asciiToBytes(ascii) {
+    if (typeof ascii !== "string")
+      throw new TypeError("ascii string expected, got " + typeof ascii);
+    return Uint8Array.from(ascii, (c, i) => {
+      const charCode = c.charCodeAt(0);
+      if (c.length !== 1 || charCode > 127) {
+        throw new RangeError(`string contains non-ASCII character "${ascii[i]}" with code ${charCode} at position ${i}`);
+      }
+      return charCode;
+    });
+  }
   function isPosBig(n) {
     return typeof n === "bigint" && _0n <= n;
   }
@@ -6686,6 +6731,270 @@
     }
   });
 
+  // node_modules/@noble/post-quantum/hybrid.js
+  function ecKeygen(curve, allowZeroKey = false) {
+    const c = aobject2(curve, "curve");
+    aobject2(c.lengths, "curve.lengths");
+    afunction(c.keygen, "curve.keygen");
+    afunction(c.getPublicKey, "curve.getPublicKey");
+    abool2(allowZeroKey, "allowZeroKey");
+    const lengths = curve.lengths;
+    let keygen = curve.keygen;
+    if (allowZeroKey) {
+      if (!("getSharedSecret" in curve && "sign" in curve && "verify" in curve))
+        throw new Error("allowZeroKey requires a Weierstrass curve");
+      const wCurve = curve;
+      const Fn = wCurve.Point.Fn;
+      keygen = (seed = randomBytes2(lengths.seed)) => {
+        abytes(seed, lengths.seed, "seed");
+        const seedScalar = Fn.isLE ? bytesToNumberLE(seed) : bytesToNumberBE(seed);
+        const secretKey = Fn.toBytes(Fn.create(seedScalar));
+        return {
+          secretKey,
+          publicKey: curve.getPublicKey(secretKey)
+        };
+      };
+    }
+    return {
+      lengths: { secretKey: lengths.secretKey, publicKey: lengths.publicKey, seed: lengths.seed },
+      keygen: (seed) => {
+        const keys = keygen(seed);
+        const aliasesSeed = seed !== void 0 && keys.secretKey.buffer === seed.buffer;
+        return {
+          secretKey: aliasesSeed ? copyBytes2(keys.secretKey) : keys.secretKey,
+          publicKey: keys.publicKey
+        };
+      },
+      getPublicKey: (secretKey) => curve.getPublicKey(secretKey)
+    };
+  }
+  function _ecdhKem(curve, allowZeroKey = false) {
+    const kg = ecKeygen(curve, allowZeroKey);
+    if (!curve.getSharedSecret)
+      throw new Error("wrong curve");
+    const hasPrefix = Object.prototype.hasOwnProperty.call(curve.lengths, "publicKeyHasPrefix") && curve.lengths.publicKeyHasPrefix === true;
+    const decapsulate = (cipherText, secretKey) => {
+      const res = curve.getSharedSecret(secretKey, cipherText);
+      return hasPrefix ? res.subarray(1) : res;
+    };
+    return {
+      lengths: { ...kg.lengths, msg: kg.lengths.seed, cipherText: kg.lengths.publicKey },
+      keygen: kg.keygen,
+      getPublicKey: kg.getPublicKey,
+      encapsulate(publicKey, rand = randomBytes2(curve.lengths.seed)) {
+        const seed = copyBytes2(rand);
+        let ek = void 0;
+        try {
+          ek = kg.keygen(seed).secretKey;
+          const sharedSecret = decapsulate(publicKey, ek);
+          const cipherText = curve.getPublicKey(ek);
+          return { sharedSecret, cipherText };
+        } finally {
+          cleanBytes(seed);
+          if (ek)
+            cleanBytes(ek);
+        }
+      },
+      decapsulate
+    };
+  }
+  function positiveLength(value, title) {
+    const length = anumber(value, title);
+    if (length === 0)
+      throw new RangeError(`"${title}" expected integer greater than 0, got 0`);
+    return length;
+  }
+  function splitLengths(lst, name) {
+    const coder = splitCoder(name, ...lst.map((i) => {
+      if (typeof i.lengths[name] !== "number")
+        throw new Error("wrong length: " + name);
+      return positiveLength(i.lengths[name], name);
+    }));
+    positiveLength(coder.bytesLen, name);
+    return coder;
+  }
+  function expandSeedXof(xof) {
+    return (seed, seedLen) => xof(seed, {
+      dkLen: anumber(seedLen, "seedLen")
+    });
+  }
+  function combineKeys(realSeedLen, expandSeed_, ...ck_) {
+    const expandSeed = expandSeed_;
+    const ck = ck_;
+    const seedCoder = splitLengths(ck, "seed");
+    const pkCoder = splitLengths(ck, "publicKey");
+    const rootSeedLen = positiveLength(realSeedLen === void 0 ? seedCoder.bytesLen : realSeedLen, "realSeedLen");
+    function expandDecapsulationKey(seed) {
+      abytes(seed, rootSeedLen);
+      const expandedRaw = expandSeed(seed, seedCoder.bytesLen);
+      const expandedSeed = expandedRaw.buffer === seed.buffer ? copyBytes2(expandedRaw) : expandedRaw;
+      const expanded = [];
+      const keySecret = [];
+      const secretKey = [];
+      const publicKey = [];
+      let ok = false;
+      try {
+        for (const part of seedCoder.decode(expandedSeed))
+          expanded.push(copyBytes2(part));
+        for (let i = 0; i < ck.length; i++) {
+          const keys = ck[i].keygen(expanded[i]);
+          keySecret.push(keys.secretKey);
+          secretKey.push(copyBytes2(keys.secretKey));
+          publicKey.push(keys.publicKey);
+        }
+        ok = true;
+        return { secretKey, publicKey };
+      } finally {
+        cleanBytes(expandedSeed, expanded, keySecret);
+        if (!ok)
+          cleanBytes(secretKey);
+      }
+    }
+    const keygen = (seed) => {
+      const root = seed === void 0 ? randomBytes2(rootSeedLen) : copyBytes2(seed);
+      let res;
+      try {
+        const { publicKey: pk, secretKey } = expandDecapsulationKey(root);
+        try {
+          res = {
+            secretKey: root,
+            publicKey: pkCoder.encode(pk)
+          };
+        } finally {
+          cleanBytes(pk, secretKey);
+        }
+        return res;
+      } finally {
+        if (!res)
+          cleanBytes(root);
+      }
+    };
+    return {
+      info: { lengths: { seed: rootSeedLen, publicKey: pkCoder.bytesLen, secretKey: rootSeedLen } },
+      // Composite secret keys are root seeds, so public-key derivation reruns key expansion from
+      // that seed instead of decoding a packed child-secret-key structure.
+      getPublicKey: (secretKey) => {
+        abytes(secretKey, rootSeedLen, "secretKey");
+        const keys = keygen(secretKey);
+        cleanBytes(keys.secretKey);
+        return keys.publicKey;
+      },
+      keygen,
+      expandDecapsulationKey,
+      realSeedLen: rootSeedLen
+    };
+  }
+  function combineKEMS(realSeedLen, realMsgLen, expandSeed, combiner, ...kems) {
+    if (realSeedLen !== void 0)
+      positiveLength(realSeedLen, "realSeedLen");
+    if (realMsgLen !== void 0)
+      positiveLength(realMsgLen, "realMsgLen");
+    if (typeof expandSeed !== "function")
+      throw new TypeError('"expandSeed" expected function, got type=' + typeof expandSeed);
+    if (typeof combiner !== "function")
+      throw new TypeError('"combiner" expected function, got type=' + typeof combiner);
+    const rawCombiner = combiner;
+    const rawKems = kems;
+    if (rawKems.length === 0)
+      throw new RangeError("combineKEMS requires at least one KEM");
+    for (let i = 0; i < rawKems.length; i++)
+      validateKEM(rawKems[i], `kems[${i}]`);
+    const keys = combineKeys(realSeedLen, expandSeed, ...rawKems);
+    const ctCoder = splitLengths(rawKems, "cipherText");
+    const pkCoder = splitLengths(rawKems, "publicKey");
+    const msgCoder = splitLengths(rawKems, "msg");
+    const sharedSecretLen = positiveLength(realMsgLen === void 0 ? msgCoder.bytesLen : realMsgLen, "realMsgLen");
+    const lengths = Object.freeze({
+      ...keys.info.lengths,
+      msg: sharedSecretLen,
+      msgRand: msgCoder.bytesLen,
+      cipherText: ctCoder.bytesLen
+    });
+    const combine = (publicKeys, cipherTexts, sharedSecrets) => {
+      const combined = rawCombiner(publicKeys, cipherTexts, sharedSecrets);
+      try {
+        return copyBytes2(abytes(combined, sharedSecretLen, "sharedSecret"));
+      } catch (error) {
+        if (isBytes(combined)) {
+          const overlaps = (value) => combined.buffer === value.buffer && combined.byteOffset < value.byteOffset + value.byteLength && value.byteOffset < combined.byteOffset + combined.byteLength;
+          const aliasesPublicInput = publicKeys.some(overlaps) || cipherTexts.some(overlaps);
+          if (!aliasesPublicInput)
+            cleanBytes(combined);
+        }
+        throw error;
+      }
+    };
+    return Object.freeze({
+      lengths,
+      getPublicKey: keys.getPublicKey,
+      keygen: keys.keygen,
+      encapsulate(pk, randomness = randomBytes2(msgCoder.bytesLen)) {
+        const pks = pkCoder.decode(pk);
+        const rand = msgCoder.decode(randomness);
+        const sharedSecret = [];
+        const cipherText = [];
+        try {
+          for (let i = 0; i < rawKems.length; i++) {
+            const enc = rawKems[i].encapsulate(pks[i], rand[i]);
+            sharedSecret.push(enc.sharedSecret);
+            cipherText.push(enc.cipherText);
+          }
+          const encodedCipherText = ctCoder.encode(cipherText);
+          return {
+            // Detach the combiner result before cleanup: a caller-provided combiner may alias one of
+            // the child sharedSecret buffers, and those child buffers are zeroized immediately below.
+            sharedSecret: combine(pks, cipherText, sharedSecret),
+            cipherText: encodedCipherText
+          };
+        } finally {
+          cleanBytes(sharedSecret, cipherText);
+        }
+      },
+      decapsulate(ct, seed) {
+        const cts = ctCoder.decode(ct);
+        const { publicKey, secretKey } = keys.expandDecapsulationKey(seed);
+        const sharedSecret = [];
+        try {
+          for (let i = 0; i < rawKems.length; i++)
+            sharedSecret.push(rawKems[i].decapsulate(cts[i], secretKey[i]));
+          return combine(publicKey, cts, sharedSecret);
+        } finally {
+          cleanBytes(secretKey, sharedSecret);
+        }
+      }
+    });
+  }
+  var validateKEM, x25519kem, ml_kem768_x25519;
+  var init_hybrid = __esm({
+    "node_modules/@noble/post-quantum/hybrid.js"() {
+      init_ed25519();
+      init_utils3();
+      init_sha3();
+      init_utils();
+      init_ml_kem();
+      init_utils2();
+      validateKEM = (kem, title) => {
+        const k = aobject2(kem, title);
+        aobject2(k.lengths, `${title}.lengths`);
+        afunction(k.keygen, `${title}.keygen`);
+        afunction(k.getPublicKey, `${title}.getPublicKey`);
+        afunction(k.encapsulate, `${title}.encapsulate`);
+        afunction(k.decapsulate, `${title}.decapsulate`);
+        return k;
+      };
+      x25519kem = /* @__PURE__ */ _ecdhKem(x25519);
+      ml_kem768_x25519 = /* @__PURE__ */ (() => combineKEMS(
+        32,
+        32,
+        expandSeedXof(shake256),
+        // Awesome label, so much escaping hell in a single line.
+        (pk, ct, ss) => sha3_256(concatBytes2(ss[0], ss[1], ct[1], pk[1], asciiToBytes("\\.//^\\"))),
+        ml_kem768,
+        x25519kem
+      ))();
+    }
+  });
+
   // js-src/pq-entry.js
   var require_pq_entry = __commonJS({
     "js-src/pq-entry.js"(exports, module) {
@@ -6694,6 +7003,7 @@
       init_hkdf();
       init_ml_kem();
       init_ml_dsa();
+      init_hybrid();
       init_ed25519();
       var CASECODE_LABEL = "veildrop-casecode|v1";
       var ARGON = { m: 65536, t: 3, p: 1, dkLen: 32 };
@@ -6810,14 +7120,71 @@
         return x25519.getSharedSecret(secret, pub);
       }
       var RECIPIENT_DOMAIN = "veildrop-recipient-key|v1";
-      var RECIPIENT_ALGORITHM = "hybrid-mlkem768-x25519-mldsa65-v1";
-      function generateRecipientKeyMaterial() {
+      var RECIPIENT_ALGORITHM_V1 = "hybrid-mlkem768-x25519-mldsa65-v1";
+      var RECIPIENT_ALGORITHM_V2 = "hybrid-xwing-mlkem768-x25519-mldsa65-v2";
+      var RECIPIENT_ALGORITHM = RECIPIENT_ALGORITHM_V2;
+      var ENVELOPE_ALGORITHM_V1 = "hybrid-mlkem768-x25519-aes256gcm-v1";
+      var ENVELOPE_ALGORITHM_V2 = "hybrid-xwing-mlkem768-x25519-aes256gcm-v2";
+      var RECIPIENT_KEY_ALGORITHMS = [RECIPIENT_ALGORITHM_V1, RECIPIENT_ALGORITHM_V2];
+      var ENVELOPE_ALGORITHMS = [ENVELOPE_ALGORITHM_V1, ENVELOPE_ALGORITHM_V2];
+      var MLKEM_PUBLIC_SIZE = 1184;
+      var MLKEM_CIPHERTEXT_SIZE = 1088;
+      var X25519_PUBLIC_SIZE = 32;
+      var XWING_PUBLIC_SIZE = 1216;
+      var XWING_CIPHERTEXT_SIZE = 1120;
+      var XWING_SEED_SIZE = 32;
+      var MLDSA_PUBLIC_SIZE = 1952;
+      var PRIVATE_SEED_V1_SIZE = 128;
+      var PRIVATE_SEED_V2_SIZE = 68;
+      var PRIVATE_SEED_V2_MAGIC = [86, 68, 75, 50];
+      function assertLength(bytes, expected, label) {
+        if (!bytes || bytes.length !== expected) {
+          throw new Error(label + " must be " + expected + " bytes");
+        }
+        return bytes;
+      }
+      function xwingKeygen(seed) {
+        var s = seed ? assertLength(seed, XWING_SEED_SIZE, "X-Wing seed") : randomBytes4(XWING_SEED_SIZE);
+        var keys = ml_kem768_x25519.keygen(s);
+        assertLength(keys.publicKey, XWING_PUBLIC_SIZE, "X-Wing public key");
+        return { secretKey: keys.secretKey, publicKey: keys.publicKey };
+      }
+      function xwingEncapsulate(publicKey) {
+        assertLength(publicKey, XWING_PUBLIC_SIZE, "X-Wing public key");
+        var r = ml_kem768_x25519.encapsulate(publicKey);
+        assertLength(r.cipherText, XWING_CIPHERTEXT_SIZE, "X-Wing ciphertext");
+        assertLength(r.sharedSecret, 32, "X-Wing shared secret");
+        return { cipherText: r.cipherText, sharedSecret: r.sharedSecret };
+      }
+      function xwingDecapsulate(cipherText, seed) {
+        assertLength(cipherText, XWING_CIPHERTEXT_SIZE, "X-Wing ciphertext");
+        assertLength(seed, XWING_SEED_SIZE, "X-Wing seed");
+        return ml_kem768_x25519.decapsulate(cipherText, seed);
+      }
+      function generateRecipientKeyMaterial(algorithm) {
+        var alg = algorithm || RECIPIENT_ALGORITHM_V2;
+        if (RECIPIENT_KEY_ALGORITHMS.indexOf(alg) < 0) {
+          throw new Error("unsupported recipient key algorithm: " + alg);
+        }
+        var dsaSeed = randomBytes4(32);
+        var dsa = ml_dsa65.keygen(dsaSeed);
+        if (alg === RECIPIENT_ALGORITHM_V2) {
+          var xwingSeed = randomBytes4(XWING_SEED_SIZE);
+          var xwingKeys = xwingKeygen(xwingSeed);
+          return {
+            xwingSeed,
+            kemPublicKey: xwingKeys.publicKey.slice(0, MLKEM_PUBLIC_SIZE),
+            xPublicKey: xwingKeys.publicKey.slice(MLKEM_PUBLIC_SIZE),
+            dsaSeed,
+            dsaSecretKey: dsa.secretKey,
+            dsaPublicKey: dsa.publicKey,
+            algorithm: alg
+          };
+        }
         var kemSeed = randomBytes4(64);
         var kem = ml_kem768.keygen(kemSeed);
         var xSeed = randomBytes4(32);
         var xPub = x25519.getPublicKey(xSeed);
-        var dsaSeed = randomBytes4(32);
-        var dsa = ml_dsa65.keygen(dsaSeed);
         return {
           kemSeed,
           kemSecretKey: kem.secretKey,
@@ -6827,14 +7194,40 @@
           dsaSeed,
           dsaSecretKey: dsa.secretKey,
           dsaPublicKey: dsa.publicKey,
-          algorithm: RECIPIENT_ALGORITHM
+          algorithm: alg
         };
       }
       function packPrivateSeeds(material) {
+        if (material.algorithm === RECIPIENT_ALGORITHM_V2) {
+          var magic = new Uint8Array(PRIVATE_SEED_V2_MAGIC);
+          var packed = new Uint8Array(PRIVATE_SEED_V2_SIZE);
+          packed.set(magic, 0);
+          packed.set(material.xwingSeed, 4);
+          packed.set(material.dsaSeed, 4 + XWING_SEED_SIZE);
+          return packed;
+        }
         return concat(concat(concat(material.kemSeed, material.xSeed), material.dsaSeed), material.kemSecretKey.subarray(0, 0));
       }
       function unpackPrivateSeeds(bytes) {
+        var isV2 = bytes && bytes.length === PRIVATE_SEED_V2_SIZE;
+        if (isV2) {
+          for (var i = 0; i < PRIVATE_SEED_V2_MAGIC.length; i++) {
+            if (bytes[i] !== PRIVATE_SEED_V2_MAGIC[i]) {
+              isV2 = false;
+              break;
+            }
+          }
+        }
+        if (isV2) {
+          return {
+            version: 2,
+            xwingSeed: bytes.slice(4, 4 + XWING_SEED_SIZE),
+            dsaSeed: bytes.slice(4 + XWING_SEED_SIZE)
+          };
+        }
+        if (!bytes || bytes.length !== PRIVATE_SEED_V1_SIZE) throw new Error("invalid private seed blob");
         return {
+          version: 1,
           kemSeed: bytes.slice(0, 64),
           xSeed: bytes.slice(64, 96),
           dsaSeed: bytes.slice(96, 128)
@@ -6846,8 +7239,9 @@
         var master = await argon2idAsync(utf8(String(password || "")), salt, ARGON);
         return hkdf(sha256, master, salt, utf8(RECIPIENT_DOMAIN + "|wrap"), 32);
       }
-      function canonicalRecipientBytes(investigatorId, kemPub, dsaPub, xPub) {
-        var parts = [utf8(RECIPIENT_DOMAIN), utf8(String(investigatorId)), kemPub, dsaPub, xPub];
+      function canonicalRecipientBytes(investigatorId, kemPub, dsaPub, xPub, algorithm) {
+        var domain = algorithm === RECIPIENT_ALGORITHM_V2 ? "veildrop-recipient-key|v2" : RECIPIENT_DOMAIN;
+        var parts = [utf8(domain), utf8(String(investigatorId)), kemPub, dsaPub, xPub];
         var out = new Uint8Array(0);
         parts.forEach(function(p, i) {
           if (i) out = concat(out, utf8("|"));
@@ -6855,9 +7249,14 @@
         });
         return out;
       }
-      function verifyRecipientKey(rootPub, rootSig, investigatorId, kemPub, dsaPub, xPub) {
+      function verifyRecipientKey(rootPub, rootSig, investigatorId, kemPub, dsaPub, xPub, algorithm) {
         try {
-          return ml_dsa65.verify(rootSig, canonicalRecipientBytes(investigatorId, kemPub, dsaPub, xPub), rootPub);
+          if (algorithm !== void 0 && RECIPIENT_KEY_ALGORITHMS.indexOf(algorithm) < 0) return false;
+          assertLength(kemPub, MLKEM_PUBLIC_SIZE, "ML-KEM public key");
+          assertLength(dsaPub, MLDSA_PUBLIC_SIZE, "ML-DSA public key");
+          assertLength(xPub, X25519_PUBLIC_SIZE, "X25519 public key");
+          if (!rootSig || rootSig.length === 0) return false;
+          return ml_dsa65.verify(rootSig, canonicalRecipientBytes(investigatorId, kemPub, dsaPub, xPub, algorithm), rootPub);
         } catch (_) {
           return false;
         }
@@ -6874,6 +7273,40 @@
         var kemShared = ml_kem768.decapsulate(kemCipherText, kemSecretKey);
         var xShared = x25519.getSharedSecret(xSeed, xCipherText);
         return hkdf(sha256, concat(kemShared, xShared), new Uint8Array(32), utf8(RECIPIENT_DOMAIN + "|hybrid"), 32);
+      }
+      function hybridEncapsulateFor(algorithm, kemPub, xPub) {
+        if (algorithm === ENVELOPE_ALGORITHM_V2) {
+          assertLength(kemPub, MLKEM_PUBLIC_SIZE, "ML-KEM public key");
+          assertLength(xPub, X25519_PUBLIC_SIZE, "X25519 public key");
+          var r = xwingEncapsulate(concat(kemPub, xPub));
+          return {
+            algorithm,
+            kemCipherText: r.cipherText.slice(0, MLKEM_CIPHERTEXT_SIZE),
+            xCipherText: r.cipherText.slice(MLKEM_CIPHERTEXT_SIZE),
+            sharedSecret: r.sharedSecret
+          };
+        }
+        if (algorithm === ENVELOPE_ALGORITHM_V1) {
+          assertLength(kemPub, MLKEM_PUBLIC_SIZE, "ML-KEM public key");
+          assertLength(xPub, X25519_PUBLIC_SIZE, "X25519 public key");
+          var v1 = hybridEncapsulate(kemPub, xPub);
+          v1.algorithm = algorithm;
+          return v1;
+        }
+        throw new Error("unsupported envelope algorithm: " + algorithm);
+      }
+      function hybridDecapsulateFor(algorithm, kemCipherText, xCipherText, material) {
+        if (algorithm === ENVELOPE_ALGORITHM_V2) {
+          assertLength(kemCipherText, MLKEM_CIPHERTEXT_SIZE, "ML-KEM ciphertext");
+          assertLength(xCipherText, X25519_PUBLIC_SIZE, "X25519 ciphertext");
+          return xwingDecapsulate(concat(kemCipherText, xCipherText), material.xwingSeed);
+        }
+        if (algorithm === ENVELOPE_ALGORITHM_V1) {
+          assertLength(kemCipherText, MLKEM_CIPHERTEXT_SIZE, "ML-KEM ciphertext");
+          assertLength(xCipherText, X25519_PUBLIC_SIZE, "X25519 ciphertext");
+          return hybridDecapsulate(kemCipherText, xCipherText, material.kemSecretKey, material.xSeed);
+        }
+        throw new Error("unsupported envelope algorithm: " + algorithm);
       }
       var RECEIPT_ED_SIG_SIZE = 64;
       var RECEIPT_PQ_SIG_SIZE = 3309;
@@ -6927,6 +7360,25 @@
         x25519Shared,
         RECIPIENT_DOMAIN,
         RECIPIENT_ALGORITHM,
+        RECIPIENT_ALGORITHM_V1,
+        RECIPIENT_ALGORITHM_V2,
+        ENVELOPE_ALGORITHM_V1,
+        ENVELOPE_ALGORITHM_V2,
+        RECIPIENT_KEY_ALGORITHMS,
+        ENVELOPE_ALGORITHMS,
+        MLKEM_PUBLIC_SIZE,
+        MLKEM_CIPHERTEXT_SIZE,
+        X25519_PUBLIC_SIZE,
+        XWING_PUBLIC_SIZE,
+        XWING_CIPHERTEXT_SIZE,
+        XWING_SEED_SIZE,
+        PRIVATE_SEED_V1_SIZE,
+        PRIVATE_SEED_V2_SIZE,
+        xwingKeygen,
+        xwingEncapsulate,
+        xwingDecapsulate,
+        hybridEncapsulateFor,
+        hybridDecapsulateFor,
         generateRecipientKeyMaterial,
         packPrivateSeeds,
         unpackPrivateSeeds,
@@ -6953,6 +7405,7 @@
 @noble/post-quantum/utils.js:
 @noble/post-quantum/ml-kem.js:
 @noble/post-quantum/ml-dsa.js:
+@noble/post-quantum/hybrid.js:
   (*! noble-post-quantum - MIT License (c) 2024 Paul Miller (paulmillr.com) *)
 
 @noble/curves/utils.js:

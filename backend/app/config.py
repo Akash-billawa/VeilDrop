@@ -35,6 +35,16 @@ class Settings:
     db_ssl_mode: str = field(default_factory=lambda: os.getenv("VEILDROP_DB_SSL_MODE", "").strip().lower())
     # Optional CA bundle (PEM file path) used to verify the database server.
     db_ssl_root_cert: str = field(default_factory=lambda: os.getenv("VEILDROP_DB_SSL_ROOT_CERT", "").strip())
+    # PostgreSQL ignores row level security when the connected role is a
+    # superuser or has BYPASSRLS. The app checks this at startup. Off by
+    # default so a managed database user (for example Render's owner role)
+    # still boots; set it to 1 on a self-hosted database with a dedicated
+    # app role to make a finding stop the start instead of only warning.
+    require_strict_rls: bool = field(
+        default_factory=lambda: (
+            os.getenv("VEILDROP_REQUIRE_STRICT_RLS", "").strip().lower() in {"1", "true", "yes", "on"}
+        )
+    )
     log_level: str = field(default_factory=lambda: os.getenv("VEILDROP_LOG_LEVEL", "INFO"))
     log_format: str = field(default_factory=lambda: os.getenv("VEILDROP_LOG_FORMAT", "text"))
     # /metrics is disabled unless a token is set: an open metrics endpoint leaks
