@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Set as AbstractSet
 
 import asyncpg
 
@@ -65,7 +66,7 @@ def _check_blob(blob: bytes, what: str) -> bytes:
     return blob
 
 
-def _check_meta(meta: dict | None, allowed: set[str], what: str) -> dict:
+def _check_meta(meta: dict | None, allowed: AbstractSet[str], what: str) -> dict:
     if meta is None:
         return {}
     if not isinstance(meta, dict):
