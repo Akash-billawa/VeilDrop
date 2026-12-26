@@ -28,6 +28,7 @@ from ..services import envelope as env_svc
 from ..services import evidence as ev_svc
 from ..services import message as msg_svc
 from ..services import recipient_keys as rk_svc
+from ..services import registration as registration_svc
 from ..validation import is_storable_text
 
 logger = logging.getLogger(__name__)
@@ -191,6 +192,90 @@ async def logout(session: SessionDep, request: Request, response: Response):
     await auth_svc.revoke_session(session["session_id"])
     await _audit_safe("auth_logout", severity="info", investigator_id=session["investigator_id"])
     return {"status": "logged_out"}
+
+
+class RegisterAccountRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=64)
+    password: str = Field(min_length=12, max_length=1024)
+    invite_token: str = Field(default="", max_length=128)
+    mlkem_public_key: str = Field(max_length=4096)
+    mldsa_public_key: str = Field(max_length=8192)
+    x25519_public_key: str = Field(max_length=256)
+    wrapped_private_key: str = Field(max_length=8192)
+    vault_wrap_meta: dict[str, Any] = Field(default_factory=dict)
+    recovery_wrapped_key: str = Field(max_length=8192)
+    recovery_wrap_meta: dict[str, Any] = Field(default_factory=dict)
+    # Empty means the v1 combiner; a new account must send v2 and nothing else.
+    algorithm: str = Field(default="", max_length=64)
+
+    @field_validator("username", "password")
+    @classmethod
+    def _storable_text(cls, value: str) -> str:
+        if not is_storable_text(value):
+            raise ValueError("invalid characters")
+        return value
+
+
+@router.post("/auth/register")
+@rate_limit("auth")
+async def register_account(req: RegisterAccountRequest, request: Request, response: Response):
+    """Create an account from an invite (or openly, when the deployment allows).
+
+    The private key seeds never arrive here: the browser sends public keys and
+    two ciphertext blobs it wrapped itself. The invite claim, the investigator
+    row and the recipient key row commit in one transaction, so one invite can
+    never create two accounts.
+    """
+    if req.algorithm not in ("", rk_svc.ALGORITHM_V2):
+        raise HTTPException(status_code=422, detail="New accounts must register a v2 X-Wing key.")
+    try:
+        mlkem = bytes.fromhex(req.mlkem_public_key)
+        mldsa = bytes.fromhex(req.mldsa_public_key)
+        x25519 = bytes.fromhex(req.x25519_public_key)
+        wrapped = bytes.fromhex(req.wrapped_private_key)
+        recovery = bytes.fromhex(req.recovery_wrapped_key)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid hex encoding") from None
+    try:
+        account = await registration_svc.register_account(
+            username=req.username,
+            password=req.password,
+            invite_token=req.invite_token or None,
+            mlkem_pub=mlkem,
+            mldsa_pub=mldsa,
+            x25519_pub=x25519,
+            wrapped_private_key=wrapped,
+            vault_wrap_meta=req.vault_wrap_meta,
+            recovery_wrapped_key=recovery,
+            recovery_wrap_meta=req.recovery_wrap_meta,
+        )
+    except registration_svc.RegistrationClosed as e:
+        raise HTTPException(status_code=403, detail=str(e)) from None
+    except registration_svc.HandleTaken as e:
+        await _audit_safe("registration_failure", severity="warning", details={"reason": "handle_taken"})
+        raise HTTPException(status_code=409, detail=str(e)) from None
+    except registration_svc.RegistrationInvalid as e:
+        await _audit_safe("registration_failure", severity="warning", details={"reason": "invalid"})
+        raise HTTPException(status_code=400, detail=str(e)) from None
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
+
+    session = await auth_svc.create_session(account["investigator_id"])
+    _set_session_cookie(response, request, session["session_token"])
+    await _audit_safe(
+        "account_registered",
+        severity="info",
+        investigator_id=account["investigator_id"],
+        details={"role": account["role"], "algorithm": account["algorithm"]},
+    )
+    # Same contract as sign-in: the token travels only in the HttpOnly cookie.
+    return {
+        "expires_at": session["expires_at"],
+        "investigator_id": account["investigator_id"],
+        "role": account["role"],
+        "username": account["username"],
+        "is_demo": False,
+    }
 
 
 @router.get("/session")
@@ -723,6 +808,46 @@ async def register_recipient_key(req: RegisterRecipientKeyRequest, request: Requ
 async def get_recipient_key(session: SessionDep):
     key = await rk_svc.get_active_recipient_key(session["investigator_id"])
     return {"key": key, "root_public_key": rk_svc.root_public_key_hex()}
+
+
+class RecoverVaultRequest(BaseModel):
+    wrapped_private_key: str = Field(max_length=8192)
+    vault_wrap_meta: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.get("/keys/recipient/recovery")
+async def get_recovery_vault(session: SessionDep):
+    """Hand back the client-encrypted recovery vault.
+
+    The blob is ciphertext wrapped with a key derived from the offline
+    recovery key, which never reaches this server. No decryption happens here.
+    """
+    vault = await rk_svc.get_recovery_vault(session["investigator_id"])
+    if vault is None:
+        raise HTTPException(status_code=404, detail="No recovery vault is stored for this account.")
+    return vault
+
+
+@router.post("/keys/recipient/recover")
+@rate_limit("auth")
+async def recover_recipient_vault(req: RecoverVaultRequest, request: Request, session: SessionDep):
+    """Replace the primary vault after a browser-side re-wrap.
+
+    The browser opens the recovery vault with the offline recovery key, wraps
+    the same private seeds with a new vault passphrase, and uploads only the
+    new ciphertext. Public keys and the root signature stay the same.
+    """
+    require_not_demo(session)
+    try:
+        wrapped = bytes.fromhex(req.wrapped_private_key)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid hex encoding") from None
+    try:
+        return await rk_svc.update_primary_vault(session["investigator_id"], wrapped, req.vault_wrap_meta)
+    except rk_svc.RecipientKeyMissing as e:
+        raise HTTPException(status_code=404, detail=str(e)) from None
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
 
 
 @router.get("/keys/recipient/root")

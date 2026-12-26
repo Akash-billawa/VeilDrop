@@ -5,12 +5,13 @@ import uuid as uuid_module
 from typing import Annotated
 
 import asyncpg
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field, field_validator
 
 from ..services import auth as auth_svc
 from ..services import case as case_svc
 from ..services import envelope as env_svc
+from ..services import invites as invite_svc
 from ..services.audit import record as audit
 from ..services.bootstrap import validate_admin_password
 from ..validation import is_storable_text
@@ -102,6 +103,11 @@ class AssignEnvelopeRequest(BaseModel):
         return _require_storable(value, "algorithm")
 
 
+class CreateInviteRequest(BaseModel):
+    role: str = Field(default="investigator", max_length=32)
+    expires_hours: int = Field(default=invite_svc.DEFAULT_EXPIRY_HOURS, ge=1, le=invite_svc.MAX_EXPIRY_HOURS)
+
+
 class RegisterKeyRequest(BaseModel):
     public_key: str = Field(min_length=1, max_length=MAX_PUBLIC_KEY_BYTES * 2)
     algorithm: str = Field(min_length=1, max_length=MAX_ALGORITHM_LENGTH)
@@ -110,6 +116,60 @@ class RegisterKeyRequest(BaseModel):
     @classmethod
     def _algorithm_storable(cls, value: str) -> str:
         return _require_storable(value, "algorithm")
+
+
+@router.post("/invites")
+async def create_invite(req: CreateInviteRequest, session: AdminDep, response: Response):
+    """Mint a single-use invite. The raw token is returned exactly once."""
+    if session.get("is_demo"):
+        raise HTTPException(status_code=403, detail="The shared demo account cannot create invites.")
+    if req.role not in invite_svc.INVITE_ROLES:
+        raise HTTPException(status_code=422, detail="Invite role must be investigator or senior_investigator")
+    try:
+        invite = await invite_svc.create_invite(session["investigator_id"], req.role, req.expires_hours)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
+    # The token must not be cached by a proxy or kept in the browser cache.
+    response.headers["Cache-Control"] = "no-store"
+    await audit(
+        "registration_invite_created",
+        severity="info",
+        investigator_id=session["investigator_id"],
+        details={"invite_id": invite["invite_id"], "role": invite["role"]},
+    )
+    return {
+        "invite_id": invite["invite_id"],
+        "role": invite["role"],
+        "expires_at": invite["expires_at"],
+        "created_at": invite["created_at"],
+        "token": invite["token"],
+        "path": "/#/register?invite=" + invite["token"],
+    }
+
+
+@router.get("/invites")
+async def list_invites(session: AdminDep):
+    return {"invites": await invite_svc.list_invites()}
+
+
+@router.delete("/invites/{invite_id}")
+async def revoke_invite(invite_id: str, session: AdminDep):
+    if session.get("is_demo"):
+        raise HTTPException(status_code=403, detail="The shared demo account cannot create invites.")
+    try:
+        invite_id = _require_uuid(invite_id)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
+    removed = await invite_svc.revoke_invite(invite_id)
+    if not removed:
+        raise HTTPException(status_code=404, detail="Invite not found, already used, or already revoked")
+    await audit(
+        "registration_invite_revoked",
+        severity="info",
+        investigator_id=session["investigator_id"],
+        details={"invite_id": invite_id},
+    )
+    return {"status": "revoked"}
 
 
 @router.get("/cases")

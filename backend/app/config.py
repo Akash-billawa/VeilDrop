@@ -45,6 +45,13 @@ class Settings:
             os.getenv("VEILDROP_REQUIRE_STRICT_RLS", "").strip().lower() in {"1", "true", "yes", "on"}
         )
     )
+    # Who may create an account on this deployment. "closed" refuses all
+    # self-service registration; "invite" requires a single-use admin invite;
+    # "open" lets anyone register as a plain investigator. Default "invite":
+    # a public deployment must not accept anonymous sign-ups.
+    registration_mode: str = field(
+        default_factory=lambda: os.getenv("VEILDROP_REGISTRATION_MODE", "invite").strip().lower()
+    )
     log_level: str = field(default_factory=lambda: os.getenv("VEILDROP_LOG_LEVEL", "INFO"))
     log_format: str = field(default_factory=lambda: os.getenv("VEILDROP_LOG_FORMAT", "text"))
     # /metrics is disabled unless a token is set: an open metrics endpoint leaks
@@ -212,6 +219,8 @@ class Settings:
         return self.max_upload_size
 
 
+REGISTRATION_MODES = ("closed", "invite", "open")
+
 DB_SSL_MODES = ("disable", "allow", "prefer", "require", "verify-ca", "verify-full")
 # Modes that do not prove the server's identity. A public deployment must not
 # use them: anyone able to intercept the link could read the traffic.
@@ -251,5 +260,7 @@ def get_settings() -> Settings:
         )
     if s.evidence_storage not in ("disk", "db"):
         raise RuntimeError('VEILDROP_EVIDENCE_STORAGE must be "disk" or "db"')
+    if s.registration_mode not in REGISTRATION_MODES:
+        raise RuntimeError(f"VEILDROP_REGISTRATION_MODE must be one of {', '.join(REGISTRATION_MODES)}")
     validate_db_ssl_settings(s)
     return s

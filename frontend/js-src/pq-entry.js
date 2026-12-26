@@ -165,6 +165,13 @@ function assertLength(bytes, expected, label) {
   return bytes;
 }
 
+function constantTimeEqual(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  var diff = 0;
+  for (var i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
 function xwingKeygen(seed) {
   var s = seed ? assertLength(seed, XWING_SEED_SIZE, "X-Wing seed") : randomBytes(XWING_SEED_SIZE);
   var keys = xwing.keygen(s);
@@ -266,6 +273,123 @@ async function deriveSecretWrapKey(password, deploymentSaltHex, investigatorId) 
   var master = await argon2idAsync(utf8(String(password || "")), salt, ARGON);
   return hkdf(sha256, master, salt, utf8(RECIPIENT_DOMAIN + "|wrap"), 32);
 }
+
+/* ---- Vault wrapping (primary vault + offline recovery vault) -------------
+ * The primary vault is wrapped with a key from the vault passphrase
+ * (Argon2id over a random 16-byte salt). The recovery vault is wrapped with a
+ * key from a 256-bit offline recovery key. Separate labels keep the two keys
+ * independent. Both labels are fixed, so any build can re-derive the keys;
+ * only the salt is stored, beside the ciphertext. Neither the passphrase nor
+ * the recovery key is ever sent to the server. */
+var VAULT_KDF = "argon2id-vault|v1";
+var RECOVERY_KDF = "hkdf-sha256-recovery|v1";
+var VAULT_AAD = "veildrop-vault|v1";
+var RECOVERY_AAD = "veildrop-recovery|v1";
+var LEGACY_VAULT_AAD = "veildrop-recipient-seeds|v1";
+var VAULT_SALT_HEX_LEN = 32; /* 16 bytes */
+var RECOVERY_KEY_SIZE = 32;
+
+function randomVaultSaltHex() {
+  return bytesToHex(randomBytes(16));
+}
+
+async function deriveVaultWrapKey(passphrase, saltHex) {
+  var saltText = String(saltHex || "").toLowerCase();
+  if (!new RegExp("^[0-9a-f]{" + VAULT_SALT_HEX_LEN + "}$").test(saltText)) {
+    throw new Error("vault salt must be 16 bytes of hex");
+  }
+  var salt = hexToBytes(saltText);
+  var master = await argon2idAsync(utf8(String(passphrase || "")), salt, ARGON);
+  return hkdf(sha256, master, salt, utf8(VAULT_KDF), 32);
+}
+
+function deriveRecoveryWrapKey(recoveryBytes) {
+  var seed = assertLength(recoveryBytes, RECOVERY_KEY_SIZE, "recovery key");
+  return hkdf(sha256, seed, utf8(RECOVERY_AAD), utf8(RECOVERY_KDF), 32);
+}
+
+var BASE32_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; /* Crockford: no I, L, O, U */
+
+function bytesToBase32(bytes) {
+  var bits = 0;
+  var value = 0;
+  var out = "";
+  for (var i = 0; i < bytes.length; i++) {
+    value = (value << 8) | bytes[i];
+    bits += 8;
+    while (bits >= 5) {
+      out += BASE32_ALPHABET[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += BASE32_ALPHABET[(value << (5 - bits)) & 31];
+  return out;
+}
+
+function base32ToBytes(text) {
+  var bits = 0;
+  var value = 0;
+  var out = [];
+  for (var i = 0; i < text.length; i++) {
+    var idx = BASE32_ALPHABET.indexOf(text[i]);
+    if (idx < 0) throw new Error("recovery key has an invalid character");
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return new Uint8Array(out);
+}
+
+function formatRecoveryKey(base32) {
+  return String(base32).match(/.{1,4}/g).join("-");
+}
+
+function generateOfflineRecoveryKey() {
+  var bytes = randomBytes(RECOVERY_KEY_SIZE);
+  var base32 = bytesToBase32(bytes);
+  return { bytes: bytes, base32: base32, formatted: formatRecoveryKey(base32) };
+}
+
+function parseOfflineRecoveryKey(text) {
+  var clean = String(text || "")
+    .toUpperCase()
+    .replace(/[\s-]+/g, "")
+    .replace(/[IL]/g, "1")
+    .replace(/O/g, "0");
+  if (!/^[0-9A-HJKMNP-TV-Z]+$/.test(clean)) throw new Error("recovery key has an invalid character");
+  var bytes = base32ToBytes(clean);
+  if (bytes.length !== RECOVERY_KEY_SIZE) throw new Error("recovery key must be 32 bytes");
+  /* Re-encode to reject a typo in the unused trailing bits. */
+  if (bytesToBase32(bytes) !== clean) throw new Error("recovery key is not valid");
+  return bytes;
+}
+
+/* Self-encapsulation check after keygen and before any upload or rotation.
+ * Encapsulate to the new public key, decapsulate with the new secret seed,
+ * and compare the shared secrets in constant time. A keypair that fails this
+ * would seal reports nobody can open. */
+function selfTestRecipientKey(material) {
+  if (!material || material.algorithm !== RECIPIENT_ALGORITHM_V2) {
+    throw new Error("self-test supports the v2 X-Wing keypair only");
+  }
+  var kemPub = assertLength(material.kemPublicKey, MLKEM_PUBLIC_SIZE, "ML-KEM public key");
+  var xPub = assertLength(material.xPublicKey, X25519_PUBLIC_SIZE, "X25519 public key");
+  var ct = xwingEncapsulate(concat(kemPub, xPub));
+  var back = xwingDecapsulate(ct.cipherText, material.xwingSeed);
+  if (!constantTimeEqual(ct.sharedSecret, back)) {
+    throw new Error("X-Wing self-test failed: the new keypair cannot open its own encapsulation");
+  }
+  return true;
+}
+
+function wipe(bytes) {
+  if (bytes && typeof bytes.fill === "function") bytes.fill(0);
+  return null;
+}
+
 function canonicalRecipientBytes(investigatorId, kemPub, dsaPub, xPub, algorithm) {
   var domain = algorithm === RECIPIENT_ALGORITHM_V2 ? "veildrop-recipient-key|v2" : RECIPIENT_DOMAIN;
   var parts = [utf8(domain), utf8(String(investigatorId)), kemPub, dsaPub, xPub];
@@ -420,6 +544,22 @@ ROOT.VeilPQ = {
   XWING_SEED_SIZE: XWING_SEED_SIZE,
   PRIVATE_SEED_V1_SIZE: PRIVATE_SEED_V1_SIZE,
   PRIVATE_SEED_V2_SIZE: PRIVATE_SEED_V2_SIZE,
+  VAULT_KDF: VAULT_KDF,
+  RECOVERY_KDF: RECOVERY_KDF,
+  VAULT_AAD: VAULT_AAD,
+  RECOVERY_AAD: RECOVERY_AAD,
+  LEGACY_VAULT_AAD: LEGACY_VAULT_AAD,
+  RECOVERY_KEY_SIZE: RECOVERY_KEY_SIZE,
+  randomVaultSaltHex: randomVaultSaltHex,
+  deriveVaultWrapKey: deriveVaultWrapKey,
+  deriveRecoveryWrapKey: deriveRecoveryWrapKey,
+  generateOfflineRecoveryKey: generateOfflineRecoveryKey,
+  parseOfflineRecoveryKey: parseOfflineRecoveryKey,
+  bytesToBase32: bytesToBase32,
+  base32ToBytes: base32ToBytes,
+  selfTestRecipientKey: selfTestRecipientKey,
+  constantTimeEqual: constantTimeEqual,
+  wipe: wipe,
   xwingKeygen: xwingKeygen,
   xwingEncapsulate: xwingEncapsulate,
   xwingDecapsulate: xwingDecapsulate,

@@ -435,7 +435,7 @@
           <div class="hero-copy">
             <span class="badge badge-accent" data-reveal><span class="dot"></span> No account required · Encrypted in your browser</span>
             <h1 id="landing-hero-title" data-reveal><span class="hero-line">Confidential reporting,</span> <span class="hero-line">encrypted on your device.</span></h1>
-            <p class="hero-sub" data-reveal>Submit a report and supporting evidence without creating an account. Your report, messages and files are encrypted in your browser before upload. The server stores that encrypted content, along with basic metadata such as file sizes, types and timestamps.</p>
+            <p class="hero-sub" data-reveal>Submit a report and supporting evidence without creating an account. Your report, messages and files are encrypted in your browser before upload. Report text uses AES-256-GCM; each case key is wrapped for an investigator with X-Wing (ML-KEM-768 + X25519). The server stores that encrypted content, along with basic metadata such as file sizes, types and timestamps.</p>
             <div class="hero-actions" data-reveal>
               <a class="btn btn-primary btn-lg" href="#/submit">Submit a confidential report</a>
               <a class="btn btn-secondary btn-lg" href="#/access">Open an existing case</a>
@@ -719,12 +719,89 @@
       </section>`;
   }
 
+  /* Security boundaries: what the design does not cover, stated plainly. */
+  function landingBoundaries() {
+    const cards = [
+      {
+        icon: "alert",
+        tone: "protect",
+        title: "Certificates and sign-in",
+        items: [
+          "Public TLS certificates still carry classical signatures. Public certificate authorities do not issue post-quantum certificates yet.",
+          "The TLS 1.3 handshake on this service negotiates the hybrid X25519MLKEM768 key exchange, so recorded traffic stays protected if a quantum computer later breaks classical key exchange.",
+          "Sign-in keys that stay on your own device use classical signatures. They never cross the network, so a stored copy of traffic cannot expose them.",
+        ],
+      },
+      {
+        icon: "eye",
+        tone: "see",
+        title: "Triage metadata",
+        items: [
+          "The case category and priority are stored in plain text. The service routes and sorts cases by them.",
+          "Report text, messages and evidence files stay encrypted. No one reads them for triage.",
+        ],
+      },
+      {
+        icon: "key",
+        tone: "cannot",
+        title: "Keys and passphrases",
+        items: [
+          "Sign-in password: proves who you are to the server. It is hashed with Argon2id and the plain value is never stored.",
+          "Vault passphrase: unlocks your private keys in your browser. It is not sent to the server and cannot be reset by staff.",
+          "Offline recovery key: 256 random bits, shown once when you register. It re-opens the vault if you forget the passphrase. Keep it offline.",
+        ],
+      },
+    ];
+    return html`
+      <section class="section landing-boundaries" id="boundaries" aria-labelledby="landing-boundaries-title">
+        <div class="container">
+          ${landingHead("Security boundaries", "Where encryption stops", "Some limits come from the web itself. Here they are, in plain terms.", "landing-boundaries-title")}
+          <div class="limits-grid">
+            ${cards.map((card, i) => html`
+              <article class="card card-pad limits-card" data-reveal data-delay="${i * 70}">
+                <div class="limits-head">
+                  <span class="limits-icon limits-${card.tone}">${icon(card.icon)}</span>
+                  <h3>${card.title}</h3>
+                </div>
+                <ul class="limits-list">
+                  ${card.items.map((item) => html`<li>${item}</li>`)}
+                </ul>
+              </article>`)}
+          </div>
+        </div>
+      </section>`;
+  }
+
+  /* The demo viewer box is deployment data. It appears only when
+     GET /api/v1/config publishes a read-only viewer account. */
+  function landingDemo() {
+    const cfg = global.VeilConfig;
+    const viewer = cfg && cfg.demoViewer && cfg.demoViewer.username ? cfg.demoViewer : null;
+    if (!viewer) return "";
+    return html`
+      <section class="section section-tinted landing-demo" id="demo" aria-labelledby="landing-demo-title">
+        <div class="container">
+          <div class="card card-pad landing-demo-card" data-reveal>
+            <div class="landing-demo-copy">
+              <span class="kicker">Public demo</span>
+              <h2 id="landing-demo-title">Look inside the investigator console</h2>
+              <p>This deployment runs one shared viewer account, <span class="mono">${viewer.username}</span>. Its credentials are on the investigator sign-in page. Sign in to open and decrypt the cases assigned to it.</p>
+              <p>The server locks the rest for that account: no password or profile change, no device sign-in keys, no key rotation, no sending messages, and no revealing burn-on-read messages. Every lock is enforced on the server, not only in the console.</p>
+            </div>
+            <div class="landing-demo-actions">
+              <a class="btn btn-secondary" href="#/investigator/login">${icon("key")} Open the demo sign-in</a>
+            </div>
+          </div>
+        </div>
+      </section>`;
+  }
+
   function landingFacts() {
     const facts = [
-      { icon: "lock", term: "AES-256-GCM", text: "encrypts reports, messages and files" },
+      { icon: "lock", term: "AES-256-GCM", text: "seals reports, messages and files" },
       { icon: "key", term: "Argon2id + HKDF-SHA-256", text: "stretches your case code, then derives keys" },
-      { icon: "shield", term: "Hybrid envelope", text: "X25519 + ML-KEM-768 wraps the case key" },
-      { icon: "check", term: "Hybrid receipts", text: "Ed25519 + ML-DSA-65 signatures" },
+      { icon: "shield", term: "X-Wing (ML-KEM-768 + X25519)", text: "wraps each case key for the investigators" },
+      { icon: "check", term: "ML-DSA-65 + Ed25519", text: "signs receipts and the organisation root" },
       { icon: "fingerprint", term: "SHA-256", text: "content addressing and integrity checks" },
       { icon: "flame", term: "Burn-on-read", text: "single-use messages consumed once" },
     ];
@@ -841,9 +918,11 @@
         ${landingHowItWorks()}
         ${landingAudience()}
         ${landingPrivacyLimits()}
+        ${landingBoundaries()}
         ${landingRetention()}
         ${landingVerifiableTrust()}
         ${landingFacts()}
+        ${landingDemo()}
         ${landingFaq()}
         ${landingCta()}
       </div>
@@ -1040,6 +1119,8 @@
                 <ul class="limits-list">
                   <li>Network metadata such as your IP address and request timing is visible to the hosting provider.</li>
                   <li>Encryption protects content, not traffic patterns. Use a VPN or Tor when network identity matters.</li>
+                  <li>Public TLS certificates still use classical signatures. Public certificate authorities do not issue post-quantum certificates yet.</li>
+                  <li>The case category and priority are stored in plain text so cases can be routed and sorted.</li>
                   <li>A compromised device, browser extension, or malware can read what you type or see on screen.</li>
                   <li>Someone watching your screen, or a recipient who shares what you sent, is outside the threat model.</li>
                 </ul>

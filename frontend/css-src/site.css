@@ -264,6 +264,12 @@
 
 /* ---- Privacy limits ---- */
 .limits-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-4); align-items: stretch; }
+.landing-demo-card { display: grid; gap: var(--sp-4); }
+.landing-demo-copy { display: flex; flex-direction: column; gap: var(--sp-2); }
+.landing-demo-copy p { margin: 0; }
+@media (min-width: 900px) {
+  .landing-demo-card { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-6); }
+}
 .limits-card { display: flex; flex-direction: column; gap: var(--sp-4); }
 .limits-head { display: flex; align-items: center; gap: var(--sp-3); }
 .limits-head h3 { font-size: var(--fs-lg); }
@@ -846,6 +852,9 @@
   .inv-shell .sidebar.open { visibility: visible; }
 }
 @media (max-width: 560px) {
+  /* A long action label, e.g. "Recover vault with recovery key", must wrap
+     instead of pushing the card past a narrow viewport. */
+  .inv-shell .card-body .btn { white-space: normal; line-height: 1.25; max-width: 100%; text-align: center; }
   .inv-shell .posture { align-items: flex-start; }
   .inv-shell .posture-meta { margin-left: 0; align-items: flex-start; }
   .inv-shell .posture-stat { align-items: flex-start; }

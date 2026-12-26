@@ -46,8 +46,18 @@ window.VeilRouter = (() => {
 
   function current() { return normalize(window.location.hash); }
 
+  /* Split "#/register?invite=abc" into path and query. The hash router never
+     sends the query anywhere: handlers get it as params.query. */
+  function splitQuery(hashPath) {
+    const i = hashPath.indexOf("?");
+    if (i < 0) return { path: hashPath, query: {} };
+    const query = {};
+    new URLSearchParams(hashPath.slice(i + 1)).forEach((value, key) => { query[key] = value; });
+    return { path: hashPath.slice(0, i), query };
+  }
+
   function resolve() {
-    const path = current();
+    const { path, query } = splitQuery(current());
     const m = match(path);
     const mount = document.getElementById("app");
     if (!mount) return;
@@ -65,7 +75,7 @@ window.VeilRouter = (() => {
     }
     scrollTop();
     if (window.VeilUI && window.VeilUI.closeAllModals) window.VeilUI.closeAllModals();
-    m.handler(mount, m.params);
+    m.handler(mount, Object.assign({}, m.params, { query }));
   }
 
   function start() {

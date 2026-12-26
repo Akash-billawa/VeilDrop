@@ -86,6 +86,28 @@ SELECT current_user, rolsuper, rolbypassrls
 FROM pg_roles WHERE rolname = current_user;
 ```
 
+### Registration and invites
+
+`VEILDROP_REGISTRATION_MODE` decides who may create an account:
+
+- `closed`: `POST /api/v1/investigator/auth/register` returns 403.
+- `invite` (default): a security admin mints a single-use invite in the
+  console (Settings, or `POST /api/v1/admin/invites`). The raw token is shown
+  once and never stored; the database keeps only its SHA-256. The invite is
+  claimed in the same transaction that inserts the account, so one token
+  creates at most one account. Invite roles are `investigator` and
+  `senior_investigator` only.
+- `open`: anyone can register as `investigator`.
+
+New accounts register a v2 X-Wing recipient key. The browser wraps the private
+seeds twice: with a vault passphrase (Argon2id, random salt) and with a
+256-bit offline recovery key. Both blobs are ciphertext; the server never sees
+a passphrase, a recovery key, or a private seed. `POST
+/api/v1/investigator/keys/recipient/recover` stores a new primary vault after
+the browser opens the recovery vault. The shared demo account is refused.
+
+The registration `POST` uses the same per-IP `auth` rate limit as sign-in.
+
 ## 2. Database backups
 
 VeilDrop's confidentiality model keeps plaintext out of the DB: rows hold

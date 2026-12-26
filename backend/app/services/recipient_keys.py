@@ -35,6 +35,17 @@ X25519_PUBLIC_SIZE = 32
 ROOT_DOMAIN = "veildrop-recipient-key|v1"
 ROOT_DOMAIN_V2 = "veildrop-recipient-key|v2"
 
+# Client-side vault metadata. The browser derives the primary wrap key from a
+# vault passphrase with Argon2id over a random 16-byte salt, and the recovery
+# wrap key from a 256-bit offline recovery key. Both labels are fixed so the
+# same build can always re-derive the keys; the salt is stored per key.
+VAULT_KDF = "argon2id-vault|v1"
+RECOVERY_KDF = "hkdf-sha256-recovery|v1"
+VAULT_AAD = "veildrop-vault|v1"
+RECOVERY_AAD = "veildrop-recovery|v1"
+VAULT_META_FIELDS = frozenset({"version", "kdf", "salt", "aad"})
+RECOVERY_META_FIELDS = frozenset({"version", "kdf", "aad"})
+
 _root_key: tuple[bytes, bytes] | None = None
 
 
@@ -161,6 +172,47 @@ class RecipientKeyAlreadyRegistered(Exception):
     pass
 
 
+class RecipientKeyMissing(Exception):
+    pass
+
+
+def _is_hex(text: object, length: int) -> bool:
+    if not isinstance(text, str) or len(text) != length:
+        return False
+    try:
+        bytes.fromhex(text)
+    except ValueError:
+        return False
+    return True
+
+
+def validate_vault_meta(meta: dict | None) -> dict:
+    """Accept only a known primary-vault derivation description.
+
+    An empty object means a legacy key wrapped directly with the sign-in
+    password; those rows keep working and are never rewritten.
+    """
+    if not meta:
+        return {}
+    if not isinstance(meta, dict) or set(meta) - VAULT_META_FIELDS:
+        raise ValueError("unsupported vault metadata")
+    if meta.get("version") != 1 or meta.get("kdf") != VAULT_KDF or meta.get("aad") != VAULT_AAD:
+        raise ValueError("unsupported vault key derivation")
+    if not _is_hex(meta.get("salt"), 32):
+        raise ValueError("vault salt must be 16 bytes of hex")
+    return dict(meta)
+
+
+def validate_recovery_meta(meta: dict | None) -> dict:
+    if not meta:
+        raise ValueError("recovery vault metadata is required")
+    if not isinstance(meta, dict) or set(meta) - RECOVERY_META_FIELDS:
+        raise ValueError("unsupported recovery metadata")
+    if meta.get("version") != 1 or meta.get("kdf") != RECOVERY_KDF or meta.get("aad") != RECOVERY_AAD:
+        raise ValueError("unsupported recovery key derivation")
+    return dict(meta)
+
+
 async def register_recipient_key(
     investigator_id: str,
     mlkem_pub: bytes,
@@ -169,6 +221,9 @@ async def register_recipient_key(
     wrapped_private_key: bytes,
     allow_replace: bool = False,
     algorithm: str = ALGORITHM_V1,
+    vault_wrap_meta: dict | None = None,
+    recovery_wrapped_key: bytes | None = None,
+    recovery_wrap_meta: dict | None = None,
 ) -> dict:
     validate_key_material(mlkem_pub, mldsa_pub, x25519_pub)
     if algorithm not in SUPPORTED_ALGORITHMS:
@@ -177,6 +232,13 @@ async def register_recipient_key(
         raise ValueError("wrapped private key blob is required")
     if len(wrapped_private_key) > 4096:
         raise ValueError("wrapped private key blob is too large")
+    vault_meta = validate_vault_meta(vault_wrap_meta)
+    if recovery_wrapped_key is not None:
+        if not recovery_wrapped_key or len(recovery_wrapped_key) > 4096:
+            raise ValueError("recovery key vault must be 1 to 4096 bytes")
+        recovery_meta = validate_recovery_meta(recovery_wrap_meta)
+    else:
+        recovery_meta = None
     signature = sign_recipient_key(investigator_id, mlkem_pub, mldsa_pub, x25519_pub, algorithm)
     if len(signature) != MLDSA65_SIG_SIZE:
         raise ValueError("unexpected root signature size")
@@ -202,8 +264,9 @@ async def register_recipient_key(
                 """
                 INSERT INTO recipient_keys
                     (investigator_id, mlkem_public_key, mldsa_public_key, x25519_public_key,
-                     wrapped_private_key, root_signature, algorithm)
-                VALUES ($1, $2, $3, $4, $5, $6, $7)
+                     wrapped_private_key, root_signature, algorithm,
+                     vault_wrap_meta, recovery_wrapped_key, recovery_wrap_meta)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
                 RETURNING key_id, created_at
                 """,
                 investigator_id,
@@ -213,6 +276,9 @@ async def register_recipient_key(
                 wrapped_private_key,
                 signature,
                 algorithm,
+                vault_meta or {},
+                recovery_wrapped_key,
+                recovery_meta or {},
             ),
             "insert recipient key",
         )
@@ -236,7 +302,8 @@ async def get_active_recipient_key(investigator_id: str) -> dict | None:
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
             "SELECT key_id, investigator_id, mlkem_public_key, mldsa_public_key, "
-            "x25519_public_key, wrapped_private_key, root_signature, algorithm, created_at "
+            "x25519_public_key, wrapped_private_key, root_signature, algorithm, created_at, "
+            "vault_wrap_meta, recovery_wrapped_key, recovery_wrap_meta "
             "FROM recipient_keys WHERE investigator_id = $1 AND active "
             "ORDER BY created_at DESC LIMIT 1",
             investigator_id,
@@ -253,7 +320,63 @@ async def get_active_recipient_key(investigator_id: str) -> dict | None:
         "root_signature": bytes(row["root_signature"]).hex(),
         "algorithm": row["algorithm"],
         "created_at": row["created_at"].isoformat(),
+        "vault_wrap_meta": dict(row["vault_wrap_meta"] or {}),
+        "has_recovery_vault": row["recovery_wrapped_key"] is not None,
     }
+
+
+async def get_recovery_vault(investigator_id: str) -> dict | None:
+    """Return the client-encrypted recovery vault for this investigator.
+
+    Ciphertext plus non-secret KDF metadata only. The server cannot open it:
+    the wrap key never leaves the browser.
+    """
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT recovery_wrapped_key, recovery_wrap_meta FROM recipient_keys "
+            "WHERE investigator_id = $1 AND active ORDER BY created_at DESC LIMIT 1",
+            investigator_id,
+        )
+    if not row or row["recovery_wrapped_key"] is None:
+        return None
+    return {
+        "recovery_wrapped_key": bytes(row["recovery_wrapped_key"]).hex(),
+        "recovery_wrap_meta": dict(row["recovery_wrap_meta"] or {}),
+    }
+
+
+async def update_primary_vault(investigator_id: str, wrapped_private_key: bytes, vault_wrap_meta: dict | None) -> dict:
+    """Replace the primary wrapped blob after a client-side re-wrap.
+
+    The public keys and the root signature stay unchanged: the same key pair
+    is only wrapped under a new vault passphrase.
+    """
+    if not wrapped_private_key or len(wrapped_private_key) > 4096:
+        raise ValueError("wrapped private key blob is too large")
+    vault_meta = validate_vault_meta(vault_wrap_meta)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            """
+            UPDATE recipient_keys
+               SET wrapped_private_key = $2, vault_wrap_meta = $3
+             WHERE investigator_id = $1 AND active
+            RETURNING key_id
+            """,
+            investigator_id,
+            wrapped_private_key,
+            vault_meta,
+        )
+    if row is None:
+        raise RecipientKeyMissing("No active recipient key for this investigator.")
+    await audit_record(
+        "recipient_vault_recovered",
+        severity="info",
+        investigator_id=investigator_id,
+        details={"key_id": str(row["key_id"])},
+    )
+    return {"key_id": str(row["key_id"]), "status": "vault_recovered"}
 
 
 async def list_active_recipient_keys() -> list[dict]:

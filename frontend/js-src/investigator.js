@@ -453,6 +453,277 @@ window.VeilInvestigator = (() => {
     }
   }
 
+  /* ---------- Registration (invite-gated) ----------
+     The private seeds are generated here, self-tested, and wrapped twice:
+     with a key from the vault passphrase and with a key from the offline
+     recovery key. Only public keys and ciphertext leave the browser. */
+  const REG_MIN_SECRET = 12;
+
+  async function wrapSeedsHex(wrapKey, seeds, aadText) {
+    const C2 = window.VeilCrypto;
+    const wrapped = await C2.aesGcmEncrypt(wrapKey, seeds, C2.toBytes(aadText));
+    return C2.bytesToHex(concatBytes(concatBytes(wrapped.nonce, wrapped.ciphertext), wrapped.tag));
+  }
+
+  async function unwrapSeedsHex(blobHex, wrapKey, aadText) {
+    const C2 = window.VeilCrypto;
+    const blob = C2.hexToBytes(blobHex);
+    if (blob.length < 12 + 16) throw new Error("wrapped blob is too short");
+    return C2.aesGcmDecrypt(
+      wrapKey, blob.slice(12, blob.length - 16), blob.slice(0, 12), blob.slice(blob.length - 16), C2.toBytes(aadText)
+    );
+  }
+
+  function downloadText(name, text) {
+    const blob = new Blob([text + "\n"], { type: "text/plain" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function renderRegister(mount, params) {
+    const query = (params && params.query) || {};
+    const inviteToken = String(query.invite || "");
+    /* Drop the token from the address bar and history straight away, so it
+       cannot leak through Referer, history, or a screenshot of the URL. */
+    if (inviteToken) {
+      try {
+        window.history.replaceState(null, "", window.location.pathname + window.location.search + "#/register");
+      } catch (_) { /* the token still stays in this tab only */ }
+    }
+    const cfg = await apiFetch("/api/v1/config").catch(() => ({}));
+    const mode = String((cfg && cfg.registration_mode) || "invite");
+
+    if (mode === "closed") {
+      /* Values are escaped with esc() below; raw() opts out of a second pass. */
+      mount.innerHTML = raw(`
+        <div class="site inv-login">
+          <main class="site-main" id="main" tabindex="-1">
+            <div class="container narrow">
+              <div class="auth-card card card-pad">
+                <span class="login-icon">${U.icon("lock")}</span>
+                <h1>Registration is closed</h1>
+                <p class="auth-sub">This deployment does not accept new accounts. Ask the security admin for access.</p>
+                <a class="btn btn-primary btn-block" href="#/investigator/login">Go to sign-in</a>
+              </div>
+            </div>
+          </main>
+        </div>`);
+      return;
+    }
+
+    mount.innerHTML = raw(`
+      <div class="site inv-login">
+        <header class="site-nav" role="banner">
+          <div class="container nav-inner">
+            <a class="brand" href="#/" aria-label="VeilDrop home">
+              <img class="brand-logo" src="img/logo.png" alt="VeilDrop logo" width="44" height="44" />
+              <span class="brand-name">VeilDrop</span>
+            </a>
+            <nav class="nav-actions" aria-label="Primary">
+              <button class="btn-icon" data-theme-toggle aria-label="Switch theme">${U.themeIcon(window.VeilTheme ? window.VeilTheme.current() : "light")}</button>
+              <a class="btn btn-ghost" href="#/investigator/login">Sign in</a>
+            </nav>
+          </div>
+        </header>
+        <main class="site-main" id="main" tabindex="-1">
+          <div class="container narrow">
+            <div class="auth-card card card-pad">
+              <span class="login-icon">${U.icon("shield")}</span>
+              <h1>Create an account</h1>
+              <p class="auth-sub">${mode === "invite"
+                ? "Registration needs a single-use invite from the security admin."
+                : "This deployment allows open registration. New accounts are plain investigators."}</p>
+              <form id="register-form" novalidate>
+                ${mode === "invite" ? `
+                <div class="field">
+                  <label for="reg-invite">Invite token</label>
+                  <input class="input mono" id="reg-invite" type="text" autocomplete="off" spellcheck="false" value="${esc(inviteToken)}" aria-describedby="reg-invite-hint" />
+                  <p class="field-hint" id="reg-invite-hint">From your invite link. It is used once and does not reveal who issued it.</p>
+                </div>` : ""}
+                <div class="field">
+                  <label for="reg-username">Handle</label>
+                  <input class="input mono" id="reg-username" type="text" autocomplete="username" placeholder="a.meridian" aria-describedby="reg-username-hint" />
+                  <p class="field-hint" id="reg-username-hint">3 to 64 characters: letters, digits, dot, dash or underscore.</p>
+                </div>
+                <div class="field">
+                  <label for="reg-password">Sign-in password</label>
+                  <div class="secret-input">
+                    <input class="input" id="reg-password" type="password" autocomplete="new-password" aria-describedby="reg-password-hint" />
+                    <button class="btn-icon" type="button" data-secret-toggle="reg-password" aria-label="Show password">${U.icon("eye")}</button>
+                  </div>
+                  <input class="input" id="reg-password2" type="password" autocomplete="new-password" placeholder="Repeat password" aria-label="Repeat sign-in password" />
+                  <p class="field-hint" id="reg-password-hint">At least ${REG_MIN_SECRET} characters. Used only to sign in.</p>
+                </div>
+                <div class="field">
+                  <label for="reg-passphrase">Vault passphrase</label>
+                  <div class="secret-input">
+                    <input class="input" id="reg-passphrase" type="password" autocomplete="new-password" aria-describedby="reg-passphrase-hint" />
+                    <button class="btn-icon" type="button" data-secret-toggle="reg-passphrase" aria-label="Show vault passphrase">${U.icon("eye")}</button>
+                  </div>
+                  <input class="input" id="reg-passphrase2" type="password" autocomplete="new-password" placeholder="Repeat vault passphrase" aria-label="Repeat vault passphrase" />
+                  <p class="field-hint" id="reg-passphrase-hint">Separate from your password. It unlocks your private keys on this device and never leaves the browser. At least ${REG_MIN_SECRET} characters.</p>
+                </div>
+                <div class="field">
+                  <label for="reg-recovery-value">Offline recovery key</label>
+                  <div class="row-tight">
+                    <button class="btn btn-secondary" type="button" id="reg-recovery-generate">${U.icon("key")} Generate recovery key</button>
+                    <button class="btn btn-ghost" type="button" id="reg-recovery-copy" disabled>Copy</button>
+                    <button class="btn btn-ghost" type="button" id="reg-recovery-download" disabled>Download .txt</button>
+                  </div>
+                  <pre class="mono recovery-value" id="reg-recovery-value" tabindex="0" aria-live="polite">Not generated yet</pre>
+                  <p class="field-hint">Keep this key offline. It is the only way to open your vault if you forget the passphrase. It is never sent to the server.</p>
+                </div>
+                <label class="check-row">
+                  <input type="checkbox" id="reg-recovery-confirm" />
+                  <span>I have saved my offline recovery key</span>
+                </label>
+                <div class="alert alert-danger alert-spaced hidden" id="reg-error" role="alert">
+                  <span class="icon">${U.icon("alert")}</span>
+                  <div class="alert-body">
+                    <span class="alert-title">Could not create the account</span>
+                    <span id="reg-error-text"></span>
+                  </div>
+                </div>
+                <button class="btn btn-primary btn-block btn-lg" type="submit" id="reg-submit" disabled>Create account</button>
+              </form>
+              <p class="field-hint" id="reg-status" role="status" aria-live="polite"></p>
+            </div>
+          </div>
+        </main>
+      </div>`);
+    U.secretToggles(mount);
+
+    const form = mount.querySelector("#register-form");
+    const inviteInput = mount.querySelector("#reg-invite");
+    const userInput = mount.querySelector("#reg-username");
+    const passInput = mount.querySelector("#reg-password");
+    const pass2Input = mount.querySelector("#reg-password2");
+    const phraseInput = mount.querySelector("#reg-passphrase");
+    const phrase2Input = mount.querySelector("#reg-passphrase2");
+    const recoveryValue = mount.querySelector("#reg-recovery-value");
+    const copyBtn = mount.querySelector("#reg-recovery-copy");
+    const downloadBtn = mount.querySelector("#reg-recovery-download");
+    const confirmBox = mount.querySelector("#reg-recovery-confirm");
+    const submitBtn = mount.querySelector("#reg-submit");
+    const errorBox = mount.querySelector("#reg-error");
+    const errorText = mount.querySelector("#reg-error-text");
+    const statusEl = mount.querySelector("#reg-status");
+    let recoveryText = "";
+
+    const showError = (message) => {
+      if (errorBox && errorText) { errorText.textContent = message; errorBox.classList.remove("hidden"); }
+      U.toast(message, "error");
+    };
+    const hideError = () => { if (errorBox) errorBox.classList.add("hidden"); };
+    const refreshSubmit = () => {
+      if (submitBtn) submitBtn.disabled = !(recoveryText && confirmBox && confirmBox.checked);
+    };
+
+    mount.querySelector("#reg-recovery-generate").addEventListener("click", () => {
+      const PQ = window.VeilPQ;
+      if (!PQ) { showError("The post-quantum module did not load. Reload the page."); return; }
+      const key = PQ.generateOfflineRecoveryKey();
+      recoveryText = key.formatted;
+      if (recoveryValue) recoveryValue.textContent = recoveryText;
+      if (copyBtn) copyBtn.disabled = false;
+      if (downloadBtn) downloadBtn.disabled = false;
+      if (confirmBox) confirmBox.checked = false;
+      refreshSubmit();
+      if (statusEl) statusEl.textContent = "Recovery key generated. Save it before you continue.";
+    });
+    if (copyBtn) copyBtn.addEventListener("click", async () => {
+      if (!recoveryText) return;
+      try {
+        await navigator.clipboard.writeText(recoveryText);
+        U.toast("Recovery key copied.", "success");
+      } catch (_) { U.toast("Copy failed. Select the key and copy it by hand.", "warning"); }
+    });
+    if (downloadBtn) downloadBtn.addEventListener("click", () => {
+      if (!recoveryText) return;
+      downloadText("veildrop-recovery-key.txt", "VeilDrop offline recovery key\n\n" + recoveryText + "\n\nKeep this file offline. It opens your vault if you forget the vault passphrase.\n");
+    });
+    if (confirmBox) confirmBox.addEventListener("change", refreshSubmit);
+    [userInput, passInput, pass2Input, phraseInput, phrase2Input, inviteInput].forEach((input) => {
+      if (input) input.addEventListener("input", hideError);
+    });
+    if (form) form.addEventListener("submit", (e) => e.preventDefault());
+
+    if (submitBtn) submitBtn.addEventListener("click", async () => {
+      hideError();
+      const PQ = window.VeilPQ;
+      const C2 = window.VeilCrypto;
+      if (!PQ || !C2) { showError("The post-quantum module did not load. Reload the page."); return; }
+      const handle = (userInput.value || "").trim();
+      const pass = passInput.value || "";
+      const phrase = phraseInput.value || "";
+      const token = inviteInput ? (inviteInput.value || "").trim() : "";
+      if (!handle) { showError("Enter a handle."); userInput.focus(); return; }
+      if (pass.length < REG_MIN_SECRET) { showError("The sign-in password must be at least " + REG_MIN_SECRET + " characters."); passInput.focus(); return; }
+      if (pass !== pass2Input.value) { showError("The two passwords do not match."); pass2Input.focus(); return; }
+      if (phrase.length < REG_MIN_SECRET) { showError("The vault passphrase must be at least " + REG_MIN_SECRET + " characters."); phraseInput.focus(); return; }
+      if (phrase !== phrase2Input.value) { showError("The two vault passphrases do not match."); phrase2Input.focus(); return; }
+      if (mode === "invite" && !token) { showError("Enter the invite token from your invite link."); return; }
+      if (!recoveryText) { showError("Generate and save an offline recovery key first."); return; }
+      if (!confirmBox.checked) { showError("Confirm that you saved the offline recovery key."); return; }
+
+      U.setLoading(submitBtn, true);
+      submitBtn.textContent = "Creating account…";
+      let mat = null;
+      let seeds = null;
+      try {
+        mat = PQ.generateRecipientKeyMaterial(PQ.RECIPIENT_ALGORITHM_V2);
+        /* Self-encapsulation check: a keypair that cannot open its own
+           encapsulation would seal reports nobody can read. */
+        PQ.selfTestRecipientKey(mat);
+        seeds = PQ.packPrivateSeeds(mat);
+        const salt = PQ.randomVaultSaltHex();
+        const vaultKey = await PQ.deriveVaultWrapKey(phrase, salt);
+        const vaultBlob = await wrapSeedsHex(vaultKey, seeds, PQ.VAULT_AAD);
+        const recoveryKey = PQ.parseOfflineRecoveryKey(recoveryText);
+        const recoveryWrapKey = PQ.deriveRecoveryWrapKey(recoveryKey);
+        const recoveryBlob = await wrapSeedsHex(recoveryWrapKey, seeds, PQ.RECOVERY_AAD);
+        PQ.wipe(recoveryKey);
+        const res = await apiFetch("/api/v1/investigator/auth/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            username: handle,
+            password: pass,
+            invite_token: token,
+            mlkem_public_key: C2.bytesToHex(mat.kemPublicKey),
+            mldsa_public_key: C2.bytesToHex(mat.dsaPublicKey),
+            x25519_public_key: C2.bytesToHex(mat.xPublicKey),
+            wrapped_private_key: vaultBlob,
+            vault_wrap_meta: { version: 1, kdf: PQ.VAULT_KDF, salt: salt, aad: PQ.VAULT_AAD },
+            recovery_wrapped_key: recoveryBlob,
+            recovery_wrap_meta: { version: 1, kdf: PQ.RECOVERY_KDF, aad: PQ.RECOVERY_AAD },
+            algorithm: mat.algorithm,
+          }),
+        });
+        recoveryText = "";
+        finishLogin(res);
+      } catch (err) {
+        U.setLoading(submitBtn, false);
+        submitBtn.textContent = "Create account";
+        if (err && err.status === 409) showError("That handle is already taken. Pick another one.");
+        else if (err && err.status === 403) showError("Registration is closed on this deployment.");
+        else if (err && (err.status === 400 || err.status === 422)) showError(U.errText(err, "Check the form and try again."));
+        else showError(U.errText(err, "The account could not be created. Try again."));
+      } finally {
+        if (seeds) PQ.wipe(seeds);
+        if (mat) { PQ.wipe(mat.xwingSeed); PQ.wipe(mat.dsaSeed); }
+      }
+    });
+
+    refreshSubmit();
+  }
+
   /* ---------- Shell ---------- */
   const PAGES = {
     overview: { label: "Overview", icon: "activity" },
@@ -1325,16 +1596,16 @@ window.VeilInvestigator = (() => {
             <span class="icon">${U.icon("lock")}</span>
             <div class="alert-body">
               <span class="alert-title">Unlock conversation</span>
-              <span>Enter your password to open your recipient envelope. If this case uses the reporter's case code instead, enter that code. Decryption happens in your browser; the vault never sees plaintext.</span>
+              <span>Enter your vault passphrase (accounts created before invite sign-up use their sign-in password) to open your recipient envelope. If this case uses the reporter's case code instead, enter that code. Decryption happens in your browser; the vault never sees plaintext.</span>
             </div>
           </div>
           <div class="field field-spaced">
-            <label for="inv-recovery">Your password or the reporter's case code</label>
+            <label for="inv-recovery">Your vault passphrase, password, or the reporter's case code</label>
             <div class="secret-input">
-              <input class="input mono" id="inv-recovery" type="password" placeholder="Your password, or the reporter's case code" autocomplete="off" spellcheck="false" aria-describedby="inv-recovery-hint inv-recovery-error" />
+              <input class="input mono" id="inv-recovery" type="password" placeholder="Your vault passphrase, password, or the reporter's case code" autocomplete="off" spellcheck="false" aria-describedby="inv-recovery-hint inv-recovery-error" />
               <button class="btn-icon" type="button" data-secret-toggle="inv-recovery" aria-label="Show password or case code">${U.icon("eye")}</button>
             </div>
-            <p class="field-hint" id="inv-recovery-hint">Your password opens your recipient envelope. The reporter's case code is the fallback. Both stay on this device.</p>
+            <p class="field-hint" id="inv-recovery-hint">Your vault passphrase or password opens your recipient envelope. The reporter's case code is the fallback. All stay on this device.</p>
             <p class="field-error" id="inv-recovery-error" role="alert"></p>
           </div>
           <div class="alert alert-danger alert-spaced hidden" id="inv-unlock-alert" role="alert">
@@ -1499,12 +1770,27 @@ window.VeilInvestigator = (() => {
                   throw unlockSecurityError("This case was sealed to a different recipient key. Your current key cannot open it.");
                 }
                 if (rootPub && rootMatches && PQ.verifyRecipientKey(rootPub, sig, key.investigator_id, kemPub, dsaPub, xPub, keyAlg)) {
-                  const wrapKey = await PQ.deriveSecretWrapKey(secret, (cfg && cfg.case_code_salt) || "", key.investigator_id);
+                  /* Accounts created through invite sign-up wrap the primary
+                     vault with a vault passphrase (random salt, stored in
+                     vault_wrap_meta). Older keys carry no metadata and are
+                     still wrapped with the sign-in password. */
+                  const vaultMeta = (key && key.vault_wrap_meta) || {};
+                  let wrapKey;
+                  let wrapAad;
+                  if (vaultMeta.kdf === PQ.VAULT_KDF) {
+                    wrapKey = await PQ.deriveVaultWrapKey(secret, vaultMeta.salt);
+                    wrapAad = C.toBytes(PQ.VAULT_AAD);
+                  } else if (vaultMeta.kdf) {
+                    throw unlockSecurityError("This build does not support how your vault was wrapped.");
+                  } else {
+                    wrapKey = await PQ.deriveSecretWrapKey(secret, (cfg && cfg.case_code_salt) || "", key.investigator_id);
+                    wrapAad = C.toBytes("veildrop-recipient-seeds|v1");
+                  }
                   const wblob = C.hexToBytes(key.wrapped_private_key);
                   const wNonce = wblob.slice(0, 12);
                   const wTag = wblob.slice(wblob.length - 16);
                   const wCt = wblob.slice(12, wblob.length - 16);
-                  const seedsPlain = await C.aesGcmDecrypt(wrapKey, wCt, wNonce, wTag, C.toBytes("veildrop-recipient-seeds|v1"));
+                  const seedsPlain = await C.aesGcmDecrypt(wrapKey, wCt, wNonce, wTag, wrapAad);
                   const seeds = PQ.unpackPrivateSeeds(seedsPlain);
                   const blob = C.hexToBytes(data.envelope.wrapped_dek);
                   const xCt = blob.slice(0, PQ.X25519_PUBLIC_SIZE);
@@ -2163,9 +2449,13 @@ window.VeilInvestigator = (() => {
   async function paintSettings(host) {
     const passkeyOk = passkeySupported();
     const isDemo = !!session.is_demo;
+    const isAdmin = session.role === "security_admin" && !isDemo;
+    const registrationMode = (window.VeilConfig || {}).registrationMode || "invite";
     let passkeys = [];
     let passkeysLoaded = false;
     let rkActive = false;
+    let rkHasRecovery = false;
+    let invites = [];
 
     const demoNote = isDemo ? `
       <div class="alert alert-info" id="demo-lock-note" role="status">
@@ -2223,8 +2513,37 @@ window.VeilInvestigator = (() => {
               <div><button class="btn btn-primary" type="button" id="recipient-key-register" ${isDemo ? "disabled" : ""}>Register PQ keys</button></div>
               ${isDemo ? '<p class="field-hint" id="recipient-key-lock-reason">Locked on the shared demo account.</p>' : ""}
               <p class="field-hint" id="recipient-key-status" role="status" aria-live="polite"></p>
+              <hr class="divider" />
+              <div><button class="btn btn-secondary" type="button" id="recipient-vault-recover" disabled>${U.icon("key")} Recover vault with recovery key</button></div>
+              <p class="field-hint" id="recipient-vault-hint">Forgot your vault passphrase? Open the stored recovery vault with your offline recovery key and set a new passphrase. Your keys stay on this device.</p>
             </div>
           </div>
+          ${isAdmin ? `
+          <div class="card" id="invite-card">
+            <div class="card-header"><h2>Registration invites</h2></div>
+            <div class="card-body stack-sm">
+              <p class="field-hint">Single-use links. Each link creates one account, then stops working. Registration mode on this deployment: <strong>${esc(registrationMode)}</strong>.</p>
+              <div class="field">
+                <label for="inv-role">Role</label>
+                <select class="select" id="inv-role">
+                  <option value="investigator">Investigator</option>
+                  <option value="senior_investigator">Senior investigator</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="inv-hours">Expires in hours</label>
+                <input class="input" id="inv-hours" type="number" min="1" max="168" value="24" />
+              </div>
+              <div><button class="btn btn-primary" type="button" id="inv-create">Create invite link</button></div>
+              <div class="field hidden" id="inv-result">
+                <label for="inv-link">Invite link (shown once)</label>
+                <input class="input mono" id="inv-link" readonly />
+                <div><button class="btn btn-ghost btn-sm" type="button" id="inv-copy">Copy link</button></div>
+              </div>
+              <div class="stack-sm" id="inv-list"></div>
+              <p class="field-hint" id="inv-status" role="status" aria-live="polite"></p>
+            </div>
+          </div>` : ""}
         </div>
       </div>`;
 
@@ -2292,6 +2611,7 @@ window.VeilInvestigator = (() => {
     const renderRecipientKey = () => {
       const badge = host.querySelector("#recipient-key-badge");
       const btn = host.querySelector("#recipient-key-register");
+      const recoverBtn = host.querySelector("#recipient-vault-recover");
       if (badge) {
         if (rkActive) { badge.textContent = "Registered"; badge.className = "badge badge-success"; }
         else { badge.textContent = "Not registered"; badge.className = "badge badge-outline"; }
@@ -2300,12 +2620,19 @@ window.VeilInvestigator = (() => {
         btn.textContent = rkActive ? "Replace PQ keys" : "Register PQ keys";
         btn.className = rkActive ? "btn btn-danger" : "btn btn-primary";
       }
+      if (recoverBtn) {
+        recoverBtn.disabled = isDemo || !rkHasRecovery;
+        if (!isDemo && rkActive && !rkHasRecovery) {
+          recoverBtn.title = "This key was registered before recovery vaults existed.";
+        }
+      }
     };
 
     const loadRecipientKey = async () => {
       try {
         const res = await apiFetch("/api/v1/investigator/keys/recipient");
         rkActive = !!(res && res.key);
+        rkHasRecovery = !!(res && res.key && res.key.has_recovery_vault);
         renderRecipientKey();
       } catch (err) {
         if (err.status === 401) { signOut(); return; }
@@ -2330,9 +2657,176 @@ window.VeilInvestigator = (() => {
       else registerRecipientKeys(rkBtn, false, markRegistered);
     });
 
+    /* ---- Vault recovery: open the recovery vault with the offline key and
+       re-wrap the same seeds under a new passphrase. Only ciphertext moves. */
+    const openRecoverVaultDialog = () => {
+      const { overlay, close } = U.openDialog(`
+        <div class="dialog-header"><h2>Recover vault</h2><button class="btn-icon" data-dlg-close aria-label="Close">${U.icon("x")}</button></div>
+        <div class="dialog-body stack-sm">
+          <p>Enter your offline recovery key to open the stored recovery vault, then choose a new vault passphrase. Your private keys never leave this device.</p>
+          <div class="field">
+            <label for="rv-key">Offline recovery key</label>
+            <textarea class="input mono" id="rv-key" rows="3" spellcheck="false" autocomplete="off" placeholder="xxxx-xxxx-xxxx-…"></textarea>
+          </div>
+          <div class="field">
+            <label for="rv-pass">New vault passphrase</label>
+            <input class="input" id="rv-pass" type="password" autocomplete="new-password" />
+          </div>
+          <div class="field">
+            <label for="rv-pass2">Repeat new vault passphrase</label>
+            <input class="input" id="rv-pass2" type="password" autocomplete="new-password" />
+          </div>
+          <div class="alert alert-danger hidden" id="rv-error" role="alert"></div>
+        </div>
+        <div class="dialog-footer">
+          <button class="btn btn-ghost" data-dlg-close>Cancel</button>
+          <button class="btn btn-primary" id="rv-submit">${U.icon("key")} Recover vault</button>
+        </div>`);
+      overlay.querySelectorAll("[data-dlg-close]").forEach((b) => b.addEventListener("click", () => close()));
+      const errEl = overlay.querySelector("#rv-error");
+      const say = (msg) => {
+        if (!errEl) return;
+        errEl.textContent = msg;
+        errEl.classList.toggle("hidden", !msg);
+      };
+      overlay.querySelector("#rv-submit").addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        say("");
+        const PQ = window.VeilPQ;
+        if (!PQ) { say("The post-quantum module did not load. Reload the page."); return; }
+        const keyText = overlay.querySelector("#rv-key").value || "";
+        const pass = overlay.querySelector("#rv-pass").value || "";
+        const pass2 = overlay.querySelector("#rv-pass2").value || "";
+        if (!keyText.trim()) { say("Enter your offline recovery key."); return; }
+        if (pass.length < REG_MIN_SECRET) { say("The new vault passphrase must be at least " + REG_MIN_SECRET + " characters."); return; }
+        if (pass !== pass2) { say("The two passphrases do not match."); return; }
+        U.setLoading(btn, true);
+        let seeds = null;
+        try {
+          const recovery = PQ.parseOfflineRecoveryKey(keyText);
+          const vault = await apiFetch("/api/v1/investigator/keys/recipient/recovery");
+          const meta = (vault && vault.recovery_wrap_meta) || {};
+          if (meta.kdf !== PQ.RECOVERY_KDF) throw unlockSecurityError("This build does not support how your recovery vault was wrapped.");
+          const unwrapKey = PQ.deriveRecoveryWrapKey(recovery);
+          PQ.wipe(recovery);
+          const plain = await unwrapSeedsHex(vault.recovery_wrapped_key, unwrapKey, PQ.RECOVERY_AAD);
+          seeds = PQ.unpackPrivateSeeds(plain);
+          PQ.wipe(plain);
+          const salt = PQ.randomVaultSaltHex();
+          const vaultKey = await PQ.deriveVaultWrapKey(pass, salt);
+          const blob = await wrapSeedsHex(vaultKey, PQ.packPrivateSeeds({
+            algorithm: PQ.RECIPIENT_ALGORITHM_V2,
+            xwingSeed: seeds.xwingSeed,
+            dsaSeed: seeds.dsaSeed,
+          }), PQ.VAULT_AAD);
+          await apiFetch("/api/v1/investigator/keys/recipient/recover", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              wrapped_private_key: blob,
+              vault_wrap_meta: { version: 1, kdf: PQ.VAULT_KDF, salt: salt, aad: PQ.VAULT_AAD },
+            }),
+          });
+          close();
+          U.toast("Vault recovered. Use your new passphrase to open cases.", "success");
+        } catch (err) {
+          U.setLoading(btn, false);
+          if (err && err.security) say(err.message);
+          else if (err && err.status === 401) { close(); signOut(); }
+          else if (err && err.status === 403) say("The shared demo account cannot recover a vault.");
+          else if (err && err.status) say(U.errText(err, "The vault could not be recovered."));
+          else say("That recovery key did not open the vault. Check it and try again.");
+        } finally {
+          if (seeds && seeds.xwingSeed) { PQ.wipe(seeds.xwingSeed); PQ.wipe(seeds.dsaSeed); }
+        }
+      });
+    };
+    const recoverBtn = host.querySelector("#recipient-vault-recover");
+    if (recoverBtn) recoverBtn.addEventListener("click", () => {
+      if (isDemo) return;
+      openRecoverVaultDialog();
+    });
+
+    /* ---- Invite management (security_admin only) ---- */
+    const inviteStatus = host.querySelector("#inv-status");
+    const sayInvite = (msg) => { if (inviteStatus) inviteStatus.textContent = msg; };
+    const statusBadge = (status) => {
+      const cls = status === "active" ? "badge-success" : status === "used" ? "badge-info" : "badge-outline";
+      return `<span class="badge ${cls}">${esc(status)}</span>`;
+    };
+    const renderInvites = () => {
+      const list = host.querySelector("#inv-list");
+      if (!list) return;
+      if (!invites.length) { list.innerHTML = '<p class="field-hint">No invites yet.</p>'; return; }
+      list.innerHTML = raw(invites.map((inv) => `
+        <div class="row-between" data-invite="${esc(inv.invite_id)}">
+          <div class="passkey-meta">
+            <strong>${esc((inv.role || "").replace(/_/g, " "))} ${statusBadge(inv.status)}</strong>
+            <span class="field-hint">Expires ${esc(U.formatDateTime(inv.expires_at))}</span>
+          </div>
+          ${inv.status === "active" ? `<button class="btn btn-ghost btn-sm" type="button" data-revoke-invite="${esc(inv.invite_id)}">Revoke</button>` : ""}
+        </div>`).join(""));
+      list.querySelectorAll("[data-revoke-invite]").forEach((b) => b.addEventListener("click", async () => {
+        b.disabled = true;
+        try {
+          await apiFetch("/api/v1/admin/invites/" + encodeURIComponent(b.dataset.revokeInvite), { method: "DELETE" });
+          U.toast("Invite revoked.", "success");
+          await loadInvites();
+        } catch (err) {
+          b.disabled = false;
+          U.toast(U.errText(err, "Could not revoke the invite."), "error");
+        }
+      }));
+    };
+    const loadInvites = async () => {
+      if (!isAdmin) return;
+      try {
+        const res = await apiFetch("/api/v1/admin/invites");
+        invites = (res && res.invites) || [];
+        renderInvites();
+      } catch (err) {
+        if (err.status === 401) { signOut(); return; }
+        sayInvite(U.errText(err, "Invite list unavailable."));
+      }
+    };
+    const inviteCreate = host.querySelector("#inv-create");
+    if (inviteCreate) inviteCreate.addEventListener("click", async () => {
+      const role = host.querySelector("#inv-role").value;
+      const hours = Number(host.querySelector("#inv-hours").value) || 24;
+      U.setLoading(inviteCreate, true);
+      sayInvite("");
+      try {
+        const res = await apiFetch("/api/v1/admin/invites", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role: role, expires_hours: hours }),
+        });
+        const link = window.location.origin + (res.path || ("#/register?invite=" + res.token));
+        const resultBox = host.querySelector("#inv-result");
+        const linkInput = host.querySelector("#inv-link");
+        if (resultBox) resultBox.classList.remove("hidden");
+        if (linkInput) { linkInput.value = link; linkInput.select(); }
+        sayInvite("Invite created. Copy the link now: it is shown once.");
+        await loadInvites();
+      } catch (err) {
+        sayInvite(U.errText(err, "Could not create the invite."));
+      } finally {
+        U.setLoading(inviteCreate, false);
+      }
+    });
+    const inviteCopy = host.querySelector("#inv-copy");
+    if (inviteCopy) inviteCopy.addEventListener("click", async () => {
+      const linkInput = host.querySelector("#inv-link");
+      if (!linkInput || !linkInput.value) return;
+      try {
+        await navigator.clipboard.writeText(linkInput.value);
+        U.toast("Invite link copied.", "success");
+      } catch (_) { U.toast("Copy failed. Select the link and copy it by hand.", "warning"); }
+    });
+
     renderPasskeys();
-    await Promise.all([loadPasskeys(), loadRecipientKey()]);
+    await Promise.all([loadPasskeys(), loadRecipientKey(), loadInvites()]);
   }
 
-  return { renderLogin, renderShell, renderPage };
+  return { renderLogin, renderRegister, renderShell, renderPage };
 })();
