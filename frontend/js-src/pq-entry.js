@@ -15,6 +15,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
+import { ml_kem768_x25519 as xwing } from "@noble/post-quantum/hybrid.js";
 import { ed25519, x25519 } from "@noble/curves/ed25519.js";
 
 var CASECODE_LABEL = "veildrop-casecode|v1";
@@ -134,20 +135,86 @@ function x25519Shared(secret, pub) {
 }
 
 var RECIPIENT_DOMAIN = "veildrop-recipient-key|v1";
-var RECIPIENT_ALGORITHM = "hybrid-mlkem768-x25519-mldsa65-v1";
+var RECIPIENT_ALGORITHM_V1 = "hybrid-mlkem768-x25519-mldsa65-v1";
+var RECIPIENT_ALGORITHM_V2 = "hybrid-xwing-mlkem768-x25519-mldsa65-v2";
+var RECIPIENT_ALGORITHM = RECIPIENT_ALGORITHM_V2;
+var ENVELOPE_ALGORITHM_V1 = "hybrid-mlkem768-x25519-aes256gcm-v1";
+var ENVELOPE_ALGORITHM_V2 = "hybrid-xwing-mlkem768-x25519-aes256gcm-v2";
+var RECIPIENT_KEY_ALGORITHMS = [RECIPIENT_ALGORITHM_V1, RECIPIENT_ALGORITHM_V2];
+var ENVELOPE_ALGORITHMS = [ENVELOPE_ALGORITHM_V1, ENVELOPE_ALGORITHM_V2];
+
+/* Sizes from the X-Wing construction in @noble/post-quantum/hybrid.js.
+ * X-Wing public key = ML-KEM-768 public key || X25519 public key (1216).
+ * X-Wing ciphertext = ML-KEM-768 ciphertext || X25519 ciphertext (1120).
+ * The composite secret key is a 32-byte seed. */
+var MLKEM_PUBLIC_SIZE = 1184;
+var MLKEM_CIPHERTEXT_SIZE = 1088;
+var X25519_PUBLIC_SIZE = 32;
+var XWING_PUBLIC_SIZE = 1216;
+var XWING_CIPHERTEXT_SIZE = 1120;
+var XWING_SEED_SIZE = 32;
+var MLDSA_PUBLIC_SIZE = 1952;
+var PRIVATE_SEED_V1_SIZE = 128;
+var PRIVATE_SEED_V2_SIZE = 68;
+var PRIVATE_SEED_V2_MAGIC = [0x56, 0x44, 0x4b, 0x32]; /* "VDK2" */
+
+function assertLength(bytes, expected, label) {
+  if (!bytes || bytes.length !== expected) {
+    throw new Error(label + " must be " + expected + " bytes");
+  }
+  return bytes;
+}
+
+function xwingKeygen(seed) {
+  var s = seed ? assertLength(seed, XWING_SEED_SIZE, "X-Wing seed") : randomBytes(XWING_SEED_SIZE);
+  var keys = xwing.keygen(s);
+  assertLength(keys.publicKey, XWING_PUBLIC_SIZE, "X-Wing public key");
+  return { secretKey: keys.secretKey, publicKey: keys.publicKey };
+}
+
+function xwingEncapsulate(publicKey) {
+  assertLength(publicKey, XWING_PUBLIC_SIZE, "X-Wing public key");
+  var r = xwing.encapsulate(publicKey);
+  assertLength(r.cipherText, XWING_CIPHERTEXT_SIZE, "X-Wing ciphertext");
+  assertLength(r.sharedSecret, 32, "X-Wing shared secret");
+  return { cipherText: r.cipherText, sharedSecret: r.sharedSecret };
+}
+
+function xwingDecapsulate(cipherText, seed) {
+  assertLength(cipherText, XWING_CIPHERTEXT_SIZE, "X-Wing ciphertext");
+  assertLength(seed, XWING_SEED_SIZE, "X-Wing seed");
+  return xwing.decapsulate(cipherText, seed);
+}
 
 /* Recipient identity: ML-KEM-768 + X25519 hybrid encryption keys and an
  * ML-DSA-65 signing key. Private seeds are wrapped client-side with a key
  * derived from the investigator password + deployment salt (Argon2id),
  * done by callers via deriveSecretWrapKey. The server stores only public
  * keys, the wrapped blob, and the org-root signature. */
-function generateRecipientKeyMaterial() {
+function generateRecipientKeyMaterial(algorithm) {
+  var alg = algorithm || RECIPIENT_ALGORITHM_V2;
+  if (RECIPIENT_KEY_ALGORITHMS.indexOf(alg) < 0) {
+    throw new Error("unsupported recipient key algorithm: " + alg);
+  }
+  var dsaSeed = randomBytes(32);
+  var dsa = ml_dsa65.keygen(dsaSeed);
+  if (alg === RECIPIENT_ALGORITHM_V2) {
+    var xwingSeed = randomBytes(XWING_SEED_SIZE);
+    var xwingKeys = xwingKeygen(xwingSeed);
+    return {
+      xwingSeed: xwingSeed,
+      kemPublicKey: xwingKeys.publicKey.slice(0, MLKEM_PUBLIC_SIZE),
+      xPublicKey: xwingKeys.publicKey.slice(MLKEM_PUBLIC_SIZE),
+      dsaSeed: dsaSeed,
+      dsaSecretKey: dsa.secretKey,
+      dsaPublicKey: dsa.publicKey,
+      algorithm: alg,
+    };
+  }
   var kemSeed = randomBytes(64);
   var kem = ml_kem768.keygen(kemSeed);
   var xSeed = randomBytes(32);
   var xPub = x25519.getPublicKey(xSeed);
-  var dsaSeed = randomBytes(32);
-  var dsa = ml_dsa65.keygen(dsaSeed);
   return {
     kemSeed: kemSeed,
     kemSecretKey: kem.secretKey,
@@ -157,14 +224,37 @@ function generateRecipientKeyMaterial() {
     dsaSeed: dsaSeed,
     dsaSecretKey: dsa.secretKey,
     dsaPublicKey: dsa.publicKey,
-    algorithm: RECIPIENT_ALGORITHM,
+    algorithm: alg,
   };
 }
 function packPrivateSeeds(material) {
+  if (material.algorithm === RECIPIENT_ALGORITHM_V2) {
+    var magic = new Uint8Array(PRIVATE_SEED_V2_MAGIC);
+    var packed = new Uint8Array(PRIVATE_SEED_V2_SIZE);
+    packed.set(magic, 0);
+    packed.set(material.xwingSeed, 4);
+    packed.set(material.dsaSeed, 4 + XWING_SEED_SIZE);
+    return packed;
+  }
   return concat(concat(concat(material.kemSeed, material.xSeed), material.dsaSeed), material.kemSecretKey.subarray(0, 0));
 }
 function unpackPrivateSeeds(bytes) {
+  var isV2 = bytes && bytes.length === PRIVATE_SEED_V2_SIZE;
+  if (isV2) {
+    for (var i = 0; i < PRIVATE_SEED_V2_MAGIC.length; i++) {
+      if (bytes[i] !== PRIVATE_SEED_V2_MAGIC[i]) { isV2 = false; break; }
+    }
+  }
+  if (isV2) {
+    return {
+      version: 2,
+      xwingSeed: bytes.slice(4, 4 + XWING_SEED_SIZE),
+      dsaSeed: bytes.slice(4 + XWING_SEED_SIZE),
+    };
+  }
+  if (!bytes || bytes.length !== PRIVATE_SEED_V1_SIZE) throw new Error("invalid private seed blob");
   return {
+    version: 1,
     kemSeed: bytes.slice(0, 64),
     xSeed: bytes.slice(64, 96),
     dsaSeed: bytes.slice(96, 128),
@@ -176,8 +266,9 @@ async function deriveSecretWrapKey(password, deploymentSaltHex, investigatorId) 
   var master = await argon2idAsync(utf8(String(password || "")), salt, ARGON);
   return hkdf(sha256, master, salt, utf8(RECIPIENT_DOMAIN + "|wrap"), 32);
 }
-function canonicalRecipientBytes(investigatorId, kemPub, dsaPub, xPub) {
-  var parts = [utf8(RECIPIENT_DOMAIN), utf8(String(investigatorId)), kemPub, dsaPub, xPub];
+function canonicalRecipientBytes(investigatorId, kemPub, dsaPub, xPub, algorithm) {
+  var domain = algorithm === RECIPIENT_ALGORITHM_V2 ? "veildrop-recipient-key|v2" : RECIPIENT_DOMAIN;
+  var parts = [utf8(domain), utf8(String(investigatorId)), kemPub, dsaPub, xPub];
   var out = new Uint8Array(0);
   parts.forEach(function (p, i) {
     if (i) out = concat(out, utf8("|"));
@@ -185,9 +276,14 @@ function canonicalRecipientBytes(investigatorId, kemPub, dsaPub, xPub) {
   });
   return out;
 }
-function verifyRecipientKey(rootPub, rootSig, investigatorId, kemPub, dsaPub, xPub) {
+function verifyRecipientKey(rootPub, rootSig, investigatorId, kemPub, dsaPub, xPub, algorithm) {
   try {
-    return ml_dsa65.verify(rootSig, canonicalRecipientBytes(investigatorId, kemPub, dsaPub, xPub), rootPub);
+    if (algorithm !== undefined && RECIPIENT_KEY_ALGORITHMS.indexOf(algorithm) < 0) return false;
+    assertLength(kemPub, MLKEM_PUBLIC_SIZE, "ML-KEM public key");
+    assertLength(dsaPub, MLDSA_PUBLIC_SIZE, "ML-DSA public key");
+    assertLength(xPub, X25519_PUBLIC_SIZE, "X25519 public key");
+    if (!rootSig || rootSig.length === 0) return false;
+    return ml_dsa65.verify(rootSig, canonicalRecipientBytes(investigatorId, kemPub, dsaPub, xPub, algorithm), rootPub);
   } catch (_) {
     return false;
   }
@@ -204,6 +300,44 @@ function hybridDecapsulate(kemCipherText, xCipherText, kemSecretKey, xSeed) {
   var kemShared = ml_kem768.decapsulate(kemCipherText, kemSecretKey);
   var xShared = x25519.getSharedSecret(xSeed, xCipherText);
   return hkdf(sha256, concat(kemShared, xShared), new Uint8Array(32), utf8(RECIPIENT_DOMAIN + "|hybrid"), 32);
+}
+
+/* Versioned dispatch. Unknown identifiers throw instead of guessing: a wrong
+ * choice here would silently fall back to classical-only or a different
+ * combiner, which is exactly what this module must never do. */
+function hybridEncapsulateFor(algorithm, kemPub, xPub) {
+  if (algorithm === ENVELOPE_ALGORITHM_V2) {
+    assertLength(kemPub, MLKEM_PUBLIC_SIZE, "ML-KEM public key");
+    assertLength(xPub, X25519_PUBLIC_SIZE, "X25519 public key");
+    var r = xwingEncapsulate(concat(kemPub, xPub));
+    return {
+      algorithm: algorithm,
+      kemCipherText: r.cipherText.slice(0, MLKEM_CIPHERTEXT_SIZE),
+      xCipherText: r.cipherText.slice(MLKEM_CIPHERTEXT_SIZE),
+      sharedSecret: r.sharedSecret,
+    };
+  }
+  if (algorithm === ENVELOPE_ALGORITHM_V1) {
+    assertLength(kemPub, MLKEM_PUBLIC_SIZE, "ML-KEM public key");
+    assertLength(xPub, X25519_PUBLIC_SIZE, "X25519 public key");
+    var v1 = hybridEncapsulate(kemPub, xPub);
+    v1.algorithm = algorithm;
+    return v1;
+  }
+  throw new Error("unsupported envelope algorithm: " + algorithm);
+}
+function hybridDecapsulateFor(algorithm, kemCipherText, xCipherText, material) {
+  if (algorithm === ENVELOPE_ALGORITHM_V2) {
+    assertLength(kemCipherText, MLKEM_CIPHERTEXT_SIZE, "ML-KEM ciphertext");
+    assertLength(xCipherText, X25519_PUBLIC_SIZE, "X25519 ciphertext");
+    return xwingDecapsulate(concat(kemCipherText, xCipherText), material.xwingSeed);
+  }
+  if (algorithm === ENVELOPE_ALGORITHM_V1) {
+    assertLength(kemCipherText, MLKEM_CIPHERTEXT_SIZE, "ML-KEM ciphertext");
+    assertLength(xCipherText, X25519_PUBLIC_SIZE, "X25519 ciphertext");
+    return hybridDecapsulate(kemCipherText, xCipherText, material.kemSecretKey, material.xSeed);
+  }
+  throw new Error("unsupported envelope algorithm: " + algorithm);
 }
 
 /* ---- receipt verification -------------------------------------------------
@@ -272,6 +406,25 @@ ROOT.VeilPQ = {
   x25519Shared: x25519Shared,
   RECIPIENT_DOMAIN: RECIPIENT_DOMAIN,
   RECIPIENT_ALGORITHM: RECIPIENT_ALGORITHM,
+  RECIPIENT_ALGORITHM_V1: RECIPIENT_ALGORITHM_V1,
+  RECIPIENT_ALGORITHM_V2: RECIPIENT_ALGORITHM_V2,
+  ENVELOPE_ALGORITHM_V1: ENVELOPE_ALGORITHM_V1,
+  ENVELOPE_ALGORITHM_V2: ENVELOPE_ALGORITHM_V2,
+  RECIPIENT_KEY_ALGORITHMS: RECIPIENT_KEY_ALGORITHMS,
+  ENVELOPE_ALGORITHMS: ENVELOPE_ALGORITHMS,
+  MLKEM_PUBLIC_SIZE: MLKEM_PUBLIC_SIZE,
+  MLKEM_CIPHERTEXT_SIZE: MLKEM_CIPHERTEXT_SIZE,
+  X25519_PUBLIC_SIZE: X25519_PUBLIC_SIZE,
+  XWING_PUBLIC_SIZE: XWING_PUBLIC_SIZE,
+  XWING_CIPHERTEXT_SIZE: XWING_CIPHERTEXT_SIZE,
+  XWING_SEED_SIZE: XWING_SEED_SIZE,
+  PRIVATE_SEED_V1_SIZE: PRIVATE_SEED_V1_SIZE,
+  PRIVATE_SEED_V2_SIZE: PRIVATE_SEED_V2_SIZE,
+  xwingKeygen: xwingKeygen,
+  xwingEncapsulate: xwingEncapsulate,
+  xwingDecapsulate: xwingDecapsulate,
+  hybridEncapsulateFor: hybridEncapsulateFor,
+  hybridDecapsulateFor: hybridDecapsulateFor,
   generateRecipientKeyMaterial: generateRecipientKeyMaterial,
   packPrivateSeeds: packPrivateSeeds,
   unpackPrivateSeeds: unpackPrivateSeeds,

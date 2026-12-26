@@ -8,6 +8,8 @@ Leg 2  Cloudflare -> Render origin: printed checklist. Cloudflare's setting is
        in its dashboard, so a script cannot read it.
 Leg 3  Backend -> PostgreSQL: connects with VEILDROP_DATABASE_URL and the
        configured TLS mode, then reads pg_stat_ssl for this connection.
+Leg 3b PostgreSQL row level security: current_user, rolsuper, rolbypassrls,
+       and relrowsecurity / relforcerowsecurity for the five core tables.
 
 Stdlib plus asyncpg only. The script prints no DSN, password, or certificate.
 
@@ -52,7 +54,6 @@ REQUIRED_HEADERS = (
     "referrer-policy",
     "cache-control",
 )
-MAX_HEADER_LINES = 40
 TIMEOUT_SECONDS = 15
 
 
@@ -84,7 +85,7 @@ def check_public_health(base_url: str) -> bool:
         payload = json.loads(body)
     except json.JSONDecodeError:
         payload = None
-    ok &= _result(payload == {"status": "ok"}, "body is the minimal {\"status\": \"ok\"}", body[:120])
+    ok &= _result(payload == {"status": "ok"}, 'body is the minimal {"status": "ok"}', body[:120])
 
     for name in REQUIRED_HEADERS:
         value = headers.get(name)
@@ -154,9 +155,13 @@ def check_handshake_group(host: str) -> bool | None:
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return _result(False, "openssl s_client ran", type(exc).__name__)
+    # openssl prints the negotiated group near the end of its session dump, so
+    # scan the whole output. Only the matched line is printed.
     output = f"{proc.stdout}\n{proc.stderr}"
-    lines = [line.strip() for line in output.splitlines() if line.strip()][:MAX_HEADER_LINES]
-    negotiated = next((line for line in lines if "Negotiated TLS1.3 group" in line), "")
+    negotiated = next(
+        (line.strip() for line in output.splitlines() if "Negotiated TLS1.3 group" in line),
+        "",
+    )
     if PQ_GROUP in negotiated:
         return _result(True, f"handshake uses {PQ_GROUP}", negotiated)
     return _result(
@@ -180,6 +185,33 @@ def print_origin_checklist() -> None:
     print("     origin supports the offered group.")
     print("  5. Network > WebSockets: on (the SPA does not need it today; keep the default).")
     print("  A script cannot read these settings: they are account configuration.")
+
+
+async def check_rls_posture(conn: asyncpg.Connection) -> bool:
+    """Leg 3b: the connected role cannot silently ignore row level security."""
+    from app.database import RLS_PROTECTED_TABLES, read_rls_posture  # noqa: PLC0415 - path is set above
+
+    print("  (Leg 3b) PostgreSQL RLS enforcement")
+    posture = await read_rls_posture(conn)
+    ok = True
+    if not (posture.rolsuper or posture.rolbypassrls):
+        _result(True, "role cannot bypass RLS", f"current_user={posture.role}")
+    else:
+        mark = "WARN"
+        print(
+            f"  [{mark}] role can bypass RLS - current_user={posture.role} "
+            f"rolsuper={str(posture.rolsuper).lower()} rolbypassrls={str(posture.rolbypassrls).lower()}"
+        )
+        print("         RLS policies do not apply to this role. See docs/ops.md for a dedicated app role.")
+    for name in RLS_PROTECTED_TABLES:
+        state = posture.tables.get(name) or {"rls": False, "force": False}
+        if not state.get("rls"):
+            ok &= _result(False, f"table {name} has row level security", "missing table or RLS disabled")
+        elif not state.get("force"):
+            print(f"  [WARN] table {name} does not FORCE row level security")
+        else:
+            _result(True, f"table {name} forces row level security")
+    return ok
 
 
 async def check_database_link() -> bool:
@@ -207,9 +239,8 @@ async def check_database_link() -> bool:
         return _result(False, "database connection succeeds", f"{type(exc).__name__}: {exc}")
 
     try:
-        row = await conn.fetchrow(
-            "SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()"
-        )
+        row = await conn.fetchrow("SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid()")
+        rls_ok = await check_rls_posture(conn)
     finally:
         await conn.close()
 
@@ -220,7 +251,7 @@ async def check_database_link() -> bool:
     if is_tls:
         ok &= _result(bool(row["version"]), "TLS version", str(row["version"] or "unknown"))
         ok &= _result(bool(row["cipher"]), "TLS cipher", str(row["cipher"] or "unknown"))
-    return ok
+    return ok and rls_ok
 
 
 async def _main(args: argparse.Namespace) -> int:

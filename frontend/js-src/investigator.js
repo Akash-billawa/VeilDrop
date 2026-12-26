@@ -181,7 +181,7 @@ window.VeilInvestigator = (() => {
     try {
       const cfgRes = await fetch("/api/v1/config");
       const cfg = cfgRes.ok ? await cfgRes.json() : {};
-      const mat = PQ.generateRecipientKeyMaterial();
+      const mat = PQ.generateRecipientKeyMaterial(PQ.RECIPIENT_ALGORITHM_V2);
       const wrapKey = await PQ.deriveSecretWrapKey(sessionPasswordHint, cfg.case_code_salt || "", session.investigator_id);
       const wrapped = await C2.aesGcmEncrypt(wrapKey, PQ.packPrivateSeeds(mat), C2.toBytes("veildrop-recipient-seeds|v1"));
       const wrappedHex = C2.bytesToHex(concatBytes(concatBytes(wrapped.nonce, wrapped.ciphertext), wrapped.tag));
@@ -192,6 +192,7 @@ window.VeilInvestigator = (() => {
           mldsa_public_key: C2.bytesToHex(mat.dsaPublicKey),
           x25519_public_key: C2.bytesToHex(mat.xPublicKey),
           wrapped_private_key: wrappedHex,
+          algorithm: mat.algorithm,
           replace_existing: !!replace,
         }),
       });
@@ -211,6 +212,14 @@ window.VeilInvestigator = (() => {
     } finally { U.setLoading(btn, false); }
   }
   function concatBytes(a, b) { const o = new Uint8Array(a.length + b.length); o.set(a, 0); o.set(b, a.length); return o; }
+
+  /* A security error must reach the user. It never turns into a silent
+     fallback to another key or to the reporter's case code. */
+  function unlockSecurityError(message) {
+    const err = new Error(message);
+    err.security = true;
+    return err;
+  }
   let sessionPasswordHint = "";
   let refreshSettingsPasskeys = null;
 
@@ -1449,6 +1458,10 @@ window.VeilInvestigator = (() => {
         }
         const envAlg = String((data.envelope && data.envelope.algorithm) || "");
         const hasHybridEnvelope = envAlg.startsWith("hybrid-");
+        if (hasHybridEnvelope && window.VeilPQ && window.VeilPQ.ENVELOPE_ALGORITHMS.indexOf(envAlg) < 0) {
+          failUnlock("This case uses an envelope algorithm this build does not support. Update the page and try again.", true);
+          return;
+        }
         const caseCodeEnv = data.reporter_envelope && data.reporter_envelope.wrapped_dek
           ? data.reporter_envelope
           : (!hasHybridEnvelope && data.envelope && data.envelope.wrapped_dek ? data.envelope : null);
@@ -1477,7 +1490,15 @@ window.VeilInvestigator = (() => {
                 const rootPub = pinnedRootHex ? C.hexToBytes(pinnedRootHex) : null;
                 const rootMatches = !kr.root_public_key ||
                   String(kr.root_public_key).toLowerCase() === pinnedRootHex.toLowerCase();
-                if (rootPub && rootMatches && PQ.verifyRecipientKey(rootPub, sig, key.investigator_id, kemPub, dsaPub, xPub)) {
+                const keyAlg = String(key.algorithm || "");
+                if (keyAlg !== PQ.RECIPIENT_ALGORITHM_V1 && keyAlg !== PQ.RECIPIENT_ALGORITHM_V2) {
+                  throw unlockSecurityError("This build does not support the algorithm of your recipient key.");
+                }
+                const expectedKeyAlg = envAlg === PQ.ENVELOPE_ALGORITHM_V2 ? PQ.RECIPIENT_ALGORITHM_V2 : PQ.RECIPIENT_ALGORITHM_V1;
+                if (keyAlg !== expectedKeyAlg) {
+                  throw unlockSecurityError("This case was sealed to a different recipient key. Your current key cannot open it.");
+                }
+                if (rootPub && rootMatches && PQ.verifyRecipientKey(rootPub, sig, key.investigator_id, kemPub, dsaPub, xPub, keyAlg)) {
                   const wrapKey = await PQ.deriveSecretWrapKey(secret, (cfg && cfg.case_code_salt) || "", key.investigator_id);
                   const wblob = C.hexToBytes(key.wrapped_private_key);
                   const wNonce = wblob.slice(0, 12);
@@ -1485,16 +1506,26 @@ window.VeilInvestigator = (() => {
                   const wCt = wblob.slice(12, wblob.length - 16);
                   const seedsPlain = await C.aesGcmDecrypt(wrapKey, wCt, wNonce, wTag, C.toBytes("veildrop-recipient-seeds|v1"));
                   const seeds = PQ.unpackPrivateSeeds(seedsPlain);
-                  const kem = PQ.mlKemKeygen(seeds.kemSeed);
                   const blob = C.hexToBytes(data.envelope.wrapped_dek);
-                  const xCt = blob.slice(0, 32);
-                  const kemCt = blob.slice(32, 32 + 1088);
-                  const wrappedDek = blob.slice(32 + 1088);
-                  const shared = PQ.hybridDecapsulate(kemCt, xCt, kem.secretKey, seeds.xSeed);
+                  const xCt = blob.slice(0, PQ.X25519_PUBLIC_SIZE);
+                  const kemCt = blob.slice(PQ.X25519_PUBLIC_SIZE, PQ.X25519_PUBLIC_SIZE + PQ.MLKEM_CIPHERTEXT_SIZE);
+                  const wrappedDek = blob.slice(PQ.X25519_PUBLIC_SIZE + PQ.MLKEM_CIPHERTEXT_SIZE);
+                  let material;
+                  if (seeds.version === 2) {
+                    material = { xwingSeed: seeds.xwingSeed };
+                  } else {
+                    material = { kemSecretKey: PQ.mlKemKeygen(seeds.kemSeed).secretKey, xSeed: seeds.xSeed };
+                  }
+                  const shared = PQ.hybridDecapsulateFor(envAlg, kemCt, xCt, material);
                   unlocked = await C.unwrapDek(shared, wrappedDek);
+                } else {
+                  throw unlockSecurityError("Your recipient key did not pass org-root verification.");
                 }
               }
-            } catch (_) { unlocked = null; }
+            } catch (err) {
+              if (err && err.security) throw err;
+              unlocked = null;
+            }
           }
           /* 2) Fallback for cases sealed to the reporter's case code. */
           if (!unlocked) {
@@ -1536,7 +1567,9 @@ window.VeilInvestigator = (() => {
           restoreUnlockButton();
           U.toast("Conversation decrypted.", "success");
         } catch (err) {
-          const msg = err && err.status
+          const msg = err && err.security
+            ? err.message
+            : err && err.status
             ? U.errText(err, "The case could not be unlocked. Try again.")
             : !hasHybridEnvelope && caseCodeEnv
               ? "This case opens only with the reporter's 7-word case code. Check the code and try again."

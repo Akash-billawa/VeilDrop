@@ -6,6 +6,9 @@ const assert = require("assert");
 const path = require("path");
 const fs = require("fs");
 const C = require("../js-src/crypto.js");
+global.window = global;
+if (!global.VeilPQ) require("../js-src/pq-bundle.js");
+const PQ = global.VeilPQ;
 
 const VECTOR = JSON.parse(
   fs.readFileSync(path.join(__dirname, "..", "..", "backend", "tests", "vectors", "reporter_v1.json"), "utf8")
@@ -173,6 +176,98 @@ async function testLargeChunkCount() {
   ok("v4 header handles >255 chunks; truncation and tamper rejected");
 }
 
+async function testHybridV1Roundtrip() {
+  const mat = PQ.generateRecipientKeyMaterial(PQ.RECIPIENT_ALGORITHM_V1);
+  assert.strictEqual(mat.kemPublicKey.length, 1184);
+  assert.strictEqual(mat.xPublicKey.length, 32);
+  const packed = PQ.packPrivateSeeds(mat);
+  assert.strictEqual(packed.length, 128);
+  const seeds = PQ.unpackPrivateSeeds(packed);
+  assert.strictEqual(seeds.version, 1);
+  const enc = PQ.hybridEncapsulateFor(PQ.ENVELOPE_ALGORITHM_V1, mat.kemPublicKey, mat.xPublicKey);
+  assert.strictEqual(enc.kemCipherText.length, 1088);
+  assert.strictEqual(enc.xCipherText.length, 32);
+  const kem = PQ.mlKemKeygen(seeds.kemSeed);
+  const material = { kemSecretKey: kem.secretKey, xSeed: seeds.xSeed };
+  const shared = PQ.hybridDecapsulateFor(PQ.ENVELOPE_ALGORITHM_V1, enc.kemCipherText, enc.xCipherText, material);
+  assert.deepStrictEqual(Buffer.from(shared), Buffer.from(enc.sharedSecret));
+  const badKem = new Uint8Array(enc.kemCipherText);
+  badKem[0] ^= 1;
+  const wrong = PQ.hybridDecapsulateFor(PQ.ENVELOPE_ALGORITHM_V1, badKem, enc.xCipherText, material);
+  assert.notDeepStrictEqual(Buffer.from(wrong), Buffer.from(enc.sharedSecret));
+  const badX = new Uint8Array(enc.xCipherText);
+  badX[0] ^= 1;
+  const wrongX = PQ.hybridDecapsulateFor(PQ.ENVELOPE_ALGORITHM_V1, enc.kemCipherText, badX, material);
+  assert.notDeepStrictEqual(Buffer.from(wrongX), Buffer.from(enc.sharedSecret));
+  ok("hybrid v1: encapsulate/decapsulate match; tampered ciphertexts diverge");
+}
+
+async function testHybridV2Roundtrip() {
+  const mat = PQ.generateRecipientKeyMaterial(PQ.RECIPIENT_ALGORITHM_V2);
+  assert.strictEqual(mat.algorithm, PQ.RECIPIENT_ALGORITHM_V2);
+  assert.strictEqual(mat.kemPublicKey.length, 1184);
+  assert.strictEqual(mat.xPublicKey.length, 32);
+  const packed = PQ.packPrivateSeeds(mat);
+  assert.strictEqual(packed.length, 68);
+  assert.strictEqual(C.bytesToHex(packed.slice(0, 4)), "56444b32"); // VDK2
+  const seeds = PQ.unpackPrivateSeeds(packed);
+  assert.strictEqual(seeds.version, 2);
+  assert.deepStrictEqual(Buffer.from(seeds.xwingSeed), Buffer.from(mat.xwingSeed));
+  const enc = PQ.hybridEncapsulateFor(PQ.ENVELOPE_ALGORITHM_V2, mat.kemPublicKey, mat.xPublicKey);
+  assert.strictEqual(enc.kemCipherText.length, 1088);
+  assert.strictEqual(enc.xCipherText.length, 32);
+  const shared = PQ.hybridDecapsulateFor(PQ.ENVELOPE_ALGORITHM_V2, enc.kemCipherText, enc.xCipherText, { xwingSeed: seeds.xwingSeed });
+  assert.deepStrictEqual(Buffer.from(shared), Buffer.from(enc.sharedSecret));
+  const badKem = new Uint8Array(enc.kemCipherText);
+  badKem[badKem.length - 1] ^= 1;
+  const wrong = PQ.hybridDecapsulateFor(PQ.ENVELOPE_ALGORITHM_V2, badKem, enc.xCipherText, { xwingSeed: seeds.xwingSeed });
+  assert.notDeepStrictEqual(Buffer.from(wrong), Buffer.from(enc.sharedSecret));
+  const badX = new Uint8Array(enc.xCipherText);
+  badX[0] ^= 1;
+  const wrongX = PQ.hybridDecapsulateFor(PQ.ENVELOPE_ALGORITHM_V2, enc.kemCipherText, badX, { xwingSeed: seeds.xwingSeed });
+  assert.notDeepStrictEqual(Buffer.from(wrongX), Buffer.from(enc.sharedSecret));
+  ok("hybrid v2 (X-Wing): roundtrip, VDK2 seed blob, tamper rejection");
+}
+
+async function testNoSilentDowngrade() {
+  // Unknown or malformed input must throw or fail verification; it must never
+  // return a usable secret or a truthy verification result.
+  assert.throws(() => PQ.hybridEncapsulateFor("hybrid-nope", new Uint8Array(1184), new Uint8Array(32)));
+  assert.throws(() => PQ.hybridEncapsulateFor(PQ.ENVELOPE_ALGORITHM_V2, new Uint8Array(1183), new Uint8Array(32)));
+  assert.throws(() => PQ.hybridDecapsulateFor("hybrid-nope", new Uint8Array(1088), new Uint8Array(32), { xwingSeed: new Uint8Array(32) }));
+  assert.throws(() => PQ.hybridDecapsulateFor(PQ.ENVELOPE_ALGORITHM_V2, new Uint8Array(1087), new Uint8Array(32), { xwingSeed: new Uint8Array(32) }));
+  assert.throws(() => PQ.generateRecipientKeyMaterial("hybrid-nope"));
+  assert.throws(() => PQ.unpackPrivateSeeds(new Uint8Array(10)));
+  const root = PQ.mlDsaKeygen(new Uint8Array(32).fill(5));
+  const mat = PQ.generateRecipientKeyMaterial(PQ.RECIPIENT_ALGORITHM_V2);
+  assert.strictEqual(
+    PQ.verifyRecipientKey(root.publicKey, new Uint8Array(3309), "inv-1", mat.kemPublicKey, mat.dsaPublicKey, mat.xPublicKey, "bogus-algorithm"),
+    false
+  );
+  ok("unknown algorithms, short keys and short seed blobs are rejected");
+}
+
+async function testRecipientSignatureBindsAlgorithm() {
+  const root = PQ.mlDsaKeygen(new Uint8Array(32).fill(6));
+  const mat = PQ.generateRecipientKeyMaterial(PQ.RECIPIENT_ALGORITHM_V2);
+  const canonV1 = PQ.canonicalRecipientBytes("inv-1", mat.kemPublicKey, mat.dsaPublicKey, mat.xPublicKey, PQ.RECIPIENT_ALGORITHM_V1);
+  const canonV2 = PQ.canonicalRecipientBytes("inv-1", mat.kemPublicKey, mat.dsaPublicKey, mat.xPublicKey, PQ.RECIPIENT_ALGORITHM_V2);
+  assert.notDeepStrictEqual(Buffer.from(canonV1), Buffer.from(canonV2));
+  const sig = PQ.mlDsaSign(canonV2, root.secretKey);
+  assert.strictEqual(PQ.verifyRecipientKey(root.publicKey, sig, "inv-1", mat.kemPublicKey, mat.dsaPublicKey, mat.xPublicKey, PQ.RECIPIENT_ALGORITHM_V2), true);
+  assert.strictEqual(PQ.verifyRecipientKey(root.publicKey, sig, "inv-1", mat.kemPublicKey, mat.dsaPublicKey, mat.xPublicKey, PQ.RECIPIENT_ALGORITHM_V1), false);
+  assert.strictEqual(PQ.verifyRecipientKey(root.publicKey, sig, "inv-2", mat.kemPublicKey, mat.dsaPublicKey, mat.xPublicKey, PQ.RECIPIENT_ALGORITHM_V2), false);
+  ok("recipient key signature binds investigator id and algorithm version");
+}
+
+async function testAadBindsVersion() {
+  const dek = C.randomBytes(32);
+  const enc = await C.encryptObject(dek, "report", "msg-aad", C.toBytes("aad binds the header"));
+  await assert.rejects(() => C.decryptObject(dek, "report", "msg-aad", enc.ciphertext, enc.nonce, enc.tag, 2));
+  await assert.rejects(() => C.decryptObject(dek, "message", "msg-aad", enc.ciphertext, enc.nonce, enc.tag, 1));
+  ok("object AAD rejects a changed version or purpose");
+}
+
 async function buildLegacyV3Blob(dek, objectId, chunks, headerByte) {
   const total = chunks.length;
   const plainLen = chunks.reduce((sum, c) => sum + c.length, 0);
@@ -240,5 +335,10 @@ async function testLegacyV3WrappedChunkCount() {
   await testBucketCap();
   await testLargeChunkCount();
   await testLegacyV3WrappedChunkCount();
+  await testHybridV1Roundtrip();
+  await testHybridV2Roundtrip();
+  await testNoSilentDowngrade();
+  await testRecipientSignatureBindsAlgorithm();
+  await testAadBindsVersion();
   console.log("\n" + passed + " checks passed.");
 })().catch((e) => { console.error("FAILED:", e); process.exit(1); });

@@ -38,7 +38,7 @@ assert.strictEqual(pq.parseCode("only three words"), null);
   assert.strictEqual(pq.mlDsaVerify(sig, msg, dsa.publicKey), true);
   assert.strictEqual(pq.mlDsaVerify(sig, new TextEncoder().encode("tamper"), dsa.publicKey), false);
 
-  const mat = pq.generateRecipientKeyMaterial();
+  const mat = pq.generateRecipientKeyMaterial(pq.RECIPIENT_ALGORITHM_V1);
   assert.strictEqual(mat.kemPublicKey.length, 1184);
   assert.strictEqual(mat.dsaPublicKey.length, 1952);
   assert.strictEqual(mat.xPublicKey.length, 32);
@@ -57,6 +57,18 @@ assert.strictEqual(pq.parseCode("only three words"), null);
   const kemRegen = pq.mlKemKeygen(mat.kemSeed);
   const shared = pq.hybridDecapsulate(penc.kemCipherText, penc.xCipherText, kemRegen.secretKey, mat.xSeed);
   assert.deepStrictEqual(Buffer.from(shared), Buffer.from(penc.sharedSecret));
+
+  const matV2 = pq.generateRecipientKeyMaterial(pq.RECIPIENT_ALGORITHM_V2);
+  assert.strictEqual(matV2.algorithm, pq.RECIPIENT_ALGORITHM_V2);
+  assert.strictEqual(matV2.kemPublicKey.length, 1184);
+  assert.strictEqual(matV2.xPublicKey.length, 32);
+  const packedV2 = pq.packPrivateSeeds(matV2);
+  assert.strictEqual(packedV2.length, 68);
+  const seedsV2 = pq.unpackPrivateSeeds(packedV2);
+  assert.strictEqual(seedsV2.version, 2);
+  const encV2 = pq.hybridEncapsulateFor(pq.ENVELOPE_ALGORITHM_V2, matV2.kemPublicKey, matV2.xPublicKey);
+  const sharedV2 = pq.hybridDecapsulateFor(pq.ENVELOPE_ALGORITHM_V2, encV2.kemCipherText, encV2.xCipherText, { xwingSeed: seedsV2.xwingSeed });
+  assert.deepStrictEqual(Buffer.from(sharedV2), Buffer.from(encV2.sharedSecret));
 
   console.log("PQ smoke PASS", words.join(" "));
   console.log("mailbox:", keys.mailboxId);

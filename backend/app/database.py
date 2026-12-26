@@ -5,6 +5,7 @@ import logging
 import ssl
 from contextlib import asynccontextmanager, suppress
 from contextvars import ContextVar
+from dataclasses import dataclass
 from pathlib import Path
 
 import asyncpg
@@ -70,6 +71,94 @@ class RLSPool:
 # Numbered SQL files applied in order. 001_initial is the baseline; new schema
 # changes are new files, never edits to an applied one.
 MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / "migrations"
+
+# Tables whose rows carry reporter or investigator data. PostgreSQL ignores
+# both RLS and FORCE ROW LEVEL SECURITY for a superuser or a role with
+# BYPASSRLS, so the startup check looks at the role and at every table.
+RLS_PROTECTED_TABLES = (
+    "cases",
+    "encrypted_messages",
+    "encrypted_evidence",
+    "case_envelopes",
+    "evidence_blobs",
+)
+
+
+@dataclass(frozen=True)
+class RlsPosture:
+    role: str
+    rolsuper: bool
+    rolbypassrls: bool
+    # table name -> {"rls": relrowsecurity, "force": relforcerowsecurity}
+    tables: dict[str, dict[str, bool]]
+
+
+async def read_rls_posture(conn: asyncpg.Connection) -> RlsPosture:
+    """Read the role and table RLS flags on an open connection."""
+    role = await conn.fetchrow(
+        "SELECT current_user AS role, "
+        "(SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS rolsuper, "
+        "(SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user) AS rolbypassrls"
+    )
+    rows = await conn.fetch(
+        "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity "
+        "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE n.nspname = 'public' AND c.relname = ANY($1::text[])",
+        list(RLS_PROTECTED_TABLES),
+    )
+    tables = {name: {"rls": False, "force": False} for name in RLS_PROTECTED_TABLES}
+    for row in rows:
+        tables[str(row["relname"])] = {
+            "rls": bool(row["relrowsecurity"]),
+            "force": bool(row["relforcerowsecurity"]),
+        }
+    return RlsPosture(
+        role=str(role["role"]) if role else "",
+        rolsuper=bool(role["rolsuper"]) if role else False,
+        rolbypassrls=bool(role["rolbypassrls"]) if role else False,
+        tables=tables,
+    )
+
+
+async def check_rls_role_posture(p: Pool | RLSPool) -> RlsPosture:
+    """Read the connected role and the RLS flags of the protected tables."""
+    async with p.acquire() as conn:
+        return await read_rls_posture(conn)
+
+
+def enforce_rls_posture(posture: RlsPosture, strict: bool) -> None:
+    """Warn about an RLS finding, or stop the start when strict is set."""
+    problems = rls_posture_problems(posture)
+    if not problems:
+        logger.info(
+            "RLS posture OK: role %s cannot bypass RLS and all %d protected tables force it",
+            posture.role,
+            len(RLS_PROTECTED_TABLES),
+        )
+        return
+    message = "row level security is not fully enforced: " + "; ".join(problems)
+    if strict:
+        raise RuntimeError(
+            message + ". Provision a dedicated app role with NOSUPERUSER NOBYPASSRLS "
+            "(see docs/ops.md), or unset VEILDROP_REQUIRE_STRICT_RLS for this deployment."
+        )
+    logger.warning(message)
+
+
+def rls_posture_problems(posture: RlsPosture) -> list[str]:
+    """Plain sentences for every reason RLS may not protect the data."""
+    problems: list[str] = []
+    if posture.rolsuper:
+        problems.append(f"role {posture.role!r} is a superuser (rolsuper=true)")
+    if posture.rolbypassrls:
+        problems.append(f"role {posture.role!r} bypasses row level security (rolbypassrls=true)")
+    for name in RLS_PROTECTED_TABLES:
+        state = posture.tables.get(name) or {"rls": False, "force": False}
+        if not state.get("rls"):
+            problems.append(f"table {name} does not have row level security enabled")
+        elif not state.get("force"):
+            problems.append(f"table {name} does not FORCE row level security")
+    return problems
 
 
 def require_row(row: Record | None, what: str) -> Record:
@@ -214,6 +303,10 @@ async def init_db(p: Pool | RLSPool) -> None:
             # the post-quantum upgrade). Idempotent; safe on every boot.
             await conn.execute("UPDATE crypto_versions SET active = false WHERE version = 1 AND active")
             await conn.execute("UPDATE crypto_versions SET active = true WHERE version = 2 AND NOT active")
+
+        # Reuse the connection already held here: acquiring a second one from
+        # the pool would deadlock when VEILDROP_DB_MAX_CONN is 1.
+        enforce_rls_posture(await read_rls_posture(conn), get_settings().require_strict_rls)
 
         logger.info("Database schema and RLS initialized")
 
