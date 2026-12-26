@@ -109,8 +109,10 @@ class TestRuntimeConfig:
             "crypto_suite",
             "version",
             "case_code_salt",
+            "registration_mode",
         }
         assert body["quick_exit_url"].startswith("http")
+        assert body["registration_mode"] in ("closed", "invite", "open")
         assert body["max_files_per_case"] >= 1
         assert body["max_upload_size"] >= 1
         # The suite is published so clients can see the post-quantum algorithms.
@@ -145,6 +147,7 @@ class TestDemoViewerConfig:
         "crypto_suite",
         "version",
         "case_code_salt",
+        "registration_mode",
     }
 
     async def test_demo_viewer_exposed_for_an_active_demo_account(self, client, pool, monkeypatch) -> None:

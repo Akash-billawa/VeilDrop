@@ -68,6 +68,8 @@
     "/access": reporterRoute("renderAccess"),
 
     "/investigator/login": investigatorRoute("renderLogin"),
+    "/register": (el, p) =>
+      loadRoute("investigator", { el, method: "renderRegister", args: [el, p] }),
     "/investigator/overview": investigatorRoute("renderShell", "overview"),
     "/investigator/cases": investigatorRoute("renderShell", "cases"),
     "/investigator/critical": investigatorRoute("renderShell", "critical"),
@@ -109,6 +111,7 @@
         maxFilesPerCase: Number(cfg.max_files_per_case) || 0,
         maxUploadSize: Number(cfg.max_upload_size) || 0,
         demoViewer: cfg.demo_viewer || null,
+        registrationMode: cfg.registration_mode || "invite",
       };
     })
     .finally(() => router.start());

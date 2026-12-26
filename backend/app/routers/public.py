@@ -35,6 +35,9 @@ async def public_config() -> dict:
         "crypto_suite": get_provider().get_suite().metadata(),
         "version": __version__,
         "case_code_salt": settings.case_code_salt,
+        # Read-only flag so the SPA can hide or explain the sign-up form. No
+        # invite token, count or admin identity is ever public.
+        "registration_mode": settings.registration_mode,
     }
     if (
         settings.demo_viewer_username

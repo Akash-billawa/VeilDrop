@@ -321,6 +321,100 @@ async function testLegacyV3WrappedChunkCount() {
   ok("legacy v3 blobs with wrapped chunk counts still decrypt; checks enforced");
 }
 
+/* ---- Vault + recovery helpers (mirror investigator.js blob layout) ---- */
+function packWrapped(r) {
+  const out = new Uint8Array(r.nonce.length + r.ciphertext.length + r.tag.length);
+  out.set(r.nonce, 0);
+  out.set(r.ciphertext, r.nonce.length);
+  out.set(r.tag, r.nonce.length + r.ciphertext.length);
+  return out;
+}
+
+async function wrapWith(key, plaintext, aadText) {
+  return packWrapped(await C.aesGcmEncrypt(key, plaintext, C.toBytes(aadText)));
+}
+
+async function unwrapWith(blob, key, aadText) {
+  const nonce = blob.slice(0, 12);
+  const tag = blob.slice(blob.length - 16);
+  const ct = blob.slice(12, blob.length - 16);
+  return C.aesGcmDecrypt(key, ct, nonce, tag, C.toBytes(aadText));
+}
+
+async function testRegistrationSelfEncapsulation() {
+  const mat = PQ.generateRecipientKeyMaterial(PQ.RECIPIENT_ALGORITHM_V2);
+  assert.strictEqual(PQ.selfTestRecipientKey(mat), true);
+  const otherPub = PQ.xwingKeygen().publicKey;
+  const broken = Object.assign({}, mat, { xPublicKey: otherPub.slice(PQ.MLKEM_PUBLIC_SIZE) });
+  assert.throws(() => PQ.selfTestRecipientKey(broken), /self-test failed/);
+  assert.throws(() => PQ.selfTestRecipientKey({ algorithm: PQ.RECIPIENT_ALGORITHM_V1 }), /v2/);
+  ok("v2 X-Wing registration self-encapsulation check");
+}
+
+async function testPrimaryVaultRoundtrip() {
+  const mat = PQ.generateRecipientKeyMaterial(PQ.RECIPIENT_ALGORITHM_V2);
+  const seeds = PQ.packPrivateSeeds(mat);
+  const salt = PQ.randomVaultSaltHex();
+  assert.strictEqual(salt.length, 32);
+  const k1 = await PQ.deriveVaultWrapKey("correct horse battery staple", salt);
+  const k2 = await PQ.deriveVaultWrapKey("correct horse battery staple", salt);
+  assert.deepStrictEqual(Array.from(k1), Array.from(k2));
+  const blob = await wrapWith(k1, seeds, PQ.VAULT_AAD);
+  const back = await unwrapWith(blob, k1, PQ.VAULT_AAD);
+  assert.deepStrictEqual(Array.from(back), Array.from(seeds));
+  await assert.rejects(() => unwrapWith(blob, k1, PQ.RECOVERY_AAD), "AAD domains must not mix");
+  await assert.rejects(() => PQ.deriveVaultWrapKey("x", "00"), /16 bytes/);
+  ok("primary vault wrap/unwrap roundtrip (Argon2id + AES-256-GCM)");
+}
+
+async function testRecoveryVaultRoundtrip() {
+  const mat = PQ.generateRecipientKeyMaterial(PQ.RECIPIENT_ALGORITHM_V2);
+  const seeds = PQ.packPrivateSeeds(mat);
+  const rk = PQ.generateOfflineRecoveryKey();
+  assert.strictEqual(rk.bytes.length, PQ.RECOVERY_KEY_SIZE);
+  assert.strictEqual(rk.formatted.split("-").length, 13);
+  const parsed = PQ.parseOfflineRecoveryKey(rk.formatted.toLowerCase());
+  assert.deepStrictEqual(Array.from(parsed), Array.from(rk.bytes));
+
+  const key = PQ.deriveRecoveryWrapKey(parsed);
+  const blob = await wrapWith(key, seeds, PQ.RECOVERY_AAD);
+  const back = await unwrapWith(blob, key, PQ.RECOVERY_AAD);
+  assert.deepStrictEqual(Array.from(back), Array.from(seeds));
+
+  const wrong = PQ.generateOfflineRecoveryKey();
+  await assert.rejects(() => unwrapWith(blob, PQ.deriveRecoveryWrapKey(wrong.bytes), PQ.RECOVERY_AAD));
+  const tampered = blob.slice();
+  tampered[tampered.length - 1] ^= 1;
+  await assert.rejects(() => unwrapWith(tampered, key, PQ.RECOVERY_AAD));
+  assert.throws(() => PQ.parseOfflineRecoveryKey("not-a-key"), /recovery key/);
+  assert.throws(() => PQ.parseOfflineRecoveryKey(rk.formatted.slice(0, -1)), /recovery key/);
+  assert.throws(() => PQ.parseOfflineRecoveryKey(rk.formatted.slice(0, -1) + "U"), /invalid character/);
+  ok("recovery vault roundtrip; wrong key, tampered blob and bad keys rejected");
+}
+
+async function testVaultRecoveryRewrap() {
+  const mat = PQ.generateRecipientKeyMaterial(PQ.RECIPIENT_ALGORITHM_V2);
+  const seeds = PQ.packPrivateSeeds(mat);
+  const rk = PQ.generateOfflineRecoveryKey();
+  const oldSalt = PQ.randomVaultSaltHex();
+  const oldKey = await PQ.deriveVaultWrapKey("old vault passphrase", oldSalt);
+  const oldBlob = await wrapWith(oldKey, seeds, PQ.VAULT_AAD);
+  const recKey = PQ.deriveRecoveryWrapKey(PQ.parseOfflineRecoveryKey(rk.formatted));
+  const recBlob = await wrapWith(recKey, seeds, PQ.RECOVERY_AAD);
+
+  // The user forgot the passphrase: open with the recovery key and re-wrap.
+  const opened = await unwrapWith(recBlob, recKey, PQ.RECOVERY_AAD);
+  const newSalt = PQ.randomVaultSaltHex();
+  assert.notStrictEqual(newSalt, oldSalt);
+  const newKey = await PQ.deriveVaultWrapKey("brand new vault passphrase", newSalt);
+  const newBlob = await wrapWith(newKey, opened, PQ.VAULT_AAD);
+
+  const reopened = await unwrapWith(newBlob, newKey, PQ.VAULT_AAD);
+  assert.deepStrictEqual(Array.from(reopened), Array.from(seeds));
+  await assert.rejects(() => unwrapWith(oldBlob, newKey, PQ.VAULT_AAD), "old passphrase must not open the new vault");
+  ok("vault recovery re-wraps the same seeds under a new passphrase");
+}
+
 (async () => {
   await testRandomAndHex();
   await testWrapUnwrap();
@@ -340,5 +434,9 @@ async function testLegacyV3WrappedChunkCount() {
   await testNoSilentDowngrade();
   await testRecipientSignatureBindsAlgorithm();
   await testAadBindsVersion();
+  await testRegistrationSelfEncapsulation();
+  await testPrimaryVaultRoundtrip();
+  await testRecoveryVaultRoundtrip();
+  await testVaultRecoveryRewrap();
   console.log("\n" + passed + " checks passed.");
 })().catch((e) => { console.error("FAILED:", e); process.exit(1); });
