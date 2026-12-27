@@ -383,9 +383,7 @@ async def test_assignment_does_not_create_envelope_until_admin_seals(pool: async
                 headers=admin_headers,
             )
             assert dir_before.status_code == 200, dir_before.text
-            dir_row_before = next(
-                r for r in dir_before.json()["investigators"] if r["investigator_id"] == inv_id
-            )
+            dir_row_before = next(r for r in dir_before.json()["investigators"] if r["investigator_id"] == inv_id)
             assert dir_row_before["has_pq_key"] is False
             assert dir_row_before["has_case_envelope"] is False
 
@@ -394,9 +392,7 @@ async def test_assignment_does_not_create_envelope_until_admin_seals(pool: async
                 headers=admin_headers,
             )
             assert list_before.status_code == 200, list_before.text
-            assign_row_before = next(
-                r for r in list_before.json()["assignments"] if r["investigator_id"] == inv_id
-            )
+            assign_row_before = next(r for r in list_before.json()["assignments"] if r["investigator_id"] == inv_id)
             assert assign_row_before["has_case_envelope"] is False
 
             wrapped_hex = os.urandom(48).hex()
@@ -421,9 +417,7 @@ async def test_assignment_does_not_create_envelope_until_admin_seals(pool: async
                 headers=admin_headers,
             )
             assert dir_after.status_code == 200, dir_after.text
-            dir_row_after = next(
-                r for r in dir_after.json()["investigators"] if r["investigator_id"] == inv_id
-            )
+            dir_row_after = next(r for r in dir_after.json()["investigators"] if r["investigator_id"] == inv_id)
             assert dir_row_after["has_case_envelope"] is True
 
             list_after = await client.get(
@@ -431,9 +425,7 @@ async def test_assignment_does_not_create_envelope_until_admin_seals(pool: async
                 headers=admin_headers,
             )
             assert list_after.status_code == 200, list_after.text
-            assign_row_after = next(
-                r for r in list_after.json()["assignments"] if r["investigator_id"] == inv_id
-            )
+            assign_row_after = next(r for r in list_after.json()["assignments"] if r["investigator_id"] == inv_id)
             assert assign_row_after["has_case_envelope"] is True
     finally:
         await _cleanup_case(pool, case_id)

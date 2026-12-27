@@ -33,6 +33,8 @@ def _require_case_id(value: str) -> str:
     if not value or len(value) > 64 or not is_storable_text(value):
         raise HTTPException(status_code=422, detail="Invalid case identifier")
     return value
+
+
 MAX_WRAPPED_DEK_BYTES = 16_384
 MAX_PUBLIC_KEY_BYTES = 16_384
 MAX_ALGORITHM_LENGTH = 128
@@ -252,9 +254,7 @@ async def assign_case(req: AssignCaseRequest, session: AdminDep):
     if not target.get("active"):
         raise HTTPException(status_code=400, detail="Investigator is not active")
     try:
-        result = await case_svc.assign_case(
-            req.case_id, target_id, req.permission, actor_id=session["investigator_id"]
-        )
+        result = await case_svc.assign_case(req.case_id, target_id, req.permission, actor_id=session["investigator_id"])
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
 
@@ -326,9 +326,7 @@ async def unassign_case(case_id: str, investigator_id: str, session: AdminDep):
         investigator_id = _require_uuid(investigator_id)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from None
-    removed = await case_svc.unassign_case(
-        case_id, investigator_id, actor_id=session["investigator_id"]
-    )
+    removed = await case_svc.unassign_case(case_id, investigator_id, actor_id=session["investigator_id"])
     if not removed:
         raise HTTPException(status_code=404, detail="Assignment not found")
     return {"status": "unassigned", "case_id": case_id, "investigator_id": investigator_id}
