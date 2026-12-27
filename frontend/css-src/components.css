@@ -640,3 +640,11 @@
   background: var(--surface-inverse); color: var(--text-inverse);
   font-size: var(--fs-xs); font-weight: var(--fw-medium); pointer-events: none;
 }
+
+/* ---- Assign investigator picker ---- */
+.assign-section-title { margin: 0; font-size: var(--fs-xs); font-weight: var(--fw-semibold); letter-spacing: var(--ls-wide); text-transform: uppercase; color: var(--text-muted); }
+.assign-list { display: flex; flex-direction: column; gap: var(--sp-2); max-height: 240px; overflow-y: auto; }
+.assign-row { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border: var(--border-width) solid var(--border); border-radius: var(--r-md); background: var(--surface-2); }
+.assign-row-main { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.assign-row-name { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; font-weight: var(--fw-medium); color: var(--text); overflow-wrap: anywhere; }
+.assign-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-xs); color: var(--text-muted); }

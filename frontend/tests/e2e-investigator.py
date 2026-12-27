@@ -321,6 +321,27 @@ def setup_demo_user(case_id: str, base_url: str) -> tuple[str, str, str, str, st
                 "UPDATE investigators SET is_demo = true WHERE username = $1",
                 DEMO_USER,
             )
+            await conn.execute(
+                """
+                INSERT INTO case_assignments (case_id, investigator_id, permission)
+                VALUES ($1, $2::uuid, 'write')
+                ON CONFLICT (case_id, investigator_id, permission)
+                DO UPDATE SET revoked_at = NULL
+                """,
+                case_id,
+                demo_id,
+            )
+            await conn.execute(
+                """
+                INSERT INTO case_envelopes
+                    (case_id, recipient_id, recipient_type, wrapped_dek, key_version, algorithm)
+                VALUES ($1, $2::text, 'investigator', $3, 1, 'hpke-dhkem-x25519-hkdf-sha256-aes256gcm')
+                ON CONFLICT (case_id, recipient_id, recipient_type, key_version) DO NOTHING
+                """,
+                case_id,
+                demo_id,
+                bytes.fromhex("aa" * 32),
+            )
         admin_session = await auth.create_session(admin_id)
         demo_session = await auth.create_session(demo_id)
         return (
@@ -332,24 +353,6 @@ def setup_demo_user(case_id: str, base_url: str) -> tuple[str, str, str, str, st
         )
 
     admin_token, demo_id, demo_user, demo_pass, demo_token = db(prep)
-
-    status, body = _http_request(
-        f"{base_url}/api/v1/admin/assignments",
-        method="POST",
-        token=admin_token,
-        json_body={"case_id": case_id, "investigator_id": demo_id, "permission": "write"},
-    )
-    if status not in (200, 409):
-        raise RuntimeError(f"demo assignment failed: {status} {body}")
-
-    status, body = _http_request(
-        f"{base_url}/api/v1/admin/envelopes",
-        method="POST",
-        token=admin_token,
-        json_body={"case_id": case_id, "investigator_id": demo_id, "wrapped_dek": "aa" * 32},
-    )
-    if status not in (200, 409):
-        raise RuntimeError(f"demo envelope failed: {status} {body}")
 
     return admin_token, demo_id, demo_user, demo_pass, demo_token
 
