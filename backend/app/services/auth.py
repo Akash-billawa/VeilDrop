@@ -80,11 +80,17 @@ def effective_role(role: str | None, is_demo: bool | None) -> str:
     return "investigator" if is_demo else (role or "investigator")
 
 
+def account_is_expired(expires_at: datetime | None) -> bool:
+    """True when an account expiry timestamp has passed."""
+    return expires_at is not None and expires_at <= datetime.now(UTC)
+
+
 async def authenticate_password(username: str, password: str) -> dict | None:
     pool = await get_pool()
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
-            "SELECT investigator_id, password_hash, role, active, is_demo FROM investigators WHERE username = $1",
+            "SELECT investigator_id, password_hash, role, active, is_demo, expires_at "
+            "FROM investigators WHERE username = $1",
             username,
         )
         if not row or not row["password_hash"]:
@@ -93,6 +99,9 @@ async def authenticate_password(username: str, password: str) -> dict | None:
             verify_password(password, _dummy_hash())
             return None
         if not row["active"]:
+            verify_password(password, _dummy_hash())
+            return None
+        if account_is_expired(row.get("expires_at")):
             verify_password(password, _dummy_hash())
             return None
         if not verify_password(password, row["password_hash"]):
@@ -159,14 +168,21 @@ async def validate_session(token: str) -> dict | None:
         row = await conn.fetchrow(
             """
             SELECT s.session_id, s.investigator_id, s.expires_at, s.idle_deadline,
-                   s.revoked_at, i.role, i.active, i.username, i.is_demo
+                   s.revoked_at, i.role, i.active, i.username, i.is_demo,
+                   i.expires_at AS account_expires_at
             FROM investigator_sessions s
             JOIN investigators i ON s.investigator_id = i.investigator_id
             WHERE s.token_hash = $1
             """,
             token_hash,
         )
-        if not row or row["revoked_at"] or row["expires_at"] < now or not row["active"]:
+        if (
+            not row
+            or row["revoked_at"]
+            or row["expires_at"] < now
+            or not row["active"]
+            or account_is_expired(row.get("account_expires_at"))
+        ):
             return None
         if row["idle_deadline"] < now:
             await conn.execute(
@@ -235,9 +251,35 @@ async def get_investigator(investigator_id: str) -> dict | None:
     pool = await get_pool()
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
-            "SELECT investigator_id, username, display_name, role, active, is_demo "
+            "SELECT investigator_id, username, display_name, role, active, is_demo, expires_at "
             "FROM investigators WHERE investigator_id = $1",
             investigator_id,
+        )
+        return dict(row) if row else None
+
+
+async def list_accounts() -> list[dict]:
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT investigator_id, username, display_name, role, active, is_demo, "
+            "created_at, last_login_at, expires_at, "
+            "(expires_at IS NOT NULL AND expires_at <= now()) AS expired "
+            "FROM investigators ORDER BY username ASC"
+        )
+        return [dict(r) for r in rows]
+
+
+async def set_account_expiry(investigator_id: str, expires_at: datetime | None) -> dict | None:
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "UPDATE investigators SET expires_at = $2 WHERE investigator_id = $1::uuid "
+            "RETURNING investigator_id, username, display_name, role, active, is_demo, "
+            "created_at, last_login_at, expires_at, "
+            "(expires_at IS NOT NULL AND expires_at <= now()) AS expired",
+            investigator_id,
+            expires_at,
         )
         return dict(row) if row else None
 

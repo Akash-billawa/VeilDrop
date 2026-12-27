@@ -252,7 +252,7 @@ async def list_assignable_investigators(case_id: str | None = None) -> list[dict
                          AND ce.revoked_at IS NULL
                    ) END AS has_case_envelope
             FROM investigators i
-            WHERE i.active = true AND i.is_demo = false
+            WHERE i.active = true AND i.is_demo = false AND (i.expires_at IS NULL OR i.expires_at > now())
             ORDER BY i.username ASC
             """,
             case_id,

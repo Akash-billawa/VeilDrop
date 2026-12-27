@@ -432,6 +432,14 @@ async def passkey_login_verify(req: PasskeyCredentialRequest, request: Request, 
             "auth_failure", severity="warning", investigator_id=investigator_id, details={"method": "passkey"}
         )
         raise generic
+    if auth_svc.account_is_expired(investigator.get("expires_at")):
+        await _audit_safe(
+            "auth_failure",
+            severity="warning",
+            investigator_id=investigator_id,
+            details={"method": "passkey", "reason": "account_expired"},
+        )
+        raise generic
     # A demo viewer signs in with the published demo credentials only. A
     # personal passkey can never be bound to a demo account (registration is
     # blocked), and this guard covers any credential left over from before
