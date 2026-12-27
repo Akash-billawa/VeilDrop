@@ -256,6 +256,13 @@ window.VeilInvestigator = (() => {
     return "badge-info";
   }
 
+  const ROLE_LABELS = {
+    investigator: "Investigator",
+    senior_investigator: "Senior investigator",
+    security_admin: "Security admin",
+  };
+  function roleLabel(role) { return ROLE_LABELS[role] || role || "Investigator"; }
+
   function categoryOf(c) {
     return (c.reporter_meta && c.reporter_meta.category) || "Uncategorized";
   }
@@ -1032,12 +1039,13 @@ window.VeilInvestigator = (() => {
     let page = 1;
 
     const categories = [...new Set(all.map((c) => categoryOf(c)))].sort();
+    const isUnassignedRow = (c) => !(Number(c.assignment_count) > 0 || c.is_assigned);
 
     const apply = () => {
       let rows = all.slice();
       if (tab === "active") rows = rows.filter((c) => c.status !== "closed" && c.status !== "expired");
       if (tab === "resolved") rows = rows.filter((c) => c.status === "closed" || c.status === "expired");
-      if (tab === "unassigned") rows = rows.filter((c) => !c.is_assigned);
+      if (tab === "unassigned") rows = rows.filter(isUnassignedRow);
       if (category !== "all") rows = rows.filter((c) => categoryOf(c) === category);
 
       rows.sort((a, b) => {
@@ -1068,7 +1076,7 @@ window.VeilInvestigator = (() => {
         all: all.length,
         active: all.filter((c) => c.status !== "closed" && c.status !== "expired").length,
         resolved: all.filter((c) => c.status === "closed" || c.status === "expired").length,
-        unassigned: all.filter((c) => !c.is_assigned).length,
+        unassigned: all.filter(isUnassignedRow).length,
       };
       host.querySelectorAll(".tab").forEach((t) => {
         const selected = t.dataset.tab === tab;
@@ -1096,14 +1104,14 @@ window.VeilInvestigator = (() => {
             <div class="mono muted">${esc(c.case_id)}</div>
           </td>
           <td data-label="Status"><span class="badge ${statusClass(c.status)}"><span class="dot"></span> ${esc(statusLabel(c.status))}</span></td>
-          <td data-label="Access" class="cell-secondary">${esc(c.permission || (c.is_assigned ? "read" : "unassigned"))}</td>
+          <td data-label="Access" class="cell-secondary">${esc(c.permission || (Number(c.assignment_count) > 0 ? String(c.assignment_count) + " assigned" : "unassigned"))}</td>
           <td data-label="Envelope" class="cell-secondary">${envelopeCell(c)}</td>
           <td data-label="Created" class="cell-secondary">${U.timeAgo(c.created_at)}</td>
           <td data-label="Expires" class="cell-secondary">${c.expires_at ? U.formatDate(c.expires_at) : "—"}</td>
           <td data-label="Open" class="table-actions">
-            ${c.is_assigned
-              ? `<a class="btn-icon" href="#/investigator/case/${encodeURIComponent(c.case_id)}" aria-label="Open case ${esc(c.case_id)}">${U.icon("arrow")}</a>`
-              : `<button class="btn btn-primary btn-xs" data-assign="${esc(c.case_id)}" aria-label="Assign case ${esc(c.case_id)} to me">${U.icon("plus")} Assign</button>`}
+            ${isUnassignedRow(c)
+              ? `<button class="btn btn-primary btn-xs" data-assign="${esc(c.case_id)}" aria-label="Assign case ${esc(c.case_id)}">${U.icon("plus")} Assign</button>`
+              : `<a class="btn-icon" href="#/investigator/case/${encodeURIComponent(c.case_id)}" aria-label="Open case ${esc(c.case_id)}">${U.icon("arrow")}</a>`}
           </td>
         </tr>`).join("");
       // apply() replaces the tbody, so row navigation must be rebound each pass.
@@ -1114,7 +1122,7 @@ window.VeilInvestigator = (() => {
       all: all.length,
       active: all.filter((c) => c.status !== "closed" && c.status !== "expired").length,
       resolved: all.filter((c) => c.status === "closed" || c.status === "expired").length,
-      unassigned: all.filter((c) => !c.is_assigned).length,
+      unassigned: all.filter(isUnassignedRow).length,
     };
 
     host.innerHTML = `
@@ -1193,28 +1201,21 @@ window.VeilInvestigator = (() => {
     host.querySelector("#page-prev").addEventListener("click", () => { if (page > 1) { page--; apply(); } });
     host.querySelector("#page-next").addEventListener("click", () => { page++; apply(); });
 
-    host.addEventListener("click", async (e) => {
+    const reloadCases = async () => {
+      try {
+        const res = await apiFetch("/api/v1/admin/cases");
+        all = (res.cases || []).filter((c) => c.case_id).map((c) => ({ ...c, envelope_known: c.envelope_known === true }));
+        apply();
+      } catch (err) {
+        if (err.status === 401) { signOut(); return; }
+        U.toast(U.errText(err, "Couldn't refresh the case list."), "error");
+      }
+    };
+    host.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-assign]");
       if (!btn) return;
       e.stopPropagation();
-      const caseId = btn.dataset.assign;
-      btn.disabled = true;
-      btn.textContent = "Assigning…";
-      try {
-        await apiFetch("/api/v1/admin/assignments", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ case_id: caseId, investigator_id: session.investigator_id, permission: "admin" }),
-        });
-        U.toast("Case assigned to you.", "success");
-        const row = all.find((c) => c.case_id === caseId);
-        if (row) { row.is_assigned = true; row.permission = "admin"; }
-        apply();
-      } catch (err) {
-        U.toast(U.errText(err, "Assignment failed."), "error");
-        btn.disabled = false;
-        btn.textContent = "Assign";
-      }
+      openAssigneePicker(btn.dataset.assign, reloadCases);
     });
 
     apply();
@@ -1442,7 +1443,9 @@ window.VeilInvestigator = (() => {
     });
 
     const btnReassign = host.querySelector("#btn-reassign");
-    if (btnReassign) btnReassign.addEventListener("click", () => openAssignmentModal(data));
+    if (btnReassign) btnReassign.addEventListener("click", () => openAssigneePicker(data.case_id, (change) => {
+      if (change && change.investigatorId === session.investigator_id) paintCase(host, params);
+    }));
 
     selectTab(0, false);
   }
@@ -1622,7 +1625,7 @@ window.VeilInvestigator = (() => {
           <span class="icon">${U.icon("alert")}</span>
           <div class="alert-body">
             <span class="alert-title">No envelope</span>
-            <span>No envelope has been issued to you for this case. Ask an admin to assign you to this case first.</span>
+            <span>No envelope has been issued to you for this case, so it cannot be decrypted yet. Ask a security admin to seal an envelope to your recipient key.</span>
           </div>
         </div>`}
         <div class="thread" id="inv-thread">
@@ -2147,7 +2150,7 @@ window.VeilInvestigator = (() => {
                 <div class="kv-row"><span class="kv-label">Crypto version</span><span class="kv-value mono">v${data.crypto_version}</span></div>
               </div>
               <p class="field-hint mt-4">${U.icon("lock")} Your envelope lets you unwrap the case data key in your browser using your password or the reporter's case code. Enter it on the Conversation tab to decrypt messages.</p>` : `
-              <p class="field-hint">No envelope has been issued to you for this case yet. Ask a security admin to assign you to the case.</p>`}
+              <p class="field-hint">No envelope has been issued to you for this case yet. Ask a security admin to seal an envelope to your recipient key.</p>`}
           </div>
         </div>
         <div class="card">
@@ -2381,67 +2384,149 @@ window.VeilInvestigator = (() => {
     drawer.querySelectorAll("[data-drawer-close]").forEach((b) => b.addEventListener("click", () => close()));
   }
 
-  /* ---------- Modals ---------- */
-  /* The vault exposes POST /api/v1/admin/assignments but no investigator directory
-     endpoint, so the recipient has to be identified by ID rather than picked from
-     a list. Assigning also auto-copies the reporter envelope server-side. */
-  function openAssignmentModal(data) {
-    const html = `
+  /* ---------- Assign investigator picker ----------
+     GET /api/v1/admin/investigators?case_id=... lists active, non-demo
+     accounts; GET /api/v1/admin/cases/{id}/assignments returns the current
+     assignees. Rows show whether the case envelope is already sealed for
+     that investigator. */
+  function openAssigneePicker(caseId, onChanged) {
+    const header = `
       <div class="dialog-header">
         <h2>Assign investigator</h2>
-        <button class="btn-icon" data-dlg-close aria-label="Close">${U.icon("x")}</button>
-      </div>
+        <button class="btn-icon" type="button" data-dlg-close aria-label="Close">${U.icon("x")}</button>
+      </div>`;
+    const body = `
       <div class="dialog-body stack">
-        <div class="alert alert-info">
-          <span class="icon">${U.icon("info")}</span>
-          <div class="alert-body">
-            <span class="alert-title">Assign by investigator ID</span>
-            <span>Paste the recipient's investigator ID. Assigning shares a copy of the case envelope with them.</span>
-          </div>
-        </div>
+        <p class="field-hint">Case <span class="mono">${esc(caseId)}</span>. Pick an active investigator to give access. Each envelope is sealed to the investigator's own key; the vault never sees a private key.</p>
         <div class="field">
-          <label class="label" for="assign-id">Investigator ID</label>
-          <input type="text" class="input mono" id="assign-id" placeholder="00000000-0000-0000-0000-000000000000" autocomplete="off" spellcheck="false" />
-          <span class="field-hint">Your own ID is <span class="mono">${esc(session && session.investigator_id || "unknown")}</span>.</span>
-        </div>
-        <div class="field">
-          <label class="label" for="assign-perm">Permission</label>
-          <select class="select" id="assign-perm">
+          <label class="label" for="assign-permission">Permission for new assignments</label>
+          <select class="select" id="assign-permission">
             <option value="read">Read</option>
             <option value="write" selected>Read + Respond</option>
             <option value="admin">Case Admin</option>
           </select>
         </div>
+        <div class="stack-sm">
+          <h3 class="assign-section-title">Current assignees</h3>
+          <div id="assign-current" class="assign-list" role="list">${U.skeleton(2)}</div>
+        </div>
+        <div class="stack-sm">
+          <h3 class="assign-section-title">Team</h3>
+          <div id="assign-team" class="assign-list" role="list">${U.skeleton(3)}</div>
+        </div>
       </div>
       <div class="dialog-footer">
-        <button class="btn btn-secondary" data-dlg-close>Cancel</button>
-        <button class="btn btn-primary" id="btn-confirm-assign">Assign</button>
-      </div>
-    `;
-    const { overlay, close } = U.openDialog(html);
-    overlay.querySelectorAll("[data-dlg-close]").forEach((b) => b.addEventListener("click", () => close()));
-    const confirmBtn = overlay.querySelector("#btn-confirm-assign");
-    confirmBtn.addEventListener("click", async () => {
-      const investigatorId = overlay.querySelector("#assign-id").value.trim();
-      const permission = overlay.querySelector("#assign-perm").value;
-      if (!investigatorId) { U.toast("Enter an investigator ID.", "error"); return; }
-      const confirmLabel = confirmBtn.innerHTML;
-      U.setLoading(confirmBtn, true);
-      confirmBtn.textContent = "Assigning…";
-      try {
-        await apiFetch("/api/v1/admin/assignments", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ case_id: data.case_id, investigator_id: investigatorId, permission }),
-        });
-        close();
-        U.toast("Investigator assigned to this case.", "success");
-      } catch (err) {
-        U.setLoading(confirmBtn, false);
-        confirmBtn.innerHTML = raw(confirmLabel);
-        if (err.status === 403) U.toast("Your role can't assign cases. A security admin is required.", "error");
-        else U.toast(U.errText(err, "Assignment failed."), "error");
+        <button class="btn btn-secondary" type="button" data-dlg-close>Done</button>
+      </div>`;
+    const { overlay, close } = U.openDialog(header + body);
+    const dialog = overlay.querySelector(".dialog");
+    if (dialog) dialog.classList.add("dialog-lg");
+    const permEl = overlay.querySelector("#assign-permission");
+    const currentEl = overlay.querySelector("#assign-current");
+    const teamEl = overlay.querySelector("#assign-team");
+    const selfId = session && session.investigator_id;
+    let team = [];
+    let assignments = [];
+    let busy = false;
+    const youBadge = (id) => (selfId && id === selfId
+      ? html` <span class="badge badge-accent">(you)</span>`
+      : html``);
+    const sealedBadge = (sealed) => (sealed
+      ? html`<span class="badge badge-success">Sealed</span>`
+      : html`<span class="badge badge-outline">No envelope</span>`);
+    const keyBadge = (hasKey) => (hasKey
+      ? html``
+      : html`<span class="badge badge-warning">No recipient key</span>`);
+    const render = () => {
+      const assignedIds = new Set(assignments.map((a) => a.investigator_id));
+      if (assignments.length) {
+        const rows = assignments.map((a) => html`
+          <div class="assign-row" role="listitem" data-assignee-id="${a.investigator_id}">
+            <div class="assign-row-main">
+              <span class="assign-row-name">${a.username}${youBadge(a.investigator_id)}</span>
+              <span class="assign-row-meta">${roleLabel(a.role)} · ${a.permission || "read"} ${sealedBadge(a.has_case_envelope)}</span>
+            </div>
+            <button class="btn btn-danger btn-sm" type="button" data-unassign-id="${a.investigator_id}" aria-label="Unassign ${a.username}">${raw(U.icon("userX"))} Unassign</button>
+          </div>`);
+        currentEl.innerHTML = raw(rows.join(""));
+      } else {
+        currentEl.innerHTML = html`<p class="field-hint">No one is assigned to this case yet.</p>`;
       }
+      if (team.length) {
+        const teamRows = team.map((inv) => html`
+          <div class="assign-row" role="listitem" data-candidate-id="${inv.investigator_id}">
+            <div class="assign-row-main">
+              <span class="assign-row-name">${inv.username}${youBadge(inv.investigator_id)}</span>
+              <span class="assign-row-meta">${roleLabel(inv.role)} ${sealedBadge(inv.has_case_envelope)}${keyBadge(inv.has_pq_key)}</span>
+            </div>
+            ${assignedIds.has(inv.investigator_id)
+              ? html`<span class="badge badge-info">Assigned</span>`
+              : html`<button class="btn btn-primary btn-sm" type="button" data-assign-id="${inv.investigator_id}" aria-label="Assign ${inv.username}">${raw(U.icon("plus"))} Assign</button>`}
+          </div>`);
+        teamEl.innerHTML = raw(teamRows.join(""));
+      } else {
+        teamEl.innerHTML = html`<p class="field-hint">No active investigators are available.</p>`;
+      }
+    };
+    const load = async () => {
+      const [teamRes, assignRes] = await Promise.all([
+        apiFetch(`/api/v1/admin/investigators?case_id=${encodeURIComponent(caseId)}`),
+        apiFetch(`/api/v1/admin/cases/${encodeURIComponent(caseId)}/assignments`),
+      ]);
+      team = (teamRes && teamRes.investigators) || [];
+      assignments = (assignRes && assignRes.assignments) || [];
+      render();
+    };
+    const notify = (investigatorId, assigned) => {
+      if (typeof onChanged === "function") onChanged({ caseId, investigatorId, assigned });
+    };
+    overlay.addEventListener("click", async (e) => {
+      const assignBtn = e.target.closest("[data-assign-id]");
+      const unassignBtn = e.target.closest("[data-unassign-id]");
+      if (!assignBtn && !unassignBtn) return;
+      if (busy) return;
+      busy = true;
+      if (assignBtn) {
+        const investigatorId = assignBtn.dataset.assignId;
+        const permission = permEl ? permEl.value : "read";
+        U.setLoading(assignBtn, true);
+        try {
+          await apiFetch("/api/v1/admin/assignments", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ case_id: caseId, investigator_id: investigatorId, permission }),
+          });
+          notify(investigatorId, true);
+          U.toast("Investigator assigned to this case.", "success");
+          await load();
+        } catch (err) {
+          U.setLoading(assignBtn, false);
+          U.toast(U.errText(err, "Assignment failed."), "error");
+        } finally {
+          busy = false;
+        }
+        return;
+      }
+      const investigatorId = unassignBtn.dataset.unassignId;
+      U.setLoading(unassignBtn, true);
+      try {
+        await apiFetch(`/api/v1/admin/cases/${encodeURIComponent(caseId)}/assignments/${encodeURIComponent(investigatorId)}`, {
+          method: "DELETE",
+        });
+        notify(investigatorId, false);
+        U.toast("Investigator unassigned.", "success");
+        await load();
+      } catch (err) {
+        U.setLoading(unassignBtn, false);
+        U.toast(U.errText(err, "Unassign failed."), "error");
+      } finally {
+        busy = false;
+      }
+    });
+    load().catch((err) => {
+      if (err.status === 401) { close(); signOut(); return; }
+      currentEl.innerHTML = html`<p class="field-hint">${U.errText(err, "Couldn't load the current assignees.")}</p>`;
+      teamEl.innerHTML = html`<p class="field-hint">${U.errText(err, "Couldn't load the investigator list.")}</p>`;
     });
   }
 

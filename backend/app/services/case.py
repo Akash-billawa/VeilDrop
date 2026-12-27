@@ -171,29 +171,149 @@ async def expire_stale_cases() -> int:
         return len(rows)
 
 
-async def assign_case(case_id: str, investigator_id: str, permission: str = "read") -> dict:
+async def assign_case(
+    case_id: str,
+    investigator_id: str,
+    permission: str = "read",
+    actor_id: str | None = None,
+) -> dict:
     pool = await get_pool()
     async with pool.acquire() as conn:
         try:
-            row = require_row(
-                await conn.fetchrow(
-                    """
-                    INSERT INTO case_assignments (case_id, investigator_id, permission)
-                    VALUES ($1, $2, $3)
-                    RETURNING assignment_id, assigned_at
-                    """,
+            async with conn.transaction():
+                existing = await conn.fetchval(
+                    "SELECT 1 FROM case_assignments "
+                    "WHERE case_id = $1 AND investigator_id = $2 AND revoked_at IS NULL LIMIT 1",
                     case_id,
                     investigator_id,
-                    permission,
-                ),
-                "insert case assignment",
-            )
-            await audit_record("case_assigned", severity="info", case_id=case_id, investigator_id=investigator_id)
-            return {"assignment_id": str(row["assignment_id"]), "assigned_at": row["assigned_at"].isoformat()}
+                )
+                if existing:
+                    raise ValueError("Assignment already exists")
+                # A revoked row still holds the (case_id, investigator_id, permission)
+                # unique slot, so clear stale revoked rows before re-assigning.
+                await conn.execute(
+                    "DELETE FROM case_assignments "
+                    "WHERE case_id = $1 AND investigator_id = $2 AND revoked_at IS NOT NULL",
+                    case_id,
+                    investigator_id,
+                )
+                row = require_row(
+                    await conn.fetchrow(
+                        """
+                        INSERT INTO case_assignments (case_id, investigator_id, permission)
+                        VALUES ($1, $2, $3)
+                        RETURNING assignment_id, assigned_at
+                        """,
+                        case_id,
+                        investigator_id,
+                        permission,
+                    ),
+                    "insert case assignment",
+                )
         except asyncpg.ForeignKeyViolationError:
             raise ValueError("Case or investigator not found") from None
         except asyncpg.UniqueViolationError:
             raise ValueError("Assignment already exists") from None
+    details: dict = {"permission": permission}
+    if actor_id:
+        details["actor_id"] = actor_id
+    await audit_record(
+        "case_assigned",
+        severity="info",
+        case_id=case_id,
+        investigator_id=investigator_id,
+        details=details,
+    )
+    return {"assignment_id": str(row["assignment_id"]), "assigned_at": row["assigned_at"].isoformat()}
+
+
+async def list_assignable_investigators(case_id: str | None = None) -> list[dict]:
+    """Active, non-demo accounts an admin can assign; safe columns only.
+
+    has_pq_key        - an active recipient (post-quantum) key is registered.
+    has_case_envelope - the case already has a sealed investigator envelope for
+                        this account (evaluated only when case_id is given).
+    """
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            """
+            SELECT i.investigator_id, i.username, i.display_name, i.role,
+                   i.active, i.is_demo,
+                   EXISTS (
+                       SELECT 1 FROM recipient_keys rk
+                       WHERE rk.investigator_id = i.investigator_id AND rk.active
+                   ) AS has_pq_key,
+                   CASE WHEN $1::text IS NULL THEN false ELSE EXISTS (
+                       SELECT 1 FROM case_envelopes ce
+                       WHERE ce.case_id = $1
+                         AND ce.recipient_id = i.investigator_id::text
+                         AND ce.recipient_type = 'investigator'
+                         AND ce.revoked_at IS NULL
+                   ) END AS has_case_envelope
+            FROM investigators i
+            WHERE i.active = true AND i.is_demo = false
+            ORDER BY i.username ASC
+            """,
+            case_id,
+        )
+        return [dict(r) for r in rows]
+
+
+async def list_case_assignments(case_id: str) -> list[dict]:
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            """
+            SELECT ca.assignment_id, ca.investigator_id, ca.permission, ca.assigned_at,
+                   i.username, i.display_name, i.role,
+                   EXISTS (
+                       SELECT 1 FROM case_envelopes ce
+                       WHERE ce.case_id = ca.case_id
+                         AND ce.recipient_id = ca.investigator_id::text
+                         AND ce.recipient_type = 'investigator'
+                         AND ce.revoked_at IS NULL
+                   ) AS has_case_envelope
+            FROM case_assignments ca
+            JOIN investigators i ON i.investigator_id = ca.investigator_id
+            WHERE ca.case_id = $1 AND ca.revoked_at IS NULL
+            ORDER BY ca.assigned_at ASC
+            """,
+            case_id,
+        )
+        return [dict(r) for r in rows]
+
+
+async def unassign_case(case_id: str, investigator_id: str, actor_id: str | None = None) -> int:
+    """Revoke every active assignment for (case, investigator). Returns rows revoked.
+
+    The sealed envelope stays on file; access is gated by active assignments
+    (check_access and the RLS policies), so a later re-assignment restores it.
+    """
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            """
+            UPDATE case_assignments SET revoked_at = now()
+            WHERE case_id = $1 AND investigator_id = $2 AND revoked_at IS NULL
+            RETURNING assignment_id
+            """,
+            case_id,
+            investigator_id,
+        )
+    if not rows:
+        return 0
+    details: dict = {"revoked": len(rows)}
+    if actor_id:
+        details["actor_id"] = actor_id
+    await audit_record(
+        "case_unassigned",
+        severity="info",
+        case_id=case_id,
+        investigator_id=investigator_id,
+        details=details,
+    )
+    return len(rows)
 
 
 async def get_assigned_cases(investigator_id: str) -> list[dict]:

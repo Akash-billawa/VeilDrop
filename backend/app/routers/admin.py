@@ -26,6 +26,13 @@ AdminDep = Annotated[dict, Depends(require_admin)]
 
 ROLES = ("investigator", "senior_investigator", "security_admin")
 PERMISSIONS = ("read", "write", "admin")  # matches case_assignments CHECK constraint
+DEMO_ADMIN_DETAIL = "The shared demo account cannot manage assignments."
+
+
+def _require_case_id(value: str) -> str:
+    if not value or len(value) > 64 or not is_storable_text(value):
+        raise HTTPException(status_code=422, detail="Invalid case identifier")
+    return value
 MAX_WRAPPED_DEK_BYTES = 16_384
 MAX_PUBLIC_KEY_BYTES = 16_384
 MAX_ALGORITHM_LENGTH = 128
@@ -67,7 +74,7 @@ class CreateInvestigatorRequest(BaseModel):
 
 class AssignCaseRequest(BaseModel):
     case_id: str = Field(min_length=1, max_length=64)
-    investigator_id: str
+    investigator_id: str | None = None
     permission: str = Field(default="read", max_length=16)
 
     @field_validator("case_id")
@@ -77,7 +84,9 @@ class AssignCaseRequest(BaseModel):
 
     @field_validator("investigator_id")
     @classmethod
-    def _investigator_id_uuid(cls, value: str) -> str:
+    def _investigator_id_uuid(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         return _require_uuid(value)
 
 
@@ -230,10 +239,22 @@ async def create_investigator(req: CreateInvestigatorRequest, session: AdminDep)
 
 @router.post("/assignments")
 async def assign_case(req: AssignCaseRequest, session: AdminDep):
+    if session.get("is_demo"):
+        raise HTTPException(status_code=403, detail=DEMO_ADMIN_DETAIL)
     if req.permission not in PERMISSIONS:
         raise HTTPException(status_code=422, detail="Unknown permission")
+    target_id = req.investigator_id or session["investigator_id"]
+    target = await auth_svc.get_investigator(target_id)
+    if not target:
+        raise HTTPException(status_code=409, detail="Case or investigator not found")
+    if target.get("is_demo"):
+        raise HTTPException(status_code=403, detail="The shared demo account cannot be assigned to cases.")
+    if not target.get("active"):
+        raise HTTPException(status_code=400, detail="Investigator is not active")
     try:
-        result = await case_svc.assign_case(req.case_id, req.investigator_id, req.permission)
+        result = await case_svc.assign_case(
+            req.case_id, target_id, req.permission, actor_id=session["investigator_id"]
+        )
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
 
@@ -243,6 +264,74 @@ async def assign_case(req: AssignCaseRequest, session: AdminDep):
     # POST /api/v1/admin/envelopes). The server cannot rewrap a key it never
     # sees.
     return result
+
+
+@router.get("/investigators")
+async def list_investigators(session: AdminDep, case_id: str | None = None):
+    """Assignable accounts for the picker: active, non-demo, safe metadata only."""
+    if session.get("is_demo"):
+        raise HTTPException(status_code=403, detail=DEMO_ADMIN_DETAIL)
+    if case_id is not None:
+        case_id = _require_case_id(case_id.strip())
+    rows = await case_svc.list_assignable_investigators(case_id=case_id)
+    return {
+        "investigators": [
+            {
+                "investigator_id": str(r["investigator_id"]),
+                "username": r["username"],
+                "display_name": r["display_name"],
+                "role": r["role"],
+                "active": bool(r["active"]),
+                "is_demo": bool(r["is_demo"]),
+                "has_pq_key": bool(r["has_pq_key"]),
+                "has_case_envelope": bool(r["has_case_envelope"]),
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.get("/cases/{case_id}/assignments")
+async def list_case_assignments(case_id: str, session: AdminDep):
+    if session.get("is_demo"):
+        raise HTTPException(status_code=403, detail=DEMO_ADMIN_DETAIL)
+    case_id = _require_case_id(case_id)
+    if not await case_svc.get_case(case_id):
+        raise HTTPException(status_code=404, detail="Case not found")
+    rows = await case_svc.list_case_assignments(case_id)
+    return {
+        "case_id": case_id,
+        "assignments": [
+            {
+                "assignment_id": str(r["assignment_id"]),
+                "investigator_id": str(r["investigator_id"]),
+                "username": r["username"],
+                "display_name": r["display_name"],
+                "role": r["role"],
+                "permission": r["permission"],
+                "assigned_at": r["assigned_at"].isoformat() if r["assigned_at"] else None,
+                "has_case_envelope": bool(r["has_case_envelope"]),
+            }
+            for r in rows
+        ],
+    }
+
+
+@router.delete("/cases/{case_id}/assignments/{investigator_id}")
+async def unassign_case(case_id: str, investigator_id: str, session: AdminDep):
+    if session.get("is_demo"):
+        raise HTTPException(status_code=403, detail=DEMO_ADMIN_DETAIL)
+    case_id = _require_case_id(case_id)
+    try:
+        investigator_id = _require_uuid(investigator_id)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
+    removed = await case_svc.unassign_case(
+        case_id, investigator_id, actor_id=session["investigator_id"]
+    )
+    if not removed:
+        raise HTTPException(status_code=404, detail="Assignment not found")
+    return {"status": "unassigned", "case_id": case_id, "investigator_id": investigator_id}
 
 
 @router.post("/envelopes")
