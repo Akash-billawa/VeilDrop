@@ -278,7 +278,7 @@ window.VeilReporter = (() => {
     const ms = new Date(expiresAt).getTime() - new Date(createdAt).getTime();
     if (!Number.isFinite(ms)) return U.formatDate(expiresAt);
     const days = Math.round(ms / 864e5);
-    return `${days} day${days === 1 ? "" : "s"} · ${U.formatDate(expiresAt)}`;
+    return `${U.formatDate(expiresAt)} (${days} day${days === 1 ? "" : "s"} after creation)`;
   }
 
   function daysRemaining(expiresAt) {
@@ -1429,7 +1429,7 @@ window.VeilReporter = (() => {
           <aside class="card card-pad case-side" aria-label="Case facts">
             <div class="kv">
               <div class="kv-row"><span class="kv-label">Case created</span><span class="kv-value" id="case-created">—</span></div>
-              <div class="kv-row"><span class="kv-label">Retention</span><span class="kv-value" id="case-retention">—</span></div>
+              <div class="kv-row"><span class="kv-label">Expires</span><span class="kv-value" id="case-retention">—</span></div>
               <div class="kv-row"><span class="kv-label">Your role</span><span class="kv-value" id="case-role">Reporter</span></div>
             </div>
             <a class="btn btn-secondary btn-block" href="#/access" id="leave-case">${icon("lock")} Leave case securely</a>
