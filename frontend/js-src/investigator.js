@@ -263,6 +263,13 @@ window.VeilInvestigator = (() => {
   };
   function roleLabel(role) { return ROLE_LABELS[role] || role || "Investigator"; }
 
+  const PERMISSION_LABELS = {
+    read: "Read",
+    write: "Read + Respond",
+    admin: "Case Admin",
+  };
+  function permissionLabel(perm) { return PERMISSION_LABELS[perm] || perm || "Read"; }
+
   function categoryOf(c) {
     return (c.reporter_meta && c.reporter_meta.category) || "Uncategorized";
   }
@@ -951,7 +958,7 @@ window.VeilInvestigator = (() => {
             <span class="badge badge-outline mono">${esc(c.case_id)}</span>
           </div>
           <div class="case-title">${esc(categoryOf(c))}</div>
-          <div class="case-meta-line">${c.expires_at ? "Expires " + U.timeAgo(c.expires_at) : "No expiry"} · ${esc(c.permission || "read")} access</div>
+          <div class="case-meta-line">${c.expires_at ? "Expires " + U.timeAgo(c.expires_at) : "No expiry"} · ${esc(permissionLabel(c.permission))} access</div>
         </div>
       </a>`;
 
@@ -1104,7 +1111,7 @@ window.VeilInvestigator = (() => {
             <div class="mono muted">${esc(c.case_id)}</div>
           </td>
           <td data-label="Status"><span class="badge ${statusClass(c.status)}"><span class="dot"></span> ${esc(statusLabel(c.status))}</span></td>
-          <td data-label="Access" class="cell-secondary">${esc(c.permission || (Number(c.assignment_count) > 0 ? String(c.assignment_count) + " assigned" : "unassigned"))}</td>
+          <td data-label="Access" class="cell-secondary">${esc(c.permission ? permissionLabel(c.permission) : (Number(c.assignment_count) > 0 ? String(c.assignment_count) + " assigned" : "unassigned"))}</td>
           <td data-label="Envelope" class="cell-secondary">${envelopeCell(c)}</td>
           <td data-label="Created" class="cell-secondary">${U.timeAgo(c.created_at)}</td>
           <td data-label="Expires" class="cell-secondary">${c.expires_at ? U.formatDate(c.expires_at) : "—"}</td>
@@ -1274,7 +1281,7 @@ window.VeilInvestigator = (() => {
           </td>
           <td data-label="Why">${c.reasons.map((r) => `<span class="badge badge-warning"><span class="dot"></span> ${esc(r)}</span>`).join(" ")}</td>
           <td data-label="Status"><span class="badge ${statusClass(c.status)}"><span class="dot"></span> ${esc(statusLabel(c.status))}</span></td>
-          <td data-label="Access" class="cell-secondary">${esc(c.permission || "read")}</td>
+          <td data-label="Access" class="cell-secondary">${esc(permissionLabel(c.permission))}</td>
           <td data-label="Expires" class="cell-secondary">${c.expires_at ? U.formatDate(c.expires_at) : "—"}</td>
           <td data-label="Open" class="table-actions">
             <a class="btn-icon" href="#/investigator/case/${encodeURIComponent(c.case_id)}" aria-label="Open case ${esc(c.case_id)}">${U.icon("arrow")}</a>
@@ -1385,7 +1392,7 @@ window.VeilInvestigator = (() => {
                 <div class="kv">
                   <div class="kv-row"><span class="kv-label">Category</span><span class="kv-value">${esc(category)}</span></div>
                   <div class="kv-row"><span class="kv-label">Status</span><span class="kv-value">${esc(statusLabel(data.status))}</span></div>
-                  <div class="kv-row"><span class="kv-label">Your access</span><span class="kv-value">${esc(data.permission || "read")}</span></div>
+                  <div class="kv-row"><span class="kv-label">Your access</span><span class="kv-value">${esc(permissionLabel(data.permission))}</span></div>
                   <div class="kv-row"><span class="kv-label">Created</span><span class="kv-value">${U.formatDateTime(data.created_at)}</span></div>
                   <div class="kv-row"><span class="kv-label">Expires</span><span class="kv-value">${data.expires_at ? U.formatDateTime(data.expires_at) : "—"}</span></div>
                   <div class="kv-row"><span class="kv-label">Crypto version</span><span class="kv-value mono">v${data.crypto_version}</span></div>
@@ -2400,11 +2407,12 @@ window.VeilInvestigator = (() => {
         <p class="field-hint">Case <span class="mono">${esc(caseId)}</span>. Pick an active investigator to give access. Each envelope is sealed to the investigator's own key; the vault never sees a private key.</p>
         <div class="field">
           <label class="label" for="assign-permission">Permission for new assignments</label>
-          <select class="select" id="assign-permission">
+          <select class="select" id="assign-permission" aria-describedby="assign-permission-hint">
             <option value="read">Read</option>
             <option value="write" selected>Read + Respond</option>
             <option value="admin">Case Admin</option>
           </select>
+          <p class="field-hint" id="assign-permission-hint">Read + Respond: can open the case and also send messages and consume burn-on-read messages.</p>
         </div>
         <div class="stack-sm">
           <h3 class="assign-section-title">Current assignees</h3>
@@ -2422,6 +2430,19 @@ window.VeilInvestigator = (() => {
     const dialog = overlay.querySelector(".dialog");
     if (dialog) dialog.classList.add("dialog-lg");
     const permEl = overlay.querySelector("#assign-permission");
+    const PERMISSION_HINTS = {
+      read: "Read: can open the case and read its messages and evidence, but cannot send messages.",
+      write: "Read + Respond: can open the case and also send messages and consume burn-on-read messages.",
+      admin: "Case Admin: currently grants the same powers as Read + Respond. Only a security admin can assign or unassign investigators.",
+    };
+    const permHintEl = overlay.querySelector("#assign-permission-hint");
+    const updatePermHint = () => {
+      if (permHintEl) permHintEl.textContent = PERMISSION_HINTS[permEl && permEl.value] || PERMISSION_HINTS.write;
+    };
+    if (permEl) {
+      permEl.addEventListener("change", updatePermHint);
+      updatePermHint();
+    }
     const currentEl = overlay.querySelector("#assign-current");
     const teamEl = overlay.querySelector("#assign-team");
     const selfId = session && session.investigator_id;
@@ -2444,7 +2465,7 @@ window.VeilInvestigator = (() => {
           <div class="assign-row" role="listitem" data-assignee-id="${a.investigator_id}">
             <div class="assign-row-main">
               <span class="assign-row-name">${a.username}${youBadge(a.investigator_id)}</span>
-              <span class="assign-row-meta">${roleLabel(a.role)} · ${a.permission || "read"} ${sealedBadge(a.has_case_envelope)}</span>
+              <span class="assign-row-meta">${roleLabel(a.role)} · ${permissionLabel(a.permission)} ${sealedBadge(a.has_case_envelope)}</span>
             </div>
             <button class="btn btn-danger btn-sm" type="button" data-unassign-id="${a.investigator_id}" aria-label="Unassign ${a.username}">${raw(U.icon("userX"))} Unassign</button>
           </div>`);
@@ -2627,6 +2648,15 @@ window.VeilInvestigator = (() => {
               </div>
               <div class="stack-sm" id="inv-list"></div>
               <p class="field-hint" id="inv-status" role="status" aria-live="polite"></p>
+            </div>
+          </div>` : ""}
+          ${isAdmin ? `
+          <div class="card" id="team-card">
+            <div class="card-header"><h2>Team accounts</h2></div>
+            <div class="card-body stack-sm">
+              <p class="field-hint">Set when an account stops being able to sign in. Expired accounts cannot sign in and are not offered for case assignment.</p>
+              <div class="stack-sm" id="team-list"><p class="field-hint">Loading accounts...</p></div>
+              <p class="field-hint" id="team-status" role="status" aria-live="polite"></p>
             </div>
           </div>` : ""}
         </div>
@@ -2909,8 +2939,144 @@ window.VeilInvestigator = (() => {
       } catch (_) { U.toast("Copy failed. Select the link and copy it by hand.", "warning"); }
     });
 
+    /* ---- Team accounts (security_admin only) ---- */
+    let accounts = [];
+    const teamStatus = host.querySelector("#team-status");
+    const sayTeam = (msg) => { if (teamStatus) teamStatus.textContent = msg; };
+    const accountStatusBadge = (acct) => {
+      if (acct.is_demo) return html`<span class="badge badge-outline">Demo</span>`;
+      if (!acct.active) return html`<span class="badge badge-outline">Disabled</span>`;
+      if (acct.expired) return html`<span class="badge badge-danger">Expired</span>`;
+      return html`<span class="badge badge-success">Active</span>`;
+    };
+    const toLocalInputValue = (iso) => {
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return "";
+      const pad = (n) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    };
+    const renderAccounts = () => {
+      const list = host.querySelector("#team-list");
+      if (!list) return;
+      if (!accounts.length) {
+        list.innerHTML = '<p class="field-hint">No accounts found.</p>';
+        return;
+      }
+      list.innerHTML = html`${accounts.map((acct) => {
+        const isSelf = !!(session && acct.investigator_id === session.investigator_id);
+        const action = acct.is_demo
+          ? html`<span class="field-hint">Shared demo account</span>`
+          : isSelf
+            ? html`<button class="btn btn-secondary btn-sm" type="button" disabled title="You cannot change your own expiry.">Expiry...</button>`
+            : html`<button class="btn btn-secondary btn-sm" type="button" data-edit-expiry="${acct.investigator_id}">Expiry...</button>`;
+        return html`
+          <div class="row-between" data-account-id="${acct.investigator_id}">
+            <div class="passkey-meta">
+              <strong>${acct.username || ""}${isSelf ? html` <span class="badge badge-accent">(you)</span>` : ""}</strong>
+              <span class="field-hint">${roleLabel(acct.role)} · ${accountStatusBadge(acct)} · ${acct.expires_at ? html`Expires ${U.formatDateTime(acct.expires_at)}` : "No expiry"}</span>
+            </div>
+            ${action}
+          </div>`;
+      })}`;
+      list.querySelectorAll("[data-edit-expiry]").forEach((b) => b.addEventListener("click", () => {
+        const acct = accounts.find((a) => a.investigator_id === b.dataset.editExpiry);
+        if (acct) openAccountExpiryDialog(acct);
+      }));
+    };
+    const loadAccounts = async () => {
+      if (!isAdmin) return;
+      try {
+        const res = await apiFetch("/api/v1/admin/accounts");
+        accounts = (res && res.accounts) || [];
+        sayTeam("");
+        renderAccounts();
+      } catch (err) {
+        if (err.status === 401) { signOut(); return; }
+        const list = host.querySelector("#team-list");
+        if (list) list.innerHTML = "";
+        sayTeam(U.errText(err, "Account list unavailable."));
+      }
+    };
+    const openAccountExpiryDialog = (account) => {
+      const prefill = account.expires_at ? toLocalInputValue(account.expires_at) : "";
+      const { overlay, close } = U.openDialog(`
+        <div class="dialog-header">
+          <h2>Account expiry</h2>
+          <button class="btn-icon" type="button" data-dlg-close aria-label="Close">${U.icon("x")}</button>
+        </div>
+        <div class="dialog-body stack">
+          <p class="field-hint">Set when <strong>${esc(account.username || "")}</strong> stops being able to sign in. Times use your local timezone. A time in the past expires the account and signs it out immediately.</p>
+          <div class="field">
+            <label class="label" for="acct-expiry-input">Expires (local time)</label>
+            <input class="input" type="datetime-local" id="acct-expiry-input" value="${esc(prefill)}" />
+          </div>
+          <p class="field-hint" id="acct-expiry-error" role="alert"></p>
+        </div>
+        <div class="dialog-footer">
+          <button class="btn btn-ghost" type="button" data-dlg-close>Cancel</button>
+          ${account.expires_at ? '<button class="btn btn-secondary" type="button" id="acct-expiry-clear">Clear expiry</button>' : ""}
+          <button class="btn btn-primary" type="button" id="acct-expiry-save">Set expiry</button>
+        </div>`);
+      overlay.querySelectorAll("[data-dlg-close]").forEach((b) => b.addEventListener("click", () => close()));
+      const input = overlay.querySelector("#acct-expiry-input");
+      const errEl = overlay.querySelector("#acct-expiry-error");
+      const saveBtn = overlay.querySelector("#acct-expiry-save");
+      const clearBtn = overlay.querySelector("#acct-expiry-clear");
+      const path = "/api/v1/admin/accounts/" + encodeURIComponent(account.investigator_id);
+      if (saveBtn) saveBtn.addEventListener("click", async () => {
+        if (errEl) errEl.textContent = "";
+        const value = input ? input.value : "";
+        if (!value) {
+          if (errEl) errEl.textContent = "Pick a date and time, or use Clear expiry.";
+          return;
+        }
+        const d = new Date(value);
+        if (Number.isNaN(d.getTime())) {
+          if (errEl) errEl.textContent = "Enter a valid date and time.";
+          return;
+        }
+        U.setLoading(saveBtn, true);
+        if (clearBtn) clearBtn.disabled = true;
+        try {
+          const res = await apiFetch(path, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ expires_at: d.toISOString() }),
+          });
+          close();
+          U.toast(res && res.expired ? "Account expired. Sign-in is blocked and sessions are revoked." : "Account expiry saved.", "success");
+          await loadAccounts();
+        } catch (err) {
+          if (err.status === 401) { close(); signOut(); return; }
+          U.setLoading(saveBtn, false);
+          if (clearBtn) clearBtn.disabled = false;
+          if (errEl) errEl.textContent = U.errText(err, "Couldn't save the expiry.");
+        }
+      });
+      if (clearBtn) clearBtn.addEventListener("click", async () => {
+        if (errEl) errEl.textContent = "";
+        U.setLoading(clearBtn, true);
+        if (saveBtn) saveBtn.disabled = true;
+        try {
+          await apiFetch(path, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ expires_at: null }),
+          });
+          close();
+          U.toast("Expiry cleared.", "success");
+          await loadAccounts();
+        } catch (err) {
+          if (err.status === 401) { close(); signOut(); return; }
+          U.setLoading(clearBtn, false);
+          if (saveBtn) saveBtn.disabled = false;
+          if (errEl) errEl.textContent = U.errText(err, "Couldn't clear the expiry.");
+        }
+      });
+    };
+
     renderPasskeys();
-    await Promise.all([loadPasskeys(), loadRecipientKey(), loadInvites()]);
+    await Promise.all([loadPasskeys(), loadRecipientKey(), loadInvites(), loadAccounts()]);
   }
 
   return { renderLogin, renderRegister, renderShell, renderPage };

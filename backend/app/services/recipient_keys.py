@@ -394,7 +394,7 @@ async def list_active_recipient_keys() -> list[dict]:
                    rk.x25519_public_key, rk.root_signature, rk.algorithm, rk.created_at
             FROM recipient_keys rk
             JOIN investigators i ON i.investigator_id = rk.investigator_id
-            WHERE rk.active AND i.active
+            WHERE rk.active AND i.active AND (i.expires_at IS NULL OR i.expires_at > now())
             ORDER BY rk.created_at ASC
             """
         )

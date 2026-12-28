@@ -822,8 +822,8 @@
 .inv-shell .case-page .page-head h1 { overflow-wrap: anywhere; }
 .inv-shell .thread .msg-bubble { overflow-wrap: anywhere; }
 .inv-shell .page .card { min-width: 0; }
-.inv-shell .table th { white-space: normal; }
-.inv-shell .table td { overflow-wrap: anywhere; }
+.inv-shell .table td .mono,
+.inv-shell .table td .badge { white-space: nowrap; }
 .inv-shell .ev-item-btn {
   display: flex;
   flex-direction: column;
@@ -847,9 +847,12 @@
 .inv-shell .composer-toolbar .row-tight { margin-left: auto; }
 .inv-shell .composer-note { min-width: 0; }
 
-@media (max-width: 900px) {
+@media (max-width: 1200px) {
   .inv-shell .sidebar { visibility: hidden; }
   .inv-shell .sidebar.open { visibility: visible; }
+}
+@media (max-width: 940px) {
+  .inv-shell .table td { overflow-wrap: break-word; }
 }
 @media (max-width: 560px) {
   /* A long action label, e.g. "Recover vault with recovery key", must wrap
