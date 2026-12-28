@@ -2944,10 +2944,10 @@ window.VeilInvestigator = (() => {
     const teamStatus = host.querySelector("#team-status");
     const sayTeam = (msg) => { if (teamStatus) teamStatus.textContent = msg; };
     const accountStatusBadge = (acct) => {
-      if (acct.is_demo) return '<span class="badge badge-outline">Demo</span>';
-      if (!acct.active) return '<span class="badge badge-outline">Disabled</span>';
-      if (acct.expired) return '<span class="badge badge-danger">Expired</span>';
-      return '<span class="badge badge-success">Active</span>';
+      if (acct.is_demo) return html`<span class="badge badge-outline">Demo</span>`;
+      if (!acct.active) return html`<span class="badge badge-outline">Disabled</span>`;
+      if (acct.expired) return html`<span class="badge badge-danger">Expired</span>`;
+      return html`<span class="badge badge-success">Active</span>`;
     };
     const toLocalInputValue = (iso) => {
       const d = new Date(iso);
@@ -2962,22 +2962,22 @@ window.VeilInvestigator = (() => {
         list.innerHTML = '<p class="field-hint">No accounts found.</p>';
         return;
       }
-      list.innerHTML = accounts.map((acct) => {
+      list.innerHTML = html`${accounts.map((acct) => {
         const isSelf = !!(session && acct.investigator_id === session.investigator_id);
         const action = acct.is_demo
-          ? '<span class="field-hint">Shared demo account</span>'
+          ? html`<span class="field-hint">Shared demo account</span>`
           : isSelf
-            ? '<button class="btn btn-secondary btn-sm" type="button" disabled title="You cannot change your own expiry.">Expiry...</button>'
-            : `<button class="btn btn-secondary btn-sm" type="button" data-edit-expiry="${esc(acct.investigator_id)}">Expiry...</button>`;
-        return `
-          <div class="row-between" data-account-id="${esc(acct.investigator_id)}">
+            ? html`<button class="btn btn-secondary btn-sm" type="button" disabled title="You cannot change your own expiry.">Expiry...</button>`
+            : html`<button class="btn btn-secondary btn-sm" type="button" data-edit-expiry="${acct.investigator_id}">Expiry...</button>`;
+        return html`
+          <div class="row-between" data-account-id="${acct.investigator_id}">
             <div class="passkey-meta">
-              <strong>${esc(acct.username || "")}${isSelf ? ' <span class="badge badge-accent">(you)</span>' : ""}</strong>
-              <span class="field-hint">${esc(roleLabel(acct.role))} · ${accountStatusBadge(acct)} · ${acct.expires_at ? "Expires " + esc(U.formatDateTime(acct.expires_at)) : "No expiry"}</span>
+              <strong>${acct.username || ""}${isSelf ? html` <span class="badge badge-accent">(you)</span>` : ""}</strong>
+              <span class="field-hint">${roleLabel(acct.role)} · ${accountStatusBadge(acct)} · ${acct.expires_at ? html`Expires ${U.formatDateTime(acct.expires_at)}` : "No expiry"}</span>
             </div>
             ${action}
           </div>`;
-      }).join("");
+      })}`;
       list.querySelectorAll("[data-edit-expiry]").forEach((b) => b.addEventListener("click", () => {
         const acct = accounts.find((a) => a.investigator_id === b.dataset.editExpiry);
         if (acct) openAccountExpiryDialog(acct);
