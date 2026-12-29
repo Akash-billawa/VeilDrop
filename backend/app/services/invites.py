@@ -18,6 +18,8 @@ from datetime import UTC, datetime, timedelta
 from ..database import get_pool, require_row
 
 INVITE_ROLES = ("investigator", "senior_investigator")
+ACCOUNT_ACCESS_HOURS = {"24h": 24, "7d": 168, "30d": 720}
+ACCOUNT_ACCESS_OPTIONS = ("none", "24h", "7d", "30d", "custom")
 TOKEN_BYTES = 32
 DEFAULT_EXPIRY_HOURS = 24
 MAX_EXPIRY_HOURS = 168  # 7 days
@@ -31,12 +33,37 @@ class InviteNotRedeemable(Exception):
     """The token is unknown, expired, revoked, or already used."""
 
 
-async def create_invite(created_by: str, role: str, expires_hours: int = DEFAULT_EXPIRY_HOURS) -> dict:
+async def create_invite(
+    created_by: str,
+    role: str,
+    expires_hours: int = DEFAULT_EXPIRY_HOURS,
+    account_access: str = "none",
+    account_access_until: datetime | None = None,
+) -> dict:
     """Mint one invite. Returns the raw token exactly once."""
     if role not in INVITE_ROLES:
         raise ValueError("invite role must be investigator or senior_investigator")
     if not 1 <= expires_hours <= MAX_EXPIRY_HOURS:
         raise ValueError(f"invite expiry must be between 1 and {MAX_EXPIRY_HOURS} hours")
+    if account_access not in ACCOUNT_ACCESS_OPTIONS:
+        raise ValueError(f"account access must be one of {', '.join(ACCOUNT_ACCESS_OPTIONS)}")
+    hours: int | None = None
+    until: datetime | None = None
+    if account_access == "none":
+        hours = None
+        until = None
+    elif account_access in ACCOUNT_ACCESS_HOURS:
+        if account_access_until is not None:
+            raise ValueError("account_access_until is only valid when account_access is custom")
+        hours = ACCOUNT_ACCESS_HOURS[account_access]
+    else:
+        if account_access_until is None:
+            raise ValueError("account_access_until is required when account_access is custom")
+        if account_access_until.tzinfo is None or account_access_until.utcoffset() is None:
+            raise ValueError("account_access_until must include a timezone offset")
+        if account_access_until <= datetime.now(UTC):
+            raise ValueError("account_access_until must be in the future")
+        until = account_access_until
     token = secrets.token_urlsafe(TOKEN_BYTES)
     expires_at = datetime.now(UTC) + timedelta(hours=expires_hours)
     pool = await get_pool()
@@ -44,14 +71,17 @@ async def create_invite(created_by: str, role: str, expires_hours: int = DEFAULT
         row = require_row(
             await conn.fetchrow(
                 """
-                INSERT INTO registration_invites (token_hash, role, created_by, expires_at)
-                VALUES ($1, $2, $3, $4)
-                RETURNING invite_id, created_at, expires_at
+                INSERT INTO registration_invites
+                    (token_hash, role, created_by, expires_at, account_access_hours, account_access_until)
+                VALUES ($1, $2, $3, $4, $5, $6)
+                RETURNING invite_id, created_at, expires_at, account_access_hours, account_access_until
                 """,
                 hash_token(token),
                 role,
                 created_by,
                 expires_at,
+                hours,
+                until,
             ),
             "insert registration invite",
         )
@@ -61,6 +91,9 @@ async def create_invite(created_by: str, role: str, expires_hours: int = DEFAULT
         "role": role,
         "expires_at": row["expires_at"].isoformat(),
         "created_at": row["created_at"].isoformat(),
+        "account_access": account_access,
+        "account_access_hours": row["account_access_hours"],
+        "account_access_until": row["account_access_until"].isoformat() if row["account_access_until"] else None,
     }
 
 
@@ -70,15 +103,18 @@ async def list_invites() -> list[dict]:
     async with pool.acquire() as conn:
         rows = await conn.fetch(
             """
-            SELECT invite_id, role, created_by, expires_at, used_at, used_by, revoked_at, created_at,
+            SELECT ri.invite_id, ri.role, ri.created_by, ri.expires_at, ri.used_at, ri.used_by,
+                   u.username AS used_by_username, ri.revoked_at, ri.created_at,
+                   ri.account_access_hours, ri.account_access_until,
                    CASE
-                       WHEN revoked_at IS NOT NULL THEN 'revoked'
-                       WHEN used_at IS NOT NULL THEN 'used'
-                       WHEN expires_at <= now() THEN 'expired'
+                       WHEN ri.revoked_at IS NOT NULL THEN 'revoked'
+                       WHEN ri.used_at IS NOT NULL THEN 'used'
+                       WHEN ri.expires_at <= now() THEN 'expired'
                        ELSE 'active'
                    END AS status
-            FROM registration_invites
-            ORDER BY created_at DESC
+            FROM registration_invites ri
+            LEFT JOIN investigators u ON u.investigator_id = ri.used_by
+            ORDER BY ri.created_at DESC
             LIMIT 200
             """
         )
@@ -89,6 +125,9 @@ async def list_invites() -> list[dict]:
             "status": row["status"],
             "created_by": str(row["created_by"]),
             "used_by": str(row["used_by"]) if row["used_by"] else None,
+            "used_by_username": row["used_by_username"],
+            "account_access_hours": row["account_access_hours"],
+            "account_access_until": row["account_access_until"].isoformat() if row["account_access_until"] else None,
             "created_at": row["created_at"].isoformat(),
             "expires_at": row["expires_at"].isoformat(),
             "used_at": row["used_at"].isoformat() if row["used_at"] else None,
@@ -127,10 +166,15 @@ async def claim_invite(conn, token: str) -> dict:
            AND used_at IS NULL
            AND revoked_at IS NULL
            AND expires_at > now()
-        RETURNING invite_id, role
+        RETURNING invite_id, role, account_access_hours, account_access_until
         """,
         hash_token(token),
     )
     if row is None:
         raise InviteNotRedeemable("This invite is not valid, has expired, or was already used.")
-    return {"invite_id": str(row["invite_id"]), "role": str(row["role"])}
+    return {
+        "invite_id": str(row["invite_id"]),
+        "role": str(row["role"]),
+        "account_access_hours": row["account_access_hours"],
+        "account_access_until": row["account_access_until"],
+    }

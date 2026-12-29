@@ -63,6 +63,12 @@ services:
       # Address shown in the public contact links. Empty hides the mail links.
       - key: VEILDROP_CONTACT_EMAIL
         value: poojaryakash55@gmail.com
+      # Username of the protected owner account (exact, case-sensitive match).
+      # That account cannot be given an expiry. Set the value in the Render
+      # dashboard: sync: false keeps this file from overwriting it, so Render
+      # ignores it on Blueprint updates. Empty protects no account.
+      - key: VEILDROP_OWNER_USERNAME
+        sync: false
       # The Render disk is ephemeral: store encrypted evidence blobs in the
       # database so uploaded files survive restarts and redeploys.
       - key: VEILDROP_EVIDENCE_STORAGE

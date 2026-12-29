@@ -33,6 +33,7 @@ ACCOUNT_FIELDS = {
     "role",
     "active",
     "is_demo",
+    "is_owner",
     "expires_at",
     "expired",
     "created_at",
@@ -386,6 +387,70 @@ async def test_picker_excludes_expired_and_assign_rejects_expired(pool) -> None:
                 json={"case_id": case_id, "investigator_id": active_id},
             )
             assert ok_assign.status_code == 200, ok_assign.text
+    finally:
+        await _cleanup(pool, created, [case_id])
+
+
+async def test_envelope_target_rejects_expired_and_inactive(pool) -> None:
+    admin_id, _, _ = await _make_investigator(pool, role="security_admin")
+    active_id, _, _ = await _make_investigator(pool, role="investigator")
+    expired_id, _, _ = await _make_investigator(
+        pool, role="investigator", expires_at=datetime.now(UTC) - timedelta(minutes=5)
+    )
+    inactive_id, _, _ = await _make_investigator(pool, role="investigator", active=False)
+    case_id = await _make_case()
+    created = [admin_id, active_id, expired_id, inactive_id]
+    try:
+        headers = await _auth_headers(admin_id)
+        wrapped_dek = os.urandom(48).hex()
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            bad_expired = await client.post(
+                "/api/v1/admin/envelopes",
+                headers=headers,
+                json={"case_id": case_id, "investigator_id": expired_id, "wrapped_dek": wrapped_dek},
+            )
+            assert bad_expired.status_code == 400, bad_expired.text
+            assert bad_expired.json()["detail"] == "Investigator account has expired"
+            expired_count = await pool.fetchval(
+                "SELECT count(*) FROM case_envelopes WHERE case_id = $1 AND recipient_id = $2",
+                case_id,
+                expired_id,
+            )
+            assert expired_count == 0
+
+            bad_inactive = await client.post(
+                "/api/v1/admin/envelopes",
+                headers=headers,
+                json={"case_id": case_id, "investigator_id": inactive_id, "wrapped_dek": wrapped_dek},
+            )
+            assert bad_inactive.status_code == 400, bad_inactive.text
+            assert bad_inactive.json()["detail"] == "Investigator is not active"
+            inactive_count = await pool.fetchval(
+                "SELECT count(*) FROM case_envelopes WHERE case_id = $1 AND recipient_id = $2",
+                case_id,
+                inactive_id,
+            )
+            assert inactive_count == 0
+
+            bad_missing = await client.post(
+                "/api/v1/admin/envelopes",
+                headers=headers,
+                json={
+                    "case_id": case_id,
+                    "investigator_id": "00000000-0000-0000-0000-000000000000",
+                    "wrapped_dek": wrapped_dek,
+                },
+            )
+            assert bad_missing.status_code == 409, bad_missing.text
+            assert bad_missing.json()["detail"] == "Case or investigator not found"
+
+            ok_env = await client.post(
+                "/api/v1/admin/envelopes",
+                headers=headers,
+                json={"case_id": case_id, "investigator_id": active_id, "wrapped_dek": wrapped_dek},
+            )
+            assert ok_env.status_code == 200, ok_env.text
+            assert "envelope_id" in ok_env.json()
     finally:
         await _cleanup(pool, created, [case_id])
 

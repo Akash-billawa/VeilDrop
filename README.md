@@ -108,6 +108,7 @@ python ../scripts/create_admin.py --username <name> --display-name "<name>"
 | `VEILDROP_ENV` | empty (development) | `production` turns on strict transport rules. A Render host counts as production. |
 | `VEILDROP_DB_SSL_MODE` | `verify-full` in production, `prefer` locally | Database TLS mode. The app refuses to start in production with `disable`, `allow`, or `prefer`. |
 | `VEILDROP_REGISTRATION_MODE` | `invite` | `closed` refuses sign-up, `invite` needs a single-use link from a security admin, `open` lets anyone create an investigator account. |
+| `VEILDROP_OWNER_USERNAME` | empty | Exact username of the protected owner account (case-sensitive): it cannot be given an expiry. Empty protects no account. |
 | `VEILDROP_EVIDENCE_STORAGE` | `disk` | `db` keeps encrypted evidence in the database so it survives hosts with ephemeral disks. |
 
 More settings are in `backend/.env.example`; the full list, with defaults and
@@ -115,7 +116,7 @@ production notes, is in `docs/ops.md`.
 
 ## Deployment
 
-- **Render**: `render.yaml` defines the service with `VEILDROP_EVIDENCE_STORAGE=db`. Set `VEILDROP_REGISTRATION_MODE=invite` and the demo viewer variables.
+- **Render**: `render.yaml` defines the service with `VEILDROP_EVIDENCE_STORAGE=db`. Set `VEILDROP_REGISTRATION_MODE=invite` and the demo viewer variables. Set `VEILDROP_OWNER_USERNAME` in the Render dashboard (the Blueprint carries it with sync: false).
 - **Docker Compose**: `cp deploy/env.example .env` then `docker compose up -d --build`.
 - **Operations**: backups, restore checks, streaming replication, monitoring, and the pre-deploy checklist are in `docs/ops.md`.
 

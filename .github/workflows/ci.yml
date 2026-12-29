@@ -94,6 +94,9 @@ jobs:
       - name: Cases table responsive contract (real browser)
         run: python frontend/tests/cases-table-responsive.py --url http://127.0.0.1:8000
 
+      - name: Invite and account access UI contract (real browser)
+        run: python frontend/tests/invite-account-expiry-ui.py --url http://127.0.0.1:8000
+
   replication:
     name: DB replication (streaming standby)
     runs-on: ubuntu-24.04

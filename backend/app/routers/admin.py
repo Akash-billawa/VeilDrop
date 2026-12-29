@@ -118,6 +118,15 @@ class AssignEnvelopeRequest(BaseModel):
 class CreateInviteRequest(BaseModel):
     role: str = Field(default="investigator", max_length=32)
     expires_hours: int = Field(default=invite_svc.DEFAULT_EXPIRY_HOURS, ge=1, le=invite_svc.MAX_EXPIRY_HOURS)
+    account_access: str = Field(default="none", max_length=16)
+    account_access_until: datetime | None = None
+
+    @field_validator("account_access_until")
+    @classmethod
+    def _account_access_until_tz_aware(cls, value: datetime | None) -> datetime | None:
+        if value is not None and (value.tzinfo is None or value.utcoffset() is None):
+            raise ValueError("account_access_until must include a timezone offset")
+        return value
 
 
 class RegisterKeyRequest(BaseModel):
@@ -149,6 +158,7 @@ def _account_json(row: dict) -> dict:
         "role": row["role"],
         "active": bool(row["active"]),
         "is_demo": bool(row["is_demo"]),
+        "is_owner": auth_svc.is_owner_account(row["username"]),
         "expires_at": row["expires_at"].isoformat() if row["expires_at"] else None,
         "expired": bool(row["expired"]),
         "created_at": row["created_at"].isoformat(),
@@ -164,7 +174,13 @@ async def create_invite(req: CreateInviteRequest, session: AdminDep, response: R
     if req.role not in invite_svc.INVITE_ROLES:
         raise HTTPException(status_code=422, detail="Invite role must be investigator or senior_investigator")
     try:
-        invite = await invite_svc.create_invite(session["investigator_id"], req.role, req.expires_hours)
+        invite = await invite_svc.create_invite(
+            session["investigator_id"],
+            req.role,
+            req.expires_hours,
+            account_access=req.account_access,
+            account_access_until=req.account_access_until,
+        )
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from None
     # The token must not be cached by a proxy or kept in the browser cache.
@@ -173,13 +189,21 @@ async def create_invite(req: CreateInviteRequest, session: AdminDep, response: R
         "registration_invite_created",
         severity="info",
         investigator_id=session["investigator_id"],
-        details={"invite_id": invite["invite_id"], "role": invite["role"]},
+        details={
+            "invite_id": invite["invite_id"],
+            "role": invite["role"],
+            "account_access": invite["account_access"],
+            "account_access_until": invite["account_access_until"],
+        },
     )
     return {
         "invite_id": invite["invite_id"],
         "role": invite["role"],
         "expires_at": invite["expires_at"],
         "created_at": invite["created_at"],
+        "account_access": invite["account_access"],
+        "account_access_hours": invite["account_access_hours"],
+        "account_access_until": invite["account_access_until"],
         "token": invite["token"],
         "path": "/#/register?invite=" + invite["token"],
     }
@@ -315,10 +339,14 @@ async def update_account_expiry(investigator_id: str, req: UpdateAccountExpiryRe
     target = await auth_svc.get_investigator(target_id)
     if not target:
         raise HTTPException(status_code=404, detail="Account not found")
+    if auth_svc.is_owner_account(target.get("username")):
+        raise HTTPException(status_code=403, detail="The owner account cannot expire.")
     if target_id == session["investigator_id"]:
         raise HTTPException(status_code=403, detail="You cannot change your own account expiry")
     if target.get("is_demo"):
         raise HTTPException(status_code=403, detail="The shared demo account cannot be modified.")
+    previous_expires_at = target.get("expires_at")
+    was_expired = auth_svc.account_is_expired(previous_expires_at)
     updated = await auth_svc.set_account_expiry(target_id, req.expires_at)
     if not updated:
         raise HTTPException(status_code=404, detail="Account not found")
@@ -333,6 +361,17 @@ async def update_account_expiry(investigator_id: str, req: UpdateAccountExpiryRe
             "changed_by": session["investigator_id"],
         },
     )
+    if was_expired and not updated["expired"]:
+        await audit(
+            "account_access_restored",
+            severity="info",
+            investigator_id=target_id,
+            details={
+                "previous_expires_at": previous_expires_at.isoformat() if previous_expires_at else None,
+                "expires_at": updated["expires_at"].isoformat() if updated["expires_at"] else None,
+                "restored_by": session["investigator_id"],
+            },
+        )
     return _account_json(updated)
 
 
@@ -410,6 +449,14 @@ async def assign_envelope(req: AssignEnvelopeRequest, session: AdminDep):
         raise HTTPException(status_code=400, detail="Invalid hex encoding") from None
     if not wd or len(wd) > MAX_WRAPPED_DEK_BYTES:
         raise HTTPException(status_code=400, detail="Invalid wrapped key length")
+
+    target = await auth_svc.get_investigator(req.investigator_id)
+    if not target:
+        raise HTTPException(status_code=409, detail="Case or investigator not found")
+    if not target.get("active"):
+        raise HTTPException(status_code=400, detail="Investigator is not active")
+    if auth_svc.account_is_expired(target.get("expires_at")):
+        raise HTTPException(status_code=400, detail="Investigator account has expired")
 
     try:
         result = await env_svc.create_investigator_envelope(req.case_id, req.investigator_id, wd, req.algorithm)

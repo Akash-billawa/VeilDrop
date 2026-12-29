@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import secrets
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
@@ -55,6 +56,12 @@ async def create_investigator(
     pool = await get_pool()
     pw_hash = hash_password(password) if password else None
     async with pool.acquire() as conn:
+        taken = await conn.fetchval(
+            "SELECT 1 FROM investigators WHERE lower(username) = lower($1) LIMIT 1",
+            username,
+        )
+        if taken:
+            raise ValueError("Investigator already exists")
         try:
             row = require_row(
                 await conn.fetchrow(
@@ -78,6 +85,22 @@ async def create_investigator(
 def effective_role(role: str | None, is_demo: bool | None) -> str:
     """A demo account is always a plain investigator, whatever its stored role."""
     return "investigator" if is_demo else (role or "investigator")
+
+
+def owner_username() -> str:
+    """Username of the protected owner account, or "" when none is protected.
+
+    Read from VEILDROP_OWNER_USERNAME on every call. Empty means no account is
+    protected. The match is exact and case-sensitive: a username that differs
+    only by letter case is a different account, not the owner.
+    """
+    return os.getenv("VEILDROP_OWNER_USERNAME", "").strip()
+
+
+def is_owner_account(username: str | None) -> bool:
+    """True only for the configured owner account (exact username match)."""
+    owner = owner_username()
+    return bool(owner) and isinstance(username, str) and username == owner
 
 
 def account_is_expired(expires_at: datetime | None) -> bool:
@@ -176,13 +199,13 @@ async def validate_session(token: str) -> dict | None:
             """,
             token_hash,
         )
-        if (
-            not row
-            or row["revoked_at"]
-            or row["expires_at"] < now
-            or not row["active"]
-            or account_is_expired(row.get("account_expires_at"))
-        ):
+        if not row or row["revoked_at"] or row["expires_at"] < now or not row["active"]:
+            return None
+        if account_is_expired(row.get("account_expires_at")):
+            await conn.execute(
+                "UPDATE investigator_sessions SET revoked_at = now() WHERE investigator_id = $1 AND revoked_at IS NULL",
+                row["investigator_id"],
+            )
             return None
         if row["idle_deadline"] < now:
             await conn.execute(
