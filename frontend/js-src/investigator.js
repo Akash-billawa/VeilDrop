@@ -2637,8 +2637,24 @@ window.VeilInvestigator = (() => {
                 </select>
               </div>
               <div class="field">
-                <label for="inv-hours">Expires in hours</label>
-                <input class="input" id="inv-hours" type="number" min="1" max="168" value="24" />
+                <label for="inv-hours">Invite link valid for (hours)</label>
+                <input class="input" id="inv-hours" type="number" min="1" max="168" value="24" aria-describedby="inv-hours-hint" />
+                <p class="field-hint" id="inv-hours-hint">Time allowed to register with this link.</p>
+              </div>
+              <div class="field">
+                <label for="inv-access">Account access</label>
+                <select class="select" id="inv-access" aria-describedby="inv-access-hint">
+                  <option value="none" selected>No expiry</option>
+                  <option value="24h">24 hours</option>
+                  <option value="7d">7 days</option>
+                  <option value="30d">30 days</option>
+                  <option value="custom">Custom date</option>
+                </select>
+                <p class="field-hint" id="inv-access-hint">When the new account can no longer sign in. 24 hours, 7 days and 30 days are counted from registration.</p>
+              </div>
+              <div class="field hidden" id="inv-access-until-field">
+                <label for="inv-access-until">Account access ends (local time)</label>
+                <input class="input" id="inv-access-until" type="datetime-local" />
               </div>
               <div><button class="btn btn-primary" type="button" id="inv-create">Create invite link</button></div>
               <div class="field hidden" id="inv-result">
@@ -2865,22 +2881,28 @@ window.VeilInvestigator = (() => {
     /* ---- Invite management (security_admin only) ---- */
     const inviteStatus = host.querySelector("#inv-status");
     const sayInvite = (msg) => { if (inviteStatus) inviteStatus.textContent = msg; };
-    const statusBadge = (status) => {
-      const cls = status === "active" ? "badge-success" : status === "used" ? "badge-info" : "badge-outline";
-      return `<span class="badge ${cls}">${esc(status)}</span>`;
+    const inviteStateText = (inv) => {
+      if (inv.status === "active") return `Pending · link valid until ${U.formatDateTime(inv.expires_at)}`;
+      if (inv.status === "expired") return `Link expired on ${U.formatDate(inv.expires_at)}`;
+      if (inv.status === "used") {
+        const who = inv.used_by_username || "an account";
+        return inv.used_at ? `Used by ${who} on ${U.formatDate(inv.used_at)}` : `Used by ${who}`;
+      }
+      if (inv.status === "revoked") return `Revoked on ${U.formatDate(inv.revoked_at)}`;
+      return inv.status || "";
     };
     const renderInvites = () => {
       const list = host.querySelector("#inv-list");
       if (!list) return;
-      if (!invites.length) { list.innerHTML = '<p class="field-hint">No invites yet.</p>'; return; }
-      list.innerHTML = raw(invites.map((inv) => `
-        <div class="row-between" data-invite="${esc(inv.invite_id)}">
+      if (!invites.length) { list.innerHTML = '<p class="field-hint">No invite links yet.</p>'; return; }
+      list.innerHTML = html`${invites.map((inv) => html`
+        <div class="row-between" data-invite="${inv.invite_id}">
           <div class="passkey-meta">
-            <strong>${esc((inv.role || "").replace(/_/g, " "))} ${statusBadge(inv.status)}</strong>
-            <span class="field-hint">Expires ${esc(U.formatDateTime(inv.expires_at))}</span>
+            <strong>${roleLabel(inv.role)}</strong>
+            <span class="field-hint">${inviteStateText(inv)}</span>
           </div>
-          ${inv.status === "active" ? `<button class="btn btn-ghost btn-sm" type="button" data-revoke-invite="${esc(inv.invite_id)}">Revoke</button>` : ""}
-        </div>`).join(""));
+          ${inv.status === "active" ? html`<button class="btn btn-ghost btn-sm" type="button" data-revoke-invite="${inv.invite_id}">Revoke</button>` : ""}
+        </div>`)}`;
       list.querySelectorAll("[data-revoke-invite]").forEach((b) => b.addEventListener("click", async () => {
         b.disabled = true;
         try {
@@ -2904,17 +2926,35 @@ window.VeilInvestigator = (() => {
         sayInvite(U.errText(err, "Invite list unavailable."));
       }
     };
+    const inviteAccess = host.querySelector("#inv-access");
+    const inviteAccessUntilField = host.querySelector("#inv-access-until-field");
+    if (inviteAccess && inviteAccessUntilField) {
+      inviteAccess.addEventListener("change", () => {
+        inviteAccessUntilField.classList.toggle("hidden", inviteAccess.value !== "custom");
+      });
+    }
     const inviteCreate = host.querySelector("#inv-create");
     if (inviteCreate) inviteCreate.addEventListener("click", async () => {
       const role = host.querySelector("#inv-role").value;
       const hours = Number(host.querySelector("#inv-hours").value) || 24;
-      U.setLoading(inviteCreate, true);
+      const access = inviteAccess ? inviteAccess.value : "none";
+      const payload = { role: role, expires_hours: hours, account_access: access };
       sayInvite("");
+      if (access === "custom") {
+        const untilInput = host.querySelector("#inv-access-until");
+        const value = untilInput ? untilInput.value : "";
+        if (!value) { sayInvite("Pick the date and time account access ends."); return; }
+        const d = new Date(value);
+        if (Number.isNaN(d.getTime())) { sayInvite("Enter a valid date and time."); return; }
+        if (d.getTime() <= Date.now()) { sayInvite("Pick an access end time in the future."); return; }
+        payload.account_access_until = d.toISOString();
+      }
+      U.setLoading(inviteCreate, true);
       try {
         const res = await apiFetch("/api/v1/admin/invites", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ role: role, expires_hours: hours }),
+          body: JSON.stringify(payload),
         });
         const link = window.location.origin + (res.path || ("#/register?invite=" + res.token));
         const resultBox = host.querySelector("#inv-result");
@@ -2964,16 +3004,28 @@ window.VeilInvestigator = (() => {
       }
       list.innerHTML = html`${accounts.map((acct) => {
         const isSelf = !!(session && acct.investigator_id === session.investigator_id);
+        const stateText = acct.is_owner
+          ? "No expiry"
+          : acct.expired
+            ? `Expired on ${U.formatDate(acct.expires_at)}`
+            : acct.expires_at
+              ? `access until ${U.formatDateTime(acct.expires_at)}`
+              : "No expiry";
+        const expiryBtnLabel = acct.expires_at ? "Change expiry" : "Set expiry";
         const action = acct.is_demo
           ? html`<span class="field-hint">Shared demo account</span>`
-          : isSelf
-            ? html`<button class="btn btn-secondary btn-sm" type="button" disabled title="You cannot change your own expiry.">Expiry...</button>`
-            : html`<button class="btn btn-secondary btn-sm" type="button" data-edit-expiry="${acct.investigator_id}">Expiry...</button>`;
+          : acct.is_owner
+            ? html`<span class="field-hint">Owner · cannot expire</span>`
+            : acct.expired
+              ? html`<button class="btn btn-secondary btn-sm" type="button" data-restore-access="${acct.investigator_id}">Restore access</button>`
+              : isSelf
+                ? html`<button class="btn btn-secondary btn-sm" type="button" disabled title="You cannot change your own expiry.">${expiryBtnLabel}</button>`
+                : html`<button class="btn btn-secondary btn-sm" type="button" data-edit-expiry="${acct.investigator_id}">${expiryBtnLabel}</button>`;
         return html`
           <div class="row-between" data-account-id="${acct.investigator_id}">
             <div class="passkey-meta">
               <strong>${acct.username || ""}${isSelf ? html` <span class="badge badge-accent">(you)</span>` : ""}</strong>
-              <span class="field-hint">${roleLabel(acct.role)} · ${accountStatusBadge(acct)} · ${acct.expires_at ? html`Expires ${U.formatDateTime(acct.expires_at)}` : "No expiry"}</span>
+              <span class="field-hint">${roleLabel(acct.role)} · ${accountStatusBadge(acct)} · ${stateText}</span>
             </div>
             ${action}
           </div>`;
@@ -2981,6 +3033,10 @@ window.VeilInvestigator = (() => {
       list.querySelectorAll("[data-edit-expiry]").forEach((b) => b.addEventListener("click", () => {
         const acct = accounts.find((a) => a.investigator_id === b.dataset.editExpiry);
         if (acct) openAccountExpiryDialog(acct);
+      }));
+      list.querySelectorAll("[data-restore-access]").forEach((b) => b.addEventListener("click", () => {
+        const acct = accounts.find((a) => a.investigator_id === b.dataset.restoreAccess);
+        if (acct) openRestoreAccessDialog(acct);
       }));
     };
     const loadAccounts = async () => {
@@ -2999,9 +3055,10 @@ window.VeilInvestigator = (() => {
     };
     const openAccountExpiryDialog = (account) => {
       const prefill = account.expires_at ? toLocalInputValue(account.expires_at) : "";
+      const dlgTitle = account.expires_at ? "Change expiry" : "Set expiry";
       const { overlay, close } = U.openDialog(`
         <div class="dialog-header">
-          <h2>Account expiry</h2>
+          <h2>${esc(dlgTitle)}</h2>
           <button class="btn-icon" type="button" data-dlg-close aria-label="Close">${U.icon("x")}</button>
         </div>
         <div class="dialog-body stack">
@@ -3014,8 +3071,8 @@ window.VeilInvestigator = (() => {
         </div>
         <div class="dialog-footer">
           <button class="btn btn-ghost" type="button" data-dlg-close>Cancel</button>
-          ${account.expires_at ? '<button class="btn btn-secondary" type="button" id="acct-expiry-clear">Clear expiry</button>' : ""}
-          <button class="btn btn-primary" type="button" id="acct-expiry-save">Set expiry</button>
+          ${account.expires_at ? '<button class="btn btn-secondary" type="button" id="acct-expiry-clear">Remove expiry</button>' : ""}
+          <button class="btn btn-primary" type="button" id="acct-expiry-save">${esc(dlgTitle)}</button>
         </div>`);
       overlay.querySelectorAll("[data-dlg-close]").forEach((b) => b.addEventListener("click", () => close()));
       const input = overlay.querySelector("#acct-expiry-input");
@@ -3027,7 +3084,7 @@ window.VeilInvestigator = (() => {
         if (errEl) errEl.textContent = "";
         const value = input ? input.value : "";
         if (!value) {
-          if (errEl) errEl.textContent = "Pick a date and time, or use Clear expiry.";
+          if (errEl) errEl.textContent = "Pick a date and time, or use Remove expiry.";
           return;
         }
         const d = new Date(value);
@@ -3064,13 +3121,100 @@ window.VeilInvestigator = (() => {
             body: JSON.stringify({ expires_at: null }),
           });
           close();
-          U.toast("Expiry cleared.", "success");
+          U.toast("Expiry removed.", "success");
           await loadAccounts();
         } catch (err) {
           if (err.status === 401) { close(); signOut(); return; }
           U.setLoading(clearBtn, false);
           if (saveBtn) saveBtn.disabled = false;
           if (errEl) errEl.textContent = U.errText(err, "Couldn't clear the expiry.");
+        }
+      });
+    };
+    const openRestoreAccessDialog = (account) => {
+      const { overlay, close } = U.openDialog(`
+        <div class="dialog-header">
+          <h2>Restore access</h2>
+          <button class="btn-icon" type="button" data-dlg-close aria-label="Close">${U.icon("x")}</button>
+        </div>
+        <div class="dialog-body stack">
+          <p class="field-hint">Restore access for <strong>${esc(account.username || "")}</strong>? This account is expired and cannot sign in. Choose when access should end, then confirm.</p>
+          <div class="field">
+            <label class="label" for="acct-restore-choice">Access when restored</label>
+            <select class="select" id="acct-restore-choice">
+              <option value="none" selected>No expiry</option>
+              <option value="24h">24 hours from now</option>
+              <option value="7d">7 days from now</option>
+              <option value="30d">30 days from now</option>
+              <option value="custom">Custom date</option>
+            </select>
+          </div>
+          <div class="field hidden" id="acct-restore-custom-field">
+            <label class="label" for="acct-restore-custom">Access ends (local time)</label>
+            <input class="input" type="datetime-local" id="acct-restore-custom" />
+          </div>
+          <label class="check" for="acct-restore-confirm"><input type="checkbox" id="acct-restore-confirm" /><span class="check-text">I understand this account can sign in again.</span></label>
+          <p class="field-hint" id="acct-restore-error" role="alert"></p>
+        </div>
+        <div class="dialog-footer">
+          <button class="btn btn-ghost" type="button" data-dlg-close>Cancel</button>
+          <button class="btn btn-primary" type="button" id="acct-restore-save">Restore access</button>
+        </div>`);
+      overlay.querySelectorAll("[data-dlg-close]").forEach((b) => b.addEventListener("click", () => close()));
+      const choiceEl = overlay.querySelector("#acct-restore-choice");
+      const customField = overlay.querySelector("#acct-restore-custom-field");
+      const customInput = overlay.querySelector("#acct-restore-custom");
+      const confirmBox = overlay.querySelector("#acct-restore-confirm");
+      const errEl = overlay.querySelector("#acct-restore-error");
+      const saveBtn = overlay.querySelector("#acct-restore-save");
+      if (choiceEl && customField) {
+        choiceEl.addEventListener("change", () => {
+          customField.classList.toggle("hidden", choiceEl.value !== "custom");
+        });
+      }
+      const path = "/api/v1/admin/accounts/" + encodeURIComponent(account.investigator_id);
+      const restoreHours = { "24h": 24, "7d": 168, "30d": 720 };
+      if (saveBtn) saveBtn.addEventListener("click", async () => {
+        if (errEl) errEl.textContent = "";
+        if (!confirmBox || !confirmBox.checked) {
+          if (errEl) errEl.textContent = "Tick the confirmation box to restore access.";
+          return;
+        }
+        const choice = choiceEl ? choiceEl.value : "none";
+        let expiresAt = null;
+        if (choice === "custom") {
+          const value = customInput ? customInput.value : "";
+          if (!value) {
+            if (errEl) errEl.textContent = "Pick a date and time.";
+            return;
+          }
+          const d = new Date(value);
+          if (Number.isNaN(d.getTime())) {
+            if (errEl) errEl.textContent = "Pick a date and time.";
+            return;
+          }
+          if (d.getTime() <= Date.now()) {
+            if (errEl) errEl.textContent = "Pick an access end time in the future.";
+            return;
+          }
+          expiresAt = d.toISOString();
+        } else if (restoreHours[choice]) {
+          expiresAt = new Date(Date.now() + restoreHours[choice] * 3600 * 1000).toISOString();
+        }
+        U.setLoading(saveBtn, true);
+        try {
+          await apiFetch(path, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ expires_at: expiresAt }),
+          });
+          close();
+          U.toast("Access restored. The account can sign in again.", "success");
+          await loadAccounts();
+        } catch (err) {
+          if (err.status === 401) { close(); signOut(); return; }
+          U.setLoading(saveBtn, false);
+          if (errEl) errEl.textContent = U.errText(err, "Couldn't restore access.");
         }
       });
     };
