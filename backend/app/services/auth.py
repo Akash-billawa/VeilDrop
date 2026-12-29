@@ -80,6 +80,14 @@ def effective_role(role: str | None, is_demo: bool | None) -> str:
     return "investigator" if is_demo else (role or "investigator")
 
 
+OWNER_USERNAME = "akash-owner"
+
+
+def is_owner_account(username: str | None) -> bool:
+    """True when the username identifies the protected owner account."""
+    return isinstance(username, str) and username.strip().lower() == OWNER_USERNAME
+
+
 def account_is_expired(expires_at: datetime | None) -> bool:
     """True when an account expiry timestamp has passed."""
     return expires_at is not None and expires_at <= datetime.now(UTC)
@@ -176,13 +184,13 @@ async def validate_session(token: str) -> dict | None:
             """,
             token_hash,
         )
-        if (
-            not row
-            or row["revoked_at"]
-            or row["expires_at"] < now
-            or not row["active"]
-            or account_is_expired(row.get("account_expires_at"))
-        ):
+        if not row or row["revoked_at"] or row["expires_at"] < now or not row["active"]:
+            return None
+        if account_is_expired(row.get("account_expires_at")):
+            await conn.execute(
+                "UPDATE investigator_sessions SET revoked_at = now() WHERE investigator_id = $1 AND revoked_at IS NULL",
+                row["investigator_id"],
+            )
             return None
         if row["idle_deadline"] < now:
             await conn.execute(

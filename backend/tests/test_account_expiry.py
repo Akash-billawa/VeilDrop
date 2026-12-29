@@ -33,6 +33,7 @@ ACCOUNT_FIELDS = {
     "role",
     "active",
     "is_demo",
+    "is_owner",
     "expires_at",
     "expired",
     "created_at",

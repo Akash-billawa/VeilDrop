@@ -15,6 +15,7 @@ import json
 import logging
 import re
 from collections.abc import Set as AbstractSet
+from datetime import UTC, datetime, timedelta
 
 import asyncpg
 
@@ -112,20 +113,30 @@ async def register_account(
         async with pool.acquire() as conn, conn.transaction():
             role = "investigator"
             invite = None
+            account_expires_at: datetime | None = None
             if mode == "invite":
                 invite = await invite_svc.claim_invite(conn, invite_token or "")
                 role = invite["role"]
+                hours = invite.get("account_access_hours")
+                until = invite.get("account_access_until")
+                if hours is not None:
+                    account_expires_at = datetime.now(UTC) + timedelta(hours=int(hours))
+                elif until is not None:
+                    if until <= datetime.now(UTC):
+                        raise RegistrationInvalid("The account access period for this invite has already passed.")
+                    account_expires_at = until
             row = require_row(
                 await conn.fetchrow(
                     """
-                    INSERT INTO investigators (username, display_name, password_hash, role)
-                    VALUES ($1, $2, $3, $4)
+                    INSERT INTO investigators (username, display_name, password_hash, role, expires_at)
+                    VALUES ($1, $2, $3, $4, $5)
                     RETURNING investigator_id
                     """,
                     username,
                     username,
                     pw_hash,
                     role,
+                    account_expires_at,
                 ),
                 "insert investigator",
             )
