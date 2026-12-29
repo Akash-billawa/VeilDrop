@@ -111,6 +111,12 @@ async def register_account(
     pool = await get_pool()
     try:
         async with pool.acquire() as conn, conn.transaction():
+            case_taken = await conn.fetchval(
+                "SELECT 1 FROM investigators WHERE lower(username) = lower($1) LIMIT 1",
+                username,
+            )
+            if case_taken:
+                raise HandleTaken("That handle is already taken.")
             role = "investigator"
             invite = None
             account_expires_at: datetime | None = None

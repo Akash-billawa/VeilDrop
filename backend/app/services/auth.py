@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import secrets
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
@@ -55,6 +56,12 @@ async def create_investigator(
     pool = await get_pool()
     pw_hash = hash_password(password) if password else None
     async with pool.acquire() as conn:
+        taken = await conn.fetchval(
+            "SELECT 1 FROM investigators WHERE lower(username) = lower($1) LIMIT 1",
+            username,
+        )
+        if taken:
+            raise ValueError("Investigator already exists")
         try:
             row = require_row(
                 await conn.fetchrow(
@@ -80,12 +87,20 @@ def effective_role(role: str | None, is_demo: bool | None) -> str:
     return "investigator" if is_demo else (role or "investigator")
 
 
-OWNER_USERNAME = "akash-owner"
+def owner_username() -> str:
+    """Username of the protected owner account, or "" when none is protected.
+
+    Read from VEILDROP_OWNER_USERNAME on every call. Empty means no account is
+    protected. The match is exact and case-sensitive: a username that differs
+    only by letter case is a different account, not the owner.
+    """
+    return os.getenv("VEILDROP_OWNER_USERNAME", "").strip()
 
 
 def is_owner_account(username: str | None) -> bool:
-    """True when the username identifies the protected owner account."""
-    return isinstance(username, str) and username.strip().lower() == OWNER_USERNAME
+    """True only for the configured owner account (exact username match)."""
+    owner = owner_username()
+    return bool(owner) and isinstance(username, str) and username == owner
 
 
 def account_is_expired(expires_at: datetime | None) -> bool:

@@ -450,6 +450,14 @@ async def assign_envelope(req: AssignEnvelopeRequest, session: AdminDep):
     if not wd or len(wd) > MAX_WRAPPED_DEK_BYTES:
         raise HTTPException(status_code=400, detail="Invalid wrapped key length")
 
+    target = await auth_svc.get_investigator(req.investigator_id)
+    if not target:
+        raise HTTPException(status_code=409, detail="Case or investigator not found")
+    if not target.get("active"):
+        raise HTTPException(status_code=400, detail="Investigator is not active")
+    if auth_svc.account_is_expired(target.get("expires_at")):
+        raise HTTPException(status_code=400, detail="Investigator account has expired")
+
     try:
         result = await env_svc.create_investigator_envelope(req.case_id, req.investigator_id, wd, req.algorithm)
     except ValueError as e:

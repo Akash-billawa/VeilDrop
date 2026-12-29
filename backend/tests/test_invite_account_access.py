@@ -605,13 +605,10 @@ async def test_t5_invite_list_reports_all_four_statuses_and_metadata(pool, regis
         await _cleanup(pool, created_investigators, created_invites)
 
 
-async def test_t6_owner_account_cannot_expire_or_be_modified(pool) -> None:
-    try:
-        owner_id, _, _ = await _make_account(pool, role="security_admin", username=auth_svc.OWNER_USERNAME)
-    except ValueError:
-        pytest.skip("akash-owner exists in this database")
-        return
-
+async def test_t6_owner_account_cannot_expire_or_be_modified(pool, monkeypatch) -> None:
+    owner_name = "iaa_owner_" + secrets.token_hex(4)
+    monkeypatch.setenv("VEILDROP_OWNER_USERNAME", owner_name)
+    owner_id, _, _ = await _make_account(pool, role="security_admin", username=owner_name)
     other_admin_id, _, _ = await _make_account(pool, role="security_admin")
     created = [owner_id, other_admin_id]
     try:
@@ -656,3 +653,196 @@ async def test_t6_owner_account_cannot_expire_or_be_modified(pool) -> None:
             assert patch_self.json()["detail"] == "The owner account cannot expire."
     finally:
         await _cleanup(pool, created)
+
+
+async def test_t7_owner_username_from_env_exact_match_and_unset(pool, monkeypatch) -> None:
+    created: list[str] = []
+    try:
+        # Unset protects no account.
+        monkeypatch.delenv("VEILDROP_OWNER_USERNAME", raising=False)
+        assert auth_svc.owner_username() == ""
+        assert auth_svc.is_owner_account("akash-owner") is False
+        assert auth_svc.is_owner_account("") is False
+        assert auth_svc.is_owner_account(None) is False
+
+        # Empty and whitespace-only values also protect no account.
+        monkeypatch.setenv("VEILDROP_OWNER_USERNAME", "")
+        assert auth_svc.owner_username() == ""
+        assert auth_svc.is_owner_account("akash-owner") is False
+        monkeypatch.setenv("VEILDROP_OWNER_USERNAME", "   ")
+        assert auth_svc.owner_username() == ""
+        assert auth_svc.is_owner_account("akash-owner") is False
+
+        # Unset protects nobody through the API.
+        monkeypatch.delenv("VEILDROP_OWNER_USERNAME", raising=False)
+        unset_admin_id, _, _ = await _make_account(pool, role="security_admin")
+        created.append(unset_admin_id)
+        target_id, _, _ = await _make_account(pool, role="investigator")
+        created.append(target_id)
+        unset_headers = await _auth_headers(unset_admin_id)
+        future_dt = (datetime.now(UTC) + timedelta(days=3)).replace(microsecond=0).isoformat()
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            patch_set = await client.patch(
+                f"/api/v1/admin/accounts/{target_id}",
+                headers=unset_headers,
+                json={"expires_at": future_dt},
+            )
+            assert patch_set.status_code == 200, patch_set.text
+            body_set = patch_set.json()
+            assert body_set["is_owner"] is False
+            assert body_set["expired"] is False
+
+            patch_clear = await client.patch(
+                f"/api/v1/admin/accounts/{target_id}",
+                headers=unset_headers,
+                json={"expires_at": None},
+            )
+            assert patch_clear.status_code == 200, patch_clear.text
+
+        # Exact case-sensitive match.
+        owner_name = "IaaOwner_" + secrets.token_hex(4)
+        monkeypatch.setenv("VEILDROP_OWNER_USERNAME", owner_name)
+        owner_id, _, _ = await _make_account(pool, role="security_admin", username=owner_name)
+        created.append(owner_id)
+        other_admin_id, _, _ = await _make_account(pool, role="security_admin")
+        created.append(other_admin_id)
+
+        assert auth_svc.is_owner_account(owner_name) is True
+        assert auth_svc.is_owner_account(owner_name.lower()) is False
+        assert auth_svc.is_owner_account(owner_name.upper()) is False
+        assert auth_svc.is_owner_account(owner_name + " ") is False
+        assert auth_svc.is_owner_account(owner_name + "x") is False
+
+        # Simulate a pre-existing lookalike row that the old code allowed.
+        lookalike_id = str(
+            await pool.fetchval(
+                "INSERT INTO investigators (username, display_name, password_hash, role) "
+                "VALUES (lower($1), lower($1), NULL, 'investigator') RETURNING investigator_id",
+                owner_name,
+            )
+        )
+        created.append(lookalike_id)
+
+        other_headers = await _auth_headers(other_admin_id)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            listed = await client.get("/api/v1/admin/accounts", headers=other_headers)
+            assert listed.status_code == 200, listed.text
+            by_id = {a["investigator_id"]: a for a in listed.json()["accounts"]}
+            assert by_id[owner_id]["is_owner"] is True
+            assert by_id[lookalike_id]["is_owner"] is False
+
+            owner_patch = await client.patch(
+                f"/api/v1/admin/accounts/{owner_id}",
+                headers=other_headers,
+                json={"expires_at": future_dt},
+            )
+            assert owner_patch.status_code == 403, owner_patch.text
+            assert owner_patch.json()["detail"] == "The owner account cannot expire."
+
+            lookalike_patch = await client.patch(
+                f"/api/v1/admin/accounts/{lookalike_id}",
+                headers=other_headers,
+                json={"expires_at": future_dt},
+            )
+            assert lookalike_patch.status_code == 200, lookalike_patch.text
+            lookalike_body = lookalike_patch.json()
+            assert lookalike_body["is_owner"] is False
+            assert lookalike_body["expired"] is False
+            assert lookalike_body["expires_at"] is not None
+
+            lookalike_clear = await client.patch(
+                f"/api/v1/admin/accounts/{lookalike_id}",
+                headers=other_headers,
+                json={"expires_at": None},
+            )
+            assert lookalike_clear.status_code == 200, lookalike_clear.text
+    finally:
+        await _cleanup(pool, created)
+
+
+async def test_t8_case_variant_usernames_rejected(pool, registration_mode, monkeypatch) -> None:
+    registration_mode("invite")
+    monkeypatch.delenv("VEILDROP_OWNER_USERNAME", raising=False)
+    base = "CaseDup" + secrets.token_hex(3)
+    admin_id, _, _ = await _make_account(pool, role="security_admin")
+    created_investigators = [admin_id]
+    created_invites: list[str] = []
+    try:
+        headers = await _auth_headers(admin_id)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            # Admin creation path.
+            created_resp = await client.post(
+                "/api/v1/admin/investigators",
+                headers=headers,
+                json={"username": base, "password": PASSWORD, "role": "investigator"},
+            )
+            assert created_resp.status_code == 200, created_resp.text
+            created_investigators.append(created_resp.json()["investigator_id"])
+
+            dup_lower = await client.post(
+                "/api/v1/admin/investigators",
+                headers=headers,
+                json={"username": base.lower(), "password": PASSWORD, "role": "investigator"},
+            )
+            assert dup_lower.status_code == 409, dup_lower.text
+            assert dup_lower.json()["detail"] == "Investigator already exists"
+
+            dup_upper = await client.post(
+                "/api/v1/admin/investigators",
+                headers=headers,
+                json={"username": base.upper(), "password": PASSWORD, "role": "investigator"},
+            )
+            assert dup_upper.status_code == 409, dup_upper.text
+
+            count = await pool.fetchval(
+                "SELECT count(*) FROM investigators WHERE lower(username) = lower($1)",
+                base,
+            )
+            assert count == 1
+
+            with pytest.raises(ValueError):
+                await auth_svc.create_investigator(
+                    username=base.lower(),
+                    password=PASSWORD,
+                    role="investigator",
+                )
+
+            # Invite registration path.
+            inv_resp = await client.post(
+                "/api/v1/admin/invites",
+                headers=headers,
+                json={"role": "investigator"},
+            )
+            assert inv_resp.status_code == 200, inv_resp.text
+            invite = inv_resp.json()
+            created_invites.append(invite["invite_id"])
+            token = invite["token"]
+
+            reg_dup = await client.post(
+                "/api/v1/investigator/auth/register",
+                json=_payload(base.lower(), token),
+            )
+            assert reg_dup.status_code == 409, reg_dup.text
+            assert reg_dup.json()["detail"] == "That handle is already taken."
+
+            inv_row = await pool.fetchrow(
+                "SELECT used_by, used_at FROM registration_invites WHERE invite_id = $1::uuid",
+                invite["invite_id"],
+            )
+            assert inv_row["used_by"] is None
+            assert inv_row["used_at"] is None
+
+            count_after = await pool.fetchval(
+                "SELECT count(*) FROM investigators WHERE lower(username) = lower($1)",
+                base,
+            )
+            assert count_after == 1
+
+            reg_ok = await client.post(
+                "/api/v1/investigator/auth/register",
+                json=_payload("iaa_ok_" + secrets.token_hex(4), token),
+            )
+            assert reg_ok.status_code == 200, reg_ok.text
+            created_investigators.append(reg_ok.json()["investigator_id"])
+    finally:
+        await _cleanup(pool, created_investigators, created_invites)
